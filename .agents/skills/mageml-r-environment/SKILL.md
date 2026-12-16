@@ -1,12 +1,12 @@
 ---
 name: mageml-r-environment
-description: Installs R and rv for MageML, creates and checks a project's R environment (mage r setup, init, status, sync), chooses R versions with rig and keeps several named R environments. Use when R blocks can't run, Rscript or rv is missing, a project needs R set up for the first time, another R version is needed, or R blocks fail with a version or library mismatch.
+description: Installs R and rv and creates or repairs a project's R environment. Use when R blocks can't run, Rscript or rv is missing, a project needs R the first time, or R fails on a version or library mismatch.
 ---
 
 # Set up R for MageML
 
 R blocks need R (4.6 by default), rv (the package manager) and the project's R environment
-in `<project>/r`. Packages themselves: `mageml-rv`.
+in `<project>/r`. Packages themselves: `mageml-r-packages`.
 
 ## Steps
 

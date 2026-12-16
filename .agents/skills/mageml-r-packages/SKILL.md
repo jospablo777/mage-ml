@@ -1,6 +1,6 @@
 ---
-name: mageml-rv
-description: Manages the R packages of a MageML project with rv (rproject.toml and rv.lock in <project>/r), adding CRAN, Git, Bioconductor and local packages, pinning versions with dated snapshots, upgrading, and syncing the library on another machine. Use when an R block needs a package, a package version must be pinned or upgraded, R blocks stop because the library is not synced with rv.lock, or an R environment must be reproduced elsewhere.
+name: mageml-r-packages
+description: Adds, pins and syncs the R packages R blocks use, with rv and rv.lock. Use when an R block needs a package, a version must be pinned or upgraded, or R blocks stop because the library is out of sync.
 ---
 
 # R packages with rv

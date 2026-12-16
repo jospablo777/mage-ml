@@ -1,6 +1,6 @@
 ---
 name: mageml-data-quality
-description: Enforces and watches data quality in MageML with data contracts (column and table rules that fail, warn or drop bad rows to quarantine, versioned and checked for breaking changes) and output monitors (drift, missing values, row counts, freshness), plus dataset freshness. Use when defining rules data must meet, quarantining bad rows, catching schema changes that break consumers, or alerting when an output drifts, shrinks or goes stale.
+description: Enforces data rules with contracts and quarantine, and watches outputs with monitors. Use when defining rules data must meet, catching breaking schema changes, or alerting on drift, missing values or stale data.
 ---
 
 # Data quality in MageML

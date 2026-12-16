@@ -1,6 +1,6 @@
 ---
 name: mageml-project-layout
-description: Explains a MageML project's folders and every YAML, TOML and lock file in it (project and pipeline metadata.yaml, io_config.yaml, triggers.yaml, services, workers, R and Rust environments, contracts, monitors, apps, reports, datasets), what each controls, who writes it and which skill changes it. Use when exploring an unfamiliar MageML project, deciding where a file goes, or before editing any MageML config file.
+description: Explains a project's folders and every YAML, TOML and lock file in it. Use when exploring an unfamiliar project, deciding where a file goes, or before editing any MageML config file.
 ---
 
 # A MageML project's files
@@ -52,7 +52,7 @@ in git; runs, outputs, logs and secrets live elsewhere (the data folder, see
 - **`custom/` is singular**; every other block folder is the type plus `s`.
 - **`triggers.yaml` is the source of truth for triggers in code**: the scheduler syncs it into
   the database. A trigger created only in the UI is not in the file unless the pipeline saves
-  triggers in code (`mageml-schedule-pipeline`).
+  triggers in code (`mageml-triggers`).
 - **`io_config.yaml` is code**: commit it, with every secret as `mage_secret_var('<name>')`
   or `env_var('<NAME>')`, never a literal.
 - **Pipelines share block files.** A block file is not inside a pipeline's folder; several

@@ -1,6 +1,6 @@
 ---
 name: mageml-setup-project
-description: Installs MageML with uv, creates a project, starts the server, chooses the metadata database and data folder, adds connector extras and upgrades MageML safely. Use when setting MageML up on a machine, creating a new MageML project, starting or reaching the server, installing an extra such as postgres or integrations, or upgrading to a new release.
+description: Installs MageML with uv, creates a project and starts the server. Use when setting MageML up, creating a project, installing an extra such as postgres, or upgrading to a new release.
 ---
 
 # Set up MageML and a project

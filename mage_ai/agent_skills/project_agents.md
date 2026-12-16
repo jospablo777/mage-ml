@@ -9,7 +9,8 @@ install`), which replaces it on update; write your own instructions outside it.
 Step-by-step guides for MageML tasks are in `{{skills_dir}}/`, one folder per skill in the open
 Agent Skills format. Before a MageML task, open `{{skills_dir}}/<skill>/SKILL.md` for the skill
 that matches it and follow it. Read a skill's `references/` files only when its SKILL.md says
-to.
+to. Open at most three skills for a task: one for the work (build, debug, optimize, ...), one
+for the language or system it touches, and one for checking it (tests, data quality).
 
 | Skill | What it does |
 | --- | --- |

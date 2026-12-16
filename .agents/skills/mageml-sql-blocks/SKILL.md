@@ -1,6 +1,6 @@
 ---
 name: mageml-sql-blocks
-description: Writes MageML SQL blocks (data loaders, transformers and exporters in .sql files) that run in PostgreSQL, MySQL, SQL Server, Snowflake, BigQuery, Redshift, ClickHouse, DuckDB, Trino, Db2 or Druid, with their configuration, write policy, upstream tables, variables and raw SQL. Use when writing or fixing a SQL block, choosing its write policy or table, reading upstream outputs from SQL, or deciding between SQL and Python for a step.
+description: Writes SQL blocks for PostgreSQL, DuckDB, Snowflake, BigQuery and other databases. Use when writing or fixing a SQL block, choosing its write policy or table, reading upstream outputs in SQL, or picking SQL over Python.
 ---
 
 # Write MageML SQL blocks

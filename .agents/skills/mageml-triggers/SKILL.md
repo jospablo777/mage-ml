@@ -1,6 +1,6 @@
 ---
 name: mageml-triggers
-description: Schedules and starts MageML pipelines with triggers (cron and interval schedules, API triggers with typed run variables, after-run triggers that chain pipelines), kept in triggers.yaml or made with mage triggers, with SLAs, landing times, run limits and per-environment filters. Use when scheduling a pipeline, starting it from another system or another pipeline, checking why a trigger didn't run, or passing variables to runs.
+description: Schedules and starts pipelines with schedule, API and after-run triggers. Use when scheduling a pipeline, starting it from another system or pipeline, passing run variables, or finding why a trigger didn't run.
 ---
 
 # Trigger MageML pipelines

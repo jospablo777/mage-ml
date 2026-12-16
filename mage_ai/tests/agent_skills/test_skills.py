@@ -67,7 +67,12 @@ class SkillFormatTest(unittest.TestCase):
                 self.assertLessEqual(len(name), 64)
                 self.assertTrue(name.startswith('mageml-'), "MageML's skills share a prefix")
                 self.assertIsInstance(description, str)
-                self.assertTrue(0 < len(description) <= 1024, len(description))
+                # Agent tools show a list of every skill within a small budget, some with
+                # names only: short descriptions, trigger words first (DESIGN 4).
+                self.assertTrue(0 < len(description) <= 250, len(description))
+                self.assertNotIn('<', description, 'one tool shows <...> as HTML entities')
+                first = description.split('. ', 1)[0]
+                self.assertLessEqual(len(first), 110, f'the index line is too long: {first}')
                 # The description says when to use it: agents choose skills by it.
                 self.assertIn('Use when', description)
                 self.assertLess(len(text.splitlines()), 500, 'move details to references/')
@@ -88,6 +93,34 @@ class SkillFormatTest(unittest.TestCase):
             with self.subTest(str(path.relative_to(SKILLS))):
                 self.assertIsNone(PRODUCTS.search(text))
                 self.assertNotIn('\u2014', text)
+
+
+# Skills of the catalog that others already name, not written yet; it must be empty before
+# the skills ship in a release (the plan's stage 6).
+NOT_YET_WRITTEN = {
+    'mageml-analyze-data', 'mageml-configure-pipeline', 'mageml-control-flow', 'mageml-dbt',
+    'mageml-export-service', 'mageml-migrate', 'mageml-monitor-and-alert', 'mageml-mysql',
+    'mageml-object-storage', 'mageml-optimize-pipeline', 'mageml-python-dependencies',
+    'mageml-reuse-blocks', 'mageml-sanitize-data', 'mageml-secure-project', 'mageml-share-data',
+    'mageml-snowflake', 'mageml-spark', 'mageml-stream-pipeline', 'mageml-troubleshoot',
+}
+SKILL_NAME = re.compile(r'`(mageml-[a-z0-9-]+)`')
+
+
+class SkillNamesTest(unittest.TestCase):
+    def test_every_skill_a_skill_names_exists(self):
+        # An agent told to open a skill that is not there guesses instead.
+        written = {p.name for p in skill_folders()}
+        for path in markdown_files():
+            for name in SKILL_NAME.findall(path.read_text(encoding='utf-8')):
+                with self.subTest(file=str(path.relative_to(SKILLS)), skill=name):
+                    self.assertTrue(name in written or name in NOT_YET_WRITTEN,
+                                    f'{name} is not a skill')
+
+    def test_the_not_yet_written_list_holds_only_unwritten_skills(self):
+        written = {p.name for p in skill_folders()}
+        self.assertEqual(sorted(NOT_YET_WRITTEN & written), [],
+                         'remove written skills from NOT_YET_WRITTEN')
 
 
 class SkillCodeTest(unittest.TestCase):

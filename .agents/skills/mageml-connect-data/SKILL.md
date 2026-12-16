@@ -1,6 +1,6 @@
 ---
 name: mageml-connect-data
-description: Connects MageML blocks to databases, warehouses and object storage through io_config.yaml profiles, with credentials from MageML secrets, environment variables or a cloud secret manager, and TLS checked as the database's own client does. Use when adding or fixing a connection, a profile or credentials, choosing a profile per environment, or when a block can't reach or authenticate to a database.
+description: Connects blocks to databases, warehouses and storage through io_config.yaml profiles. Use when adding or fixing a connection, credentials, secrets or TLS, or when a block can't reach a database.
 ---
 
 # Connect blocks to data

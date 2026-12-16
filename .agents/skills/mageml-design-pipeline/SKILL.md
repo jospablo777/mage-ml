@@ -1,6 +1,6 @@
 ---
 name: mageml-design-pipeline
-description: Designs a MageML data pipeline from its requirements before any file is written (batch, stream or sync, the blocks and their boundaries, languages, incremental and idempotent loads, partitions and backfills, failure handling, tests and monitoring) and picks the shape that runs fastest. Use when asked to plan or architect a pipeline, turn a data requirement into a design, choose between batch and streaming, or restructure a pipeline that is slow, fragile or hard to follow.
+description: Designs a pipeline from its requirements before any file is written. Use when planning a pipeline, choosing batch, stream or sync, setting block boundaries and languages, or reworking a slow or fragile one.
 ---
 
 # Design a MageML pipeline

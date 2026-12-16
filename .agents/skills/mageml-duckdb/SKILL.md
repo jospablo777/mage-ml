@@ -1,6 +1,6 @@
 ---
 name: mageml-duckdb
-description: Uses DuckDB from MageML everywhere it appears (the io_config profile, SQL blocks over tables and Parquet or CSV files, Python loads and exports with exact types, Polars and upserts, R and Rust blocks, compiled SQL chains, stream sinks, development data, MotherDuck) with its one-writer rule and DuckDB 1.5 and 2 compatibility. Use when a pipeline reads or writes a DuckDB file, queries Parquet or CSV files with SQL, builds a local lakehouse, hits a DuckDB lock or version error, or upgrades DuckDB.
+description: Uses DuckDB in SQL, Python, R and Rust blocks, over its files and Parquet, CSV or S3. Use when reading or writing a DuckDB file, querying files with SQL, hitting a DuckDB lock or version error, or upgrading DuckDB.
 ---
 
 # DuckDB in MageML
@@ -90,7 +90,7 @@ TO 'data/orders_by_day' (FORMAT parquet, PARTITION_BY (day), OVERWRITE_OR_IGNORE
 
 - **Compiled chains.** In production runs, consecutive DuckDB SQL blocks of one profile that
   replace their tables become views, and the last block writes one table from one query
-  (`mageml-compile-pipeline`; 30 million rows went from 20 s to 1 s in MageML's measurement).
+  (`mageml-optimize-pipeline`; 30 million rows went from 20 s to 1 s in MageML's measurement).
   Blocks that append keep their tables.
 - **Upstream Python frames** become tables the block reads as `{{ df_1 }}`.
 
@@ -175,7 +175,7 @@ load_data <- function(...) {
 
 `write_table(df, "orders", database = "duckdb", if_exists = "replace")` writes;
 `db_connect("duckdb")` gives a DBI connection (close it with `DBI::dbDisconnect()`). The
-project's R environment needs the `duckdb` package (`mageml-rv`).
+project's R environment needs the `duckdb` package (`mageml-r-packages`).
 
 ```rust
 use mage::duckdb::{DuckDb, WritePolicy};

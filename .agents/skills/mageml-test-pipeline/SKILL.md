@@ -1,6 +1,6 @@
 ---
 name: mageml-test-pipeline
-description: Tests MageML pipelines at every level (one @test per check in each block with informative messages, common test patterns, golden fingerprints of whole runs, change previews, fusion checks, pytest unit tests of pipelines with mocked I/O, masked development data samples) and runs them in CI. Use when adding or reviewing tests, deciding what to test in a pipeline, checking a change didn't alter results, or setting up tests in CI.
+description: Tests pipelines with one @test per check, golden runs, change previews and pytest. Use when adding or reviewing tests, checking a change didn't alter results, or running tests in CI.
 ---
 
 # Test MageML pipelines

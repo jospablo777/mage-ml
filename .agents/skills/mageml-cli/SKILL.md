@@ -1,6 +1,6 @@
 ---
 name: mageml-cli
-description: Uses the mage command to find the right subcommand and its options, read a project's state (pipelines, runs, logs, triggers, settings, health) as text or JSON, and script MageML with exit codes. Use when unsure which mage command does something, when you need a command's options, when reading what runs or ran, or when writing a script or CI step that calls mage.
+description: Finds the mage command for a task and reads project state as text or JSON. Use when unsure which command to run, reading runs, logs or triggers, or scripting MageML in a shell or CI.
 ---
 
 # Use the mage command
@@ -69,7 +69,7 @@ These read commands answer in milliseconds, without starting MageML's Python.
 | Run a pipeline, with its tests | `mage run <project> <pipeline>` | `mageml-build-pipeline` |
 | Start the server and UI | `mage start <project>` | `mageml-setup-project` |
 | Store a secret | `mage secrets set <project> <name>` | `mageml-connect-data` |
-| Schedule and backfill | `mage triggers create`, `mage backfills create` | `mageml-schedule-pipeline` |
+| Schedule and backfill | `mage triggers create`, `mage backfills create` | `mageml-triggers`, `mageml-backfills-and-partitions` |
 | Watch everything in the terminal | `mage tui <project>` | |
 
 ## Gotchas

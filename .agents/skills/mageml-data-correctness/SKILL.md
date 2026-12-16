@@ -1,6 +1,6 @@
 ---
-name: mageml-data-integrity
-description: Makes sure MageML pipelines move data exactly and completely (no rows lost or duplicated across retries and reruns, values kept exact through types, time zones and languages, totals reconciled between source and destination, keys referenced correctly) and proves it. Use when results must match the source exactly, a load lost or duplicated rows, numbers drifted after a pipeline, or before trusting a new pipeline with financial or regulated data.
+name: mageml-data-correctness
+description: Proves pipelines move data exactly and completely across retries, types and time zones. Use when results must match the source, rows were lost or duplicated, totals drifted, or data is financial or regulated.
 ---
 
 # Data integrity in MageML

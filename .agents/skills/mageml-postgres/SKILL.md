@@ -1,6 +1,6 @@
 ---
 name: mageml-postgres
-description: Uses PostgreSQL from MageML everywhere it appears (the io_config profile with TLS and SSH, Python loads and exports with exact types, Polars and upserts, SQL blocks, Rust blocks, data integration syncs and log-based CDC, stream sources and sinks) and as MageML's own metadata database. Use when a pipeline reads from or writes to PostgreSQL (or Aurora, RDS, Azure, Cloud SQL), sets up CDC or logical replication, or moves MageML's metadata to PostgreSQL.
+description: Uses PostgreSQL in every block language, in syncs and CDC, streams, and as the metadata database. Use when a pipeline reads or writes PostgreSQL, sets up logical replication, or moves metadata to PostgreSQL.
 ---
 
 # PostgreSQL in MageML

@@ -1,6 +1,6 @@
 ---
 name: mageml-backfills-and-partitions
-description: Reruns MageML pipelines over history with backfills (a run per date in a range) and keeps periods complete with partitions (a run and output per day, hour or value, with late-data waits, stale detection and catch-up). Use when loading past data, rerunning a range after a fix, making a pipeline process one period per run, handling late data, or finding which periods are missing, failed or stale.
+description: Reruns history with backfills and processes one period per run with partitions. Use when loading past data, rerunning a range after a fix, handling late data, or finding missing or stale periods.
 ---
 
 # Backfills and partitions

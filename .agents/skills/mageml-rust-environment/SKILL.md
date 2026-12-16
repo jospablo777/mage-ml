@@ -1,6 +1,6 @@
 ---
 name: mageml-rust-environment
-description: Sets up Rust for MageML blocks (the C toolchain, rustup, the project's Cargo workspace in <project>/rust), adds crates, keeps named Rust environments, manages the shared build cache and caches builds in CI. Use when Rust blocks can't build, cargo or the linker is missing, a block needs a crate, builds are slow every time, or a project needs Rust set up for the first time.
+description: Sets up the Rust toolchain, the project's Cargo workspace, crates and the build cache for Rust blocks. Use when Rust blocks can't build, cargo or the linker is missing, a block needs a crate, or builds are slow.
 ---
 
 # Set up Rust for MageML

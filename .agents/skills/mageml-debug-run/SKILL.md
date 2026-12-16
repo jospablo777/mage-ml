@@ -1,6 +1,6 @@
 ---
 name: mageml-debug-run
-description: Finds why a MageML pipeline run failed, was slow or gave wrong data, from the run's blocks, logs, run record and what changed since a good run, then fixes it and reruns only what is needed. Use when a run failed, a block errored or a test failed, a run is stuck or slow, results changed unexpectedly, or a user asks why a pipeline broke.
+description: Finds why a run failed, hung, was slow or gave wrong data, then fixes and reruns it. Use when a run or a block's test failed, a run is stuck, or results changed unexpectedly.
 ---
 
 # Debug a MageML run

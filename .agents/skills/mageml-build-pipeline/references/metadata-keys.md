@@ -17,7 +17,7 @@ listed keeps its default when left out.
 | `concurrency_config` | Limits on parallel block runs and pipeline runs (shape below). |
 | `executor_type`, `executor_config` | Where blocks run: `local_python` (default), `k8s`, `ecs`, `gcp_cloud_run`, `azure_container_instance`, `pyspark`. |
 | `environment` | A Python environment of the pipeline's own (see `mageml-python-dependencies`). |
-| `block_fusion` | `'off'` runs production runs block by block instead of fused chains (see `mageml-compile-pipeline`). |
+| `block_fusion` | `'off'` runs production runs block by block instead of fused chains (see `mageml-optimize-pipeline`). |
 | `keep_block_outputs` | `true` stores every block's output in a compiled chain, not only the chain's end. |
 | `run_pipeline_in_one_process` | `true` runs every block in one process or pod. |
 | `cache_block_output_in_memory` | `true` keeps outputs in memory during the run. |

@@ -1,6 +1,6 @@
 ---
 name: mageml-python-blocks
-description: Writes the code of MageML Python blocks of every type (data loader, transformer, data exporter, custom, sensor, conditional, callback, dynamic) with MageML's decorators, inputs, outputs and tests, in pandas or Polars. Use when writing, fixing or reviewing a Python block's file, choosing what it returns, adding @test functions, or reading data through MageML's connectors in Python.
+description: Writes Python blocks of every type with decorators, inputs, outputs and @test checks. Use when writing, fixing or reviewing a Python block, choosing what it returns, or reading data through MageML in Python.
 ---
 
 # Write MageML Python blocks

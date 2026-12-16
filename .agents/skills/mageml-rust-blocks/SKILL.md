@@ -1,6 +1,6 @@
 ---
 name: mageml-rust-blocks
-description: Writes MageML Rust blocks (data loaders, transformers, data exporters, custom blocks and conditionals in .rs files) with Polars LazyFrames, typed inputs, outputs, variables and test_ functions, the mage crate's database and storage clients, and idiomatic, fast Rust. Use when writing, fixing or speeding up a Rust block, moving a slow Python step to Rust, or reading MageML outputs and databases from Rust.
+description: Writes fast, idiomatic Rust blocks with Polars, tests and MageML's database and storage clients. Use when writing, fixing or speeding up a Rust block, or moving a slow Python step to Rust.
 ---
 
 # Write MageML Rust blocks

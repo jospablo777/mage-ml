@@ -1,6 +1,6 @@
 ---
 name: mageml-data-engineering-patterns
-description: Chooses the data engineering design pattern for a problem (ingestion, errors, idempotency, enrichment and aggregation, data flow, security, storage, quality, observability) and implements it with MageML's features. Use when designing or reviewing how a pipeline loads incrementally, handles bad or late records, stays safe to rerun, branches or fans in, protects data, lays out storage, enforces quality or detects problems.
+description: Picks and implements data engineering design patterns in MageML. Use when designing or reviewing ingestion, incremental loads, error handling, idempotency, fan-out and fan-in, storage layout or observability.
 ---
 
 # Data engineering patterns in MageML

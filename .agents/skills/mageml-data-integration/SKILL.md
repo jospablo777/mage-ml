@@ -1,6 +1,6 @@
 ---
 name: mageml-data-integration
-description: Builds MageML data integration pipelines that sync a source (databases, SaaS APIs, files, object storage) into a destination, as files (the YAML source and destination blocks and the stream catalog), with full-table, incremental or log-based (CDC) replication and upserts, then runs and schedules them. Use when copying tables or API data from one system to another, setting up a sync or change data capture, selecting streams and columns, or fixing a sync that fails or misses rows.
+description: Syncs databases, APIs or files into a destination with integration pipelines and CDC. Use when copying tables or SaaS data between systems, setting up incremental or log-based sync, or fixing a sync.
 ---
 
 # Build a data integration pipeline

@@ -1,6 +1,6 @@
 ---
 name: mageml-r-blocks
-description: Writes MageML R blocks (data loaders, transformers, data exporters, custom blocks and conditionals in .r files) with their annotation comments, upstream tibbles, variables, tests, database and S3 helpers and secrets, in tidyverse style following R for Data Science (2e) and R Packages (2e). Use when writing, fixing or reviewing an R block, moving an analysis from R scripts into a pipeline, or reading MageML outputs and databases from R.
+description: Writes R blocks in tidyverse style with annotations, tests and database and S3 helpers. Use when writing, fixing or reviewing an R block, or moving R scripts into a pipeline.
 ---
 
 # Write MageML R blocks
@@ -128,7 +128,7 @@ mage run <project> <pipeline>
   nothing.
 - **The file extension is lowercase `.r`.**
 - **The R library must match `rv.lock`.** After a pull, R blocks stop with "not synced with
-  rv.lock" until `mage r sync` (`mageml-rv`).
+  rv.lock" until `mage r sync` (`mageml-r-packages`).
 - **R's working directory is the project folder**; relative paths start there.
 - Redshift from R uses the profile's temporary credentials; IAM credentials work in Python
   blocks only.

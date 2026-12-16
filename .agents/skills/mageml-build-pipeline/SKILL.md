@@ -1,6 +1,6 @@
 ---
 name: mageml-build-pipeline
-description: Creates or changes a MageML batch pipeline through its files (pipelines/<name>/metadata.yaml and one file per block), wires which block feeds which, then validates and runs it. Use when asked to build, create or restructure a MageML pipeline, add, remove, reorder or reconnect blocks, or turn a script into a pipeline.
+description: Creates or changes a batch pipeline from its files and runs it. Use when building or restructuring a pipeline, adding, removing or rewiring blocks, or turning a script into a pipeline.
 ---
 
 # Build a MageML batch pipeline
@@ -144,5 +144,5 @@ Done when `mage pipelines validate` reports no problem and `mage run` exits with
 - Every key of `metadata.yaml`: [references/metadata-keys.md](references/metadata-keys.md).
   Read it when you need retries, timeouts, concurrency, executors, callbacks, conditionals or
   dynamic blocks.
-- After building: schedule it with `mageml-schedule-pipeline`, check its data with
+- After building: schedule it with `mageml-triggers`, check its data with
   `mageml-data-quality`, make it faster with `mageml-optimize-pipeline`.
