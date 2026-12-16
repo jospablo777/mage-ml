@@ -66,6 +66,7 @@ install <project>` puts them in a user's project.
 | `mageml-triggers` | Schedules and starts pipelines with schedule, API and after-run triggers. |
 | `mageml-troubleshoot` | Fixes MageML itself (server, editor, scheduler, database, builds, proxies), starting from mage doctor. |
 | `mageml-variables` | Parameterizes pipelines and runs with variables, typed and checked before any block runs. |
+| `mageml-version-control` | Keeps a project in Git, with what to commit and ignore, branches, reviews and servers that sync from Git. |
 
 Skills for changing MageML itself (not installed in projects):
 
