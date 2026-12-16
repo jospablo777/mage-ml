@@ -45,7 +45,7 @@ def _run(pipeline, run_id: Optional[int], command: str):
     from mage_ai.orchestration.db.models.schedules import PipelineRun
 
     if run_id is not None:
-        run = PipelineRun.query.get(run_id)
+        run = PipelineRun.get_by_id(run_id)
         if run is None or run.pipeline_uuid != pipeline.uuid:
             error(f'No run {run_id} of {pipeline.uuid}. mage runs list shows them.', command)
             raise typer.Exit(code=4)
@@ -188,9 +188,8 @@ def show_output(
     found = dict(block=block_uuid, run=run.id if run is not None else None, **_describe(path))
     table = os.path.join(path, TABLE_FILE)
     if os.path.isfile(table):
-        import pyarrow.parquet as pq
-
         import pyarrow as pa
+        import pyarrow.parquet as pq
 
         parquet = pq.ParquetFile(table)
         first = next(parquet.iter_batches(batch_size=max(rows, 1)), None)

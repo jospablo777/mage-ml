@@ -280,7 +280,6 @@ def run(
     from mage_ai.data_preparation.models.block.r.runtime import REnvironmentError
     from mage_ai.data_preparation.models.errors import BlockTestsFailed
     from mage_ai.data_preparation.models.pipeline import Pipeline
-    from mage_ai.streaming.trigger_run import MissingVariables
     from mage_ai.data_preparation.sync.git_sync import get_sync_config
     from mage_ai.data_preparation.variable_manager import get_global_variables
     from mage_ai.orchestration.db import db_connection
@@ -293,6 +292,7 @@ def run(
         SENTRY_TRACES_SAMPLE_RATE,
     )
     from mage_ai.shared.hash import merge_dict
+    from mage_ai.streaming.trigger_run import MissingVariables
 
     logger = Logger().new_server_logger(__name__)
 
