@@ -34,7 +34,11 @@
 //! }
 //! ```
 use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use polars::io::cloud::{AmazonS3ConfigKey, AzureConfigKey, CloudOptions, GoogleConfigKey};
 
@@ -187,7 +191,7 @@ impl Storage {
     }
 
     /// Writes a frame to one Parquet file, replacing it. The file appears whole or not at
-    /// all: object stores publish an upload when it completes.
+    /// all, in object stores and in local folders.
     pub fn write_parquet(&self, frame: &DataFrame, path: &str) -> Result<()> {
         self.sink(
             frame.clone().lazy(),
@@ -215,8 +219,41 @@ impl Storage {
         )
     }
 
+    /// Object stores publish an upload only when it completes. A local file is written
+    /// beside the target and renamed into place, so a reader never sees half a file and a
+    /// write that fails leaves the previous file as it was.
     fn sink(&self, frame: LazyFrame, path: &str, format: FileWriteFormat) -> Result<()> {
-        let local = provider(path)? == Provider::Local;
+        if provider(path)? != Provider::Local {
+            return self.sink_to(frame, path, format, false);
+        }
+        let target = Path::new(path.strip_prefix("file://").unwrap_or(path));
+        let name = target
+            .file_name()
+            .with_context(|| format!("{path} names no file"))?
+            .to_string_lossy();
+        let temporary = target.with_file_name(format!(".tmp-{}-{name}", unique_suffix()));
+        let written = temporary
+            .to_str()
+            .with_context(|| format!("{} is not UTF-8", temporary.display()))
+            .and_then(|staged| self.sink_to(frame, staged, format, true))
+            .and_then(|()| {
+                fs::rename(&temporary, target)
+                    .with_context(|| format!("Could not move the written file to {path}"))
+            });
+        if written.is_err() {
+            // The file may not exist when the write failed before creating it.
+            let _ = fs::remove_file(&temporary);
+        }
+        written
+    }
+
+    fn sink_to(
+        &self,
+        frame: LazyFrame,
+        path: &str,
+        format: FileWriteFormat,
+        local: bool,
+    ) -> Result<()> {
         let args = UnifiedSinkArgs {
             // Local folders are created as object stores create key prefixes.
             mkdir: local,
@@ -237,6 +274,17 @@ impl Storage {
     }
 }
 
+/// Unique within the machine: the process, the time and a counter for writes in the same
+/// nanosecond.
+fn unique_suffix() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{nanos}-{count}", std::process::id())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,6 +296,50 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
         )
+    }
+
+    #[test]
+    fn a_local_write_that_fails_keeps_the_previous_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("out.parquet");
+        let path = path.to_str().unwrap();
+        let store = storage(&[]);
+        store
+            .write_parquet(&df!("id" => [1, 2]).unwrap(), path)
+            .unwrap();
+
+        // The cast fails while the rows stream to the file.
+        let failing = df!("id" => ["3", "x"])
+            .unwrap()
+            .lazy()
+            .select([col("id").strict_cast(DataType::Int32)]);
+        assert!(store.sink_parquet(failing, path).is_err());
+
+        let back = store.read_parquet(path).unwrap();
+        assert_eq!(
+            back.column("id").unwrap().i32().unwrap().to_vec(),
+            [Some(1), Some(2)],
+            "the previous file must be unchanged"
+        );
+        let names: Vec<_> = fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["out.parquet"], "no temporary file may be left");
+    }
+
+    #[test]
+    fn a_local_write_creates_its_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("day=2026-01-31/out.parquet");
+        let path = path.to_str().unwrap();
+
+        storage(&[])
+            .write_parquet(&df!("id" => [1, 2]).unwrap(), path)
+            .unwrap();
+
+        let back = storage(&[]).read_parquet(path).unwrap();
+        assert_eq!(back.height(), 2, "the file must hold both rows");
     }
 
     #[test]
