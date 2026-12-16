@@ -265,6 +265,10 @@ Redshift inserts rows in batches: for millions of rows, write a file to S3 and l
 Redshift's `COPY`. Only direct connections are supported. Relative file paths start at the MageML project, which
 is the working directory of R blocks.
 
+DuckDB allows one writing process per database file. An R block that opens a DuckDB file
+another process has open (another block, a run, a DuckDB shell) waits for it to close, up to
+`MAGE_DUCKDB_LOCK_TIMEOUT` seconds (300), as Python and Rust blocks do.
+
 ```r
 suppressPackageStartupMessages(library(tidyverse))
 

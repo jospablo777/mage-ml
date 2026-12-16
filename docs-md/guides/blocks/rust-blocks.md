@@ -470,8 +470,9 @@ fn export_data(totals: DataFrame) -> Result<()> {
 - **Connection.** `DuckDb::connect()` uses the profile's `DUCKDB_DATABASE` (a file,
   relative to the project, `:memory:`, or `md:name` for MotherDuck with
   `MOTHERDUCK_TOKEN`) and `DUCKDB_SCHEMA` for tables named without a schema (`main` by
-  default). The DuckDB is the version of the Python environment's, so Python and Rust
-  blocks open the same files.
+  default). The block builds in DuckDB 1.5, the version MageML's lock installs for Python,
+  so Python and Rust blocks open the same files; on DuckDB 2, Python writes files 1.5 reads
+  ([DuckDB versions](../../integrations/databases/DuckDB.md#duckdb-versions)).
 - **One writer.** DuckDB allows one writing process per file. A block waits for another
   to close the file, up to `MAGE_DUCKDB_LOCK_TIMEOUT` seconds (300), as Python blocks do.
 - **Reading.** Integers, floats, decimals, text, dates, times, timestamps with their time

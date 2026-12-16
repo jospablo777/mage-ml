@@ -28,6 +28,10 @@ package, MySQL RMariaDB and DuckDB duckdb; add them to the project's R
 environment with \verb{rv add}. Close the connection with \code{\link[DBI:dbDisconnect]{DBI::dbDisconnect()}}.
 }
 \details{
+DuckDB allows one writing process per database file. A DuckDB
+connection waits for another process to close the file, up to
+\code{MAGE_DUCKDB_LOCK_TIMEOUT} seconds (300), as Python and Rust blocks do.
+
 A Postgres connection uses \code{POSTGRES_SCHEMA} as its search path, a
 Redshift connection \code{REDSHIFT_SCHEMA}, and a DuckDB connection
 \code{DUCKDB_SCHEMA} as its schema. Redshift connects with the profile's

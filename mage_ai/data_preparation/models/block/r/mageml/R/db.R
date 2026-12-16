@@ -108,6 +108,10 @@ db_arguments <- function(database, config) {
 #' package, MySQL RMariaDB and DuckDB duckdb; add them to the project's R
 #' environment with `rv add`. Close the connection with [DBI::dbDisconnect()].
 #'
+#' DuckDB allows one writing process per database file. A DuckDB
+#' connection waits for another process to close the file, up to
+#' `MAGE_DUCKDB_LOCK_TIMEOUT` seconds (300), as Python and Rust blocks do.
+#'
 #' A Postgres connection uses `POSTGRES_SCHEMA` as its search path, a
 #' Redshift connection `REDSHIFT_SCHEMA`, and a DuckDB connection
 #' `DUCKDB_SCHEMA` as its schema. Redshift connects with the profile's
@@ -146,10 +150,14 @@ db_connect <- function(database = c("postgres", "mysql", "duckdb", "redshift"),
     duckdb = duckdb::duckdb(),
     redshift = RPostgres::Redshift()
   )
-  connection <- do.call(
-    DBI::dbConnect,
-    c(list(driver), arguments, list(...))
-  )
+  connect <- function() {
+    do.call(DBI::dbConnect, c(list(driver), arguments, list(...)))
+  }
+  connection <- if (database == "duckdb") {
+    connect_waiting_for_lock(connect, arguments$dbdir)
+  } else {
+    connect()
+  }
   schema <- io_config(profile)$DUCKDB_SCHEMA
   if (database == "duckdb" && !is.null(schema) && nzchar(schema)) {
     quoted <- DBI::dbQuoteString(connection, schema)
@@ -162,4 +170,42 @@ db_connect <- function(database = c("postgres", "mysql", "duckdb", "redshift"),
     DBI::dbExecute(connection, paste("SET search_path TO", quoted))
   }
   connection
+}
+
+# Opens a DuckDB connection, waiting while another process holds the file's
+# lock. R blocks failed at once with "Could not set lock on file" where Python
+# and Rust blocks waited (I-1063).
+connect_waiting_for_lock <- function(connect, database) {
+  timeout <- suppressWarnings(
+    as.numeric(Sys.getenv("MAGE_DUCKDB_LOCK_TIMEOUT", "300"))
+  )
+  if (is.na(timeout)) {
+    timeout <- 300
+  }
+  deadline <- Sys.time() + timeout
+  delay <- 0.05
+  repeat {
+    result <- tryCatch(connect(), error = function(error) error)
+    if (!inherits(result, "error")) {
+      return(result)
+    }
+    said <- conditionMessage(result)
+    if (!grepl("lock", said, ignore.case = TRUE)) {
+      stop(result)
+    }
+    if (Sys.time() >= deadline) {
+      stop(
+        "The DuckDB database ", database, " is open for writing in another ",
+        "process, and MageML waited ", round(timeout), " s for it. DuckDB ",
+        "allows one writing process per database file: close the other ",
+        "connection (a notebook, another run, a DuckDB shell), or give blocks ",
+        "that run at the same time separate databases. ",
+        "MAGE_DUCKDB_LOCK_TIMEOUT sets the wait in seconds. DuckDB said: ",
+        said,
+        call. = FALSE
+      )
+    }
+    Sys.sleep(delay)
+    delay <- min(delay * 2, 1)
+  }
 }
