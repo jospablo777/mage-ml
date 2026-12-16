@@ -32,6 +32,7 @@ install <project>` puts them in a user's project.
 | `mageml-debug-run` | Finds why a run failed, hung, was slow or gave wrong data, then fixes and reruns it. |
 | `mageml-design-pipeline` | Designs a pipeline from its requirements before any file is written. |
 | `mageml-duckdb` | Uses DuckDB in SQL, Python, R and Rust blocks, over its files and Parquet, CSV or S3. |
+| `mageml-kafka` | Connects MageML to Kafka (Confluent, Event Hubs, Event Streams, Redpanda) to read and write topics. |
 | `mageml-postgres` | Uses PostgreSQL in every block language, in syncs and CDC, streams, and as the metadata database. |
 | `mageml-project-layout` | Explains a project's folders and every YAML, TOML and lock file in it. |
 | `mageml-python-blocks` | Writes Python blocks of every type with decorators, inputs, outputs and @test checks. |
