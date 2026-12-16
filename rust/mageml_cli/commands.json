@@ -34,6 +34,101 @@
  ],
  "commands": [
   {
+   "path": "agents check",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired. Exits with 1 when one is not current.",
+   "paragraphs": [
+    "Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired. Exits with 1 when one is not current."
+   ],
+   "usage": "mage agents check [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "the MageML project (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--root",
+     "kind": "option",
+     "help": "the folder that gets AGENTS.md and .agents/: the git repository's root around the project by default, else the project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "agents install",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/, in the open Agent Skills format, and a section of AGENTS.md that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force.",
+   "paragraphs": [
+    "Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/, in the open Agent Skills format, and a section of AGENTS.md that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force."
+   ],
+   "usage": "mage agents install [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "the MageML project (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--root",
+     "kind": "option",
+     "help": "the folder that gets AGENTS.md and .agents/: the git repository's root around the project by default, else the project.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--skills-dir",
+     "kind": "option",
+     "help": "where the skills go, from the root, for an agent that reads another folder.",
+     "default": ".agents/skills",
+     "required": false
+    },
+    {
+     "name": "--force",
+     "kind": "option",
+     "help": "also replace skills you edited.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "agents list",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "List the skills this MageML ships for coding agents, with what each is for.",
+   "paragraphs": [
+    "List the skills this MageML ships for coding agents, with what each is for."
+   ],
+   "usage": "mage agents list [OPTIONS]",
+   "params": [
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (documented keys).",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
    "path": "approvals",
    "page": "projects-and-runs",
    "hidden": false,

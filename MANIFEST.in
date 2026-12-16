@@ -14,3 +14,4 @@ include mage_ai/cli/examples.yaml
 include mage_ai/data_preparation/models/block/r/resident_runner.R
 recursive-include mage_ai/orchestration/db *
 global-exclude *.db *.db-* *.sqlite *.sqlite3 *.py[cod] .env .env.*
+recursive-include mage_ai/agent_skills *

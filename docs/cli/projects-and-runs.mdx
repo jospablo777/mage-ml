@@ -41,6 +41,9 @@ stateDiagram-v2
 
 | Command | What it does |
 | --- | --- |
+| [`mage agents check`](#mage-agents-check) | Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired. Exits with 1 when one is not current. |
+| [`mage agents install`](#mage-agents-install) | Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/, in the open Agent Skills format, and a section of AGENTS.md that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force. |
+| [`mage agents list`](#mage-agents-list) | List the skills this MageML ships for coding agents, with what each is for. |
 | [`mage approvals`](#mage-approvals) | List the block runs that wait for an approval. |
 | [`mage approve`](#mage-approve) | Approve a block run that waits for an approval, or reject it with --reject. |
 | [`mage backfills cancel`](#mage-backfills-cancel) | Cancel a backfill: its runs not yet finished are cancelled; finished ones stay. |
@@ -85,6 +88,47 @@ stateDiagram-v2
 | [`mage variables set`](#mage-variables-set) | Set a global variable of a pipeline: a new one, or a new value. A variable with a declared type (variable_types) is checked against it. |
 | [`mage variables unset`](#mage-variables-unset) | Remove a global variable of a pipeline. Blocks that read it get None. |
 | [`mage verify-fusion`](#mage-verify-fusion) | Run a pipeline block by block, then with block fusion, and compare every block's stored outputs. Names the first block whose output differs. Both runs execute the whole pipeline, so exporters write twice. |
+
+## mage agents check
+
+Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired. Exits with 1 when one is not current.
+
+```text
+mage agents check [OPTIONS] [PROJECT_PATH]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | the MageML project (the current folder by default). |
+| `--root` | the folder that gets AGENTS.md and .agents/: the git repository's root around the project by default, else the project. |
+| `--json` | print JSON (documented keys). |
+
+## mage agents install
+
+Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/, in the open Agent Skills format, and a section of AGENTS.md that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force.
+
+```text
+mage agents install [OPTIONS] [PROJECT_PATH]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | the MageML project (the current folder by default). |
+| `--root` | the folder that gets AGENTS.md and .agents/: the git repository's root around the project by default, else the project. |
+| `--skills-dir` | where the skills go, from the root, for an agent that reads another folder. (default `.agents/skills`) |
+| `--force` | also replace skills you edited. |
+
+## mage agents list
+
+List the skills this MageML ships for coding agents, with what each is for.
+
+```text
+mage agents list [OPTIONS]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `--json` | print JSON (documented keys). |
 
 ## mage approvals
 

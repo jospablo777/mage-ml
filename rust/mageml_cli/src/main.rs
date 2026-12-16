@@ -2,6 +2,7 @@
 //! that read state (triggers, runs, logs, health) itself, without starting Python; every
 //! other command goes to the Python CLI with its arguments unchanged.
 
+mod agents;
 mod args;
 mod completions;
 mod db;
@@ -29,6 +30,7 @@ const NATIVE: &[&str] = &["help"];
 /// The first words of the commands `native()` answers, with help.
 const NATIVE_TOP: &[&str] = &[
     "help",
+    "agents",
     "triggers",
     "runs",
     "logs",
@@ -86,6 +88,24 @@ const JSON: &[&str] = &["--json"];
 
 /// Every native command. An option not listed sends the command to the Python CLI.
 const COMMANDS: &[Native] = &[
+    Native {
+        path: "agents list",
+        valued: &[],
+        flags: JSON,
+        run: agents::list,
+    },
+    Native {
+        path: "agents install",
+        valued: &["--root", "--skills-dir"],
+        flags: &["--force"],
+        run: agents::install,
+    },
+    Native {
+        path: "agents check",
+        valued: &["--root"],
+        flags: JSON,
+        run: agents::check,
+    },
     Native {
         path: "triggers list",
         valued: &["--pipeline", "--status", "--type"],

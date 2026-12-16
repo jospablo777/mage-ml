@@ -17,7 +17,7 @@ RUST_CLI = 'mage-cli.exe' if os.name == 'nt' else 'mage-cli'
 # Commands the Rust front end answers itself (rust/mageml_cli/src/main.rs; a test keeps the
 # two lists equal). Help of any command is native too. The rest run here, in this process:
 # going through the front end would start Python twice (about 20 ms more).
-NATIVE = ('help', 'triggers', 'runs', 'logs', 'health', 'status', 'doctor', 'config',
+NATIVE = ('help', 'agents', 'triggers', 'runs', 'logs', 'health', 'status', 'doctor', 'config',
           'completions', 'pipelines', 'tui')
 
 
