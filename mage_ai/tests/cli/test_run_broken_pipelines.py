@@ -10,11 +10,11 @@ from mage_ai.cli.main import app
 from mage_ai.tests.base_test import DBTestCase
 
 
-def write_pipeline(repo_path: str, uuid: str, blocks: str) -> None:
+def write_pipeline(repo_path: str, uuid: str, blocks: str, kind: str = 'python') -> None:
     folder = os.path.join(repo_path, 'pipelines', uuid)
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, 'metadata.yaml'), 'w') as file:
-        file.write(f'blocks:\n{blocks}name: {uuid}\ntype: python\nuuid: {uuid}\n')
+        file.write(f'blocks:\n{blocks}name: {uuid}\ntype: {kind}\nuuid: {uuid}\n')
 
 
 class BrokenPipelineRunTest(DBTestCase):
@@ -46,3 +46,25 @@ class BrokenPipelineRunTest(DBTestCase):
             result.output,
         )
         self.assertNotIn('does not have any decorated functions', result.output)
+
+    def test_a_data_integration_pipeline_is_sent_to_a_trigger(self):
+        """It crashed with an UnboundLocalError: its blocks need the scheduler's
+        per-stream configuration (I-1057)."""
+        for folder, name, text in (
+            ('data_loaders', 'pg_source.yaml', 'source: postgresql\nconfig: {}\n'),
+            ('data_exporters', 'pg_destination.yaml', 'destination: postgresql\nconfig: {}\n'),
+        ):
+            os.makedirs(os.path.join(self.repo_path, folder), exist_ok=True)
+            with open(os.path.join(self.repo_path, folder, name), 'w') as file:
+                file.write(text)
+        write_pipeline(self.repo_path, 'orders_sync', (
+            '- {uuid: pg_source, name: pg_source, type: data_loader, language: yaml}\n'
+            '- {uuid: pg_destination, name: pg_destination, type: data_exporter,'
+            ' language: yaml, upstream_blocks: [pg_source]}\n'
+        ), kind='integration')
+        result = self.run_pipeline('orders_sync')
+        self.assertEqual(result.exit_code, 2, result.output)
+        self.assertIn('does not run data integration pipelines', result.output)
+        self.assertIn('--type api', result.output)
+        self.assertIn('mage runs wait', result.output)
+        self.assertNotIn('UnboundLocalError', result.output)

@@ -353,6 +353,24 @@ def run(
                   f'{_e(pipeline_uuid)} lists what to change.[/red]')
             raise typer.Exit(code=2)
 
+        from mage_ai.data_preparation.models.constants import PipelineType
+
+        if (pipeline.type == PipelineType.INTEGRATION and pipeline_run_id is None
+                and template_runtime_configuration is None):
+            # Its blocks run stream by stream with the runtime configuration the scheduler
+            # gives each; run here they failed with an UnboundLocalError (I-1057).
+            project, name = _e(project_path), _e(pipeline_uuid)
+            print(
+                f'[red]mage run does not run data integration pipelines: the server\'s '
+                f'scheduler runs them stream by stream. With the server running (mage start '
+                f'{project}), run one through an API trigger:[/red]\n'
+                f'  mage triggers create {project} {name} --name manual --type api '
+                f'--status active\n'
+                f'  mage triggers run {project} manual --pipeline {name}\n'
+                f'  mage runs wait {project} <run id>'
+            )
+            raise typer.Exit(code=2)
+
         if pipeline_run_id is None:
             from mage_ai.orchestration.run_variables import RunVariableError, check_run
 
