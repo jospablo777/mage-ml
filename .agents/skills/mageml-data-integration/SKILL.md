@@ -111,7 +111,7 @@ time trigger (`mageml-triggers`).
 
 Upsert with `unique_constraints` and `unique_conflict_method: UPDATE` so reruns don't
 duplicate rows. Log-based setup per database: its skill (`mageml-postgres`, ...). Continuous
-CDC into a stream instead of scheduled syncs: `mageml-stream-pipeline`.
+CDC into a stream instead of scheduled syncs: `mageml-stream-pipeline`. Amplitude as a source or a destination: `mageml-amplitude`.
 
 ## Gotchas
 

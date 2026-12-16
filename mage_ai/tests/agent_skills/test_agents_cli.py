@@ -393,3 +393,67 @@ class DuckdbExampleTest(unittest.TestCase):
                          f'the raw COPY block should write one folder per day, got {folders}')
         self.assertTrue((project / 'data' / 'lake.duckdb').is_file(),
                         'the profile should put the database at data/lake.duckdb')
+
+
+@unittest.skipUnless(os.getenv('MAGE_TEST_CLI_EXAMPLES') or os.getenv('CI'),
+                     'runs pipelines; set MAGE_TEST_CLI_EXAMPLES=1')
+class AmplitudeExampleTest(unittest.TestCase):
+    """mageml-amplitude's loader, transformer and exporter (references/python-client.md), as
+    written, against the local Amplitude: events in, one row per user, properties sent."""
+
+    def test_the_python_blocks_run(self):
+        import datetime as dt
+
+        import yaml
+
+        from mage_ai.examples import amplitude
+
+        cli = binary()
+        if cli is None:
+            self.skipTest('mage-cli is not built')
+        text = (SKILLS / 'mageml-amplitude' / 'references' / 'python-client.md').read_text()
+        load, transform, send = code_blocks(text, 'python')[:3]
+        work = Path(tempfile.mkdtemp(prefix='skill_amplitude_'))
+        events = amplitude.demo_events(days=8, now=dt.datetime.now(dt.timezone.utc))
+        with amplitude.FakeAmplitude(events) as fake:
+            env = dict(os.environ, MAGE_CLI_PYTHON=sys.executable,
+                       MAGE_DATA_DIR=str(work / 'data'),
+                       MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{work}/mage.db',
+                       DISABLE_AUTO_BROWSER_OPEN='1',
+                       AMPLITUDE_API_KEY=amplitude.API_KEY,
+                       AMPLITUDE_SECRET_KEY=amplitude.SECRET_KEY)
+            env.pop('ENV', None)
+
+            def mage(*args):
+                return subprocess.run([cli, *args], capture_output=True, text=True, env=env,
+                                      cwd=work, timeout=600)
+
+            self.assertEqual(mage('init', 'music').returncode, 0)
+            project = work / 'music'
+            settings = (project / 'io_config.yaml').read_text()
+            self.assertIn('  AMPLITUDE_REGION: US\n', settings)
+            (project / 'io_config.yaml').write_text(settings.replace(
+                '  AMPLITUDE_REGION: US\n',
+                f'  AMPLITUDE_REGION: US\n  AMPLITUDE_HOST: {fake.url}\n', 1))
+            for folder, name, code in (('data_loaders', 'load_events', load),
+                                       ('transformers', 'user_features', transform),
+                                       ('data_exporters', 'send_features', send)):
+                (project / folder / f'{name}.py').write_text(code)
+            blocks = [
+                dict(uuid='load_events', type='data_loader', language='python'),
+                dict(uuid='user_features', type='transformer', language='python',
+                     upstream_blocks=['load_events']),
+                dict(uuid='send_features', type='data_exporter', language='python',
+                     upstream_blocks=['user_features']),
+            ]
+            (project / 'pipelines' / 'listeners').mkdir()
+            (project / 'pipelines' / 'listeners' / 'metadata.yaml').write_text(
+                yaml.safe_dump(dict(uuid='listeners', type='python', blocks=blocks)))
+            run = mage('run', 'music', 'listeners')
+            self.assertEqual(run.returncode, 0, run.stdout[-3000:] + run.stderr[-3000:])
+            users = {e.get('user_id') for e in events if e.get('user_id')}
+            self.assertTrue(fake.users, 'the exporter sent no user properties')
+            self.assertLessEqual(set(fake.users), users,
+                                 'properties went to users the events do not have')
+            sample = next(iter(fake.users.values()))
+            self.assertIn('skip_rate', sample, f'expected the features as properties: {sample}')
