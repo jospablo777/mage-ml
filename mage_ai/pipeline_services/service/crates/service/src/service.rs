@@ -194,8 +194,34 @@ pub enum AdmissionError {
     UnknownPipeline(String),
     #[error("the service is shutting down")]
     ShuttingDown,
+    /// Run variables the pipeline's declared types refuse, each problem named (I-1077).
+    #[error("{0}")]
+    InvalidVariables(String),
     #[error(transparent)]
     Ledger(#[from] LedgerError),
+}
+
+/// A run's variables checked against the pipeline's declared types, as `MageML` checks
+/// them before a run, with the declared ones given their types. Every way a run starts goes
+/// through here: the API, `mage-service run`, after-run triggers and schedules (I-1077).
+fn typed_variables(
+    pipeline: &mage_service_core::manifest::Pipeline,
+    variables: &Map<String, Value>,
+) -> Result<Map<String, Value>, AdmissionError> {
+    if pipeline.variable_types.is_empty() {
+        return Ok(variables.clone());
+    }
+    let mut merged = pipeline.variables.clone();
+    merged.extend(variables.clone());
+    let typed = mage_service_core::run_variables::check(&pipeline.variable_types, &merged)
+        .map_err(|problems| AdmissionError::InvalidVariables(problems.join(" ")))?;
+    let mut out = variables.clone();
+    for (name, value) in typed {
+        if out.contains_key(&name) {
+            out.insert(name, value);
+        }
+    }
+    Ok(out)
 }
 
 impl Service {
@@ -364,11 +390,12 @@ impl Service {
             .manifest
             .pipeline(pipeline_uuid)
             .ok_or_else(|| AdmissionError::UnknownPipeline(pipeline_uuid.to_string()))?;
+        let typed = typed_variables(pipeline, variables)?;
         let blocks: Vec<String> = pipeline.run_steps();
         let result = self.ledger.create_run(&NewRun {
             pipeline: pipeline_uuid,
             source,
-            variables,
+            variables: &typed,
             idempotency_key,
             blocks: &blocks,
         })?;
@@ -1078,4 +1105,59 @@ pub fn shared_output_bytes() -> u64 {
         .unwrap_or(16)
         * 1024
         * 1024
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pipeline(types: &Value) -> mage_service_core::manifest::Pipeline {
+        serde_json::from_value(json!({
+            "uuid": "report", "name": "report", "max_concurrent_runs": 1, "blocks": [],
+            "variables": {"top": 10},
+            "variable_types": types,
+        }))
+        .expect("a pipeline")
+    }
+
+    fn vars(value: Value) -> Map<String, Value> {
+        match value {
+            Value::Object(map) => map,
+            other => panic!("expected an object, got {other}"),
+        }
+    }
+
+    #[test]
+    fn a_wrong_value_refuses_the_run_naming_it() {
+        let report = pipeline(&json!({"region": {"type": "choice", "values": ["eu", "us"]}}));
+        let refused = typed_variables(&report, &vars(json!({"region": "asia"})));
+        assert!(
+            matches!(&refused, Err(AdmissionError::InvalidVariables(m))
+                if m == "Variable region (choice): 'asia' is not one of eu, us."),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn declared_values_get_their_types_and_others_pass() {
+        let report = pipeline(&json!({"top": {"type": "integer", "max": 50}}));
+        let typed =
+            typed_variables(&report, &vars(json!({"top": "3", "note": "x"}))).expect("typed");
+        assert_eq!(typed["top"], json!(3), "top should be the integer 3");
+        assert_eq!(
+            typed["note"],
+            json!("x"),
+            "undeclared variables pass as they are"
+        );
+        // The pipeline's own default is checked too, without being added to the run's.
+        let typed = typed_variables(&report, &Map::new()).expect("the default fits");
+        assert!(typed.is_empty(), "{typed:?}");
+    }
+
+    #[test]
+    fn a_pipeline_without_types_takes_any_value() {
+        let report = pipeline(&json!({}));
+        let typed = typed_variables(&report, &vars(json!({"region": "asia"}))).expect("as is");
+        assert_eq!(typed["region"], json!("asia"));
+    }
 }

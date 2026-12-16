@@ -105,34 +105,6 @@ pub(crate) fn run_request(body: &[u8]) -> ApiResult<RunRequest> {
     })
 }
 
-/// Checks a run's variables against the pipeline's declared types, as `MageML` checks them
-/// before a run, and gives the declared ones their types: a wrong value is refused (400)
-/// with every problem named, and no run starts (I-1077).
-fn typed_variables(state: &AppState, pipeline: &str, request: &mut RunRequest) -> ApiResult<()> {
-    let Some(definition) = state
-        .service
-        .manifest
-        .pipelines
-        .iter()
-        .find(|p| p.uuid == pipeline)
-    else {
-        return Ok(());
-    };
-    if definition.variable_types.is_empty() {
-        return Ok(());
-    }
-    let mut merged = definition.variables.clone();
-    merged.extend(request.variables.clone());
-    let typed = mage_service_core::run_variables::check(&definition.variable_types, &merged)
-        .map_err(|problems| ApiError(StatusCode::BAD_REQUEST, problems.join(" ")))?;
-    for (name, value) in typed {
-        if request.variables.contains_key(&name) {
-            request.variables.insert(name, value);
-        }
-    }
-    Ok(())
-}
-
 pub(crate) async fn create_run(
     State(state): State<AppState>,
     Path(pipeline): Path<String>,
@@ -142,8 +114,7 @@ pub(crate) async fn create_run(
     body: axum::body::Bytes,
 ) -> ApiResult<Response> {
     authorize(&state, &headers, Access::Write)?;
-    let mut request = run_request(&body)?;
-    typed_variables(&state, &pipeline, &mut request)?;
+    let request = run_request(&body)?;
     if let Some(key) = &request.idempotency_key
         && (key.is_empty() || key.len() > 200)
     {
@@ -167,6 +138,9 @@ pub(crate) async fn create_run(
             }
             AdmissionError::ShuttingDown => {
                 ApiError(StatusCode::SERVICE_UNAVAILABLE, error.to_string())
+            }
+            AdmissionError::InvalidVariables(_) => {
+                ApiError(StatusCode::BAD_REQUEST, error.to_string())
             }
             AdmissionError::Ledger(e) => e.into(),
         })?;
