@@ -28,7 +28,7 @@ Check the usage line; a few take it as an option (`--project`).
 | --- | --- |
 | Which pipelines, with their last run | `mage pipelines list <project>` |
 | A pipeline's blocks, variables and triggers | `mage pipelines show <project> <pipeline>` |
-| Is the wiring right | `mage pipelines validate <project> <pipeline>` |
+| Is the wiring right, does the code parse | `mage pipelines validate <project> <pipeline>` |
 | Recent runs, by status | `mage runs list <project>` |
 | One run's blocks and durations | `mage runs show <project> <run_id>` |
 | A run's log, every line | `mage logs <project> <run_id>` |

@@ -150,8 +150,10 @@ def pipelines_show(
 @pipelines_app.command('validate')
 def pipelines_validate(project_path: str = PROJECT, pipeline: str = PIPELINE):
     """
-    Check a pipeline: every upstream block exists, no cycle, every block's file is there;
-    each problem with its fix. Exits with 1 when there is one.
+    Check a pipeline: every upstream block exists, no cycle, every block's type and language
+    is one MageML runs, every block's file is there, Python files parse, and each Python or R
+    block marks its function for its type (@data_loader, ...); each problem with its fix.
+    Exits with 1 when there is one.
     """
     _needs_rust('pipelines validate')
 

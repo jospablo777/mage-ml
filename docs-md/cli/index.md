@@ -68,7 +68,7 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage pipelines graph`: Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run.
 - `mage pipelines list`: List a project's pipelines: type, blocks, triggers (active of all) and the last run.
 - `mage pipelines show`: Show a pipeline: its blocks with what each waits for, its global variables, its triggers, its last runs and the editor's address for it.
-- `mage pipelines validate`: Check a pipeline: every upstream block exists, no cycle, every block's file is there; each problem with its fix. Exits with 1 when there is one.
+- `mage pipelines validate`: Check a pipeline: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one.
 - `mage preview`: Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters and sensors never run; SQL blocks on PostgreSQL or DuckDB write to a preview schema, never their own tables; so nothing reaches a destination.
 - `mage reproduce`: Run a pipeline run again with the code it ran with (restored from its run record), its variables and its execution date, then compare every block's outputs with the original run's. The pipeline runs in full, so exporters write again.
 - `mage run`: Run pipeline.

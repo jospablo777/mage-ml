@@ -161,17 +161,39 @@ pub fn problems(project: &Path, pipeline: &Pipeline) -> Vec<(String, String)> {
                 ));
             }
         }
-        if let Some(path) = block_file(project, block)
-            && !path.is_file()
-        {
+        if !BLOCK_TYPES.contains(&block.kind.as_str()) {
             found.push((
+                format!(
+                    "{} has the type {:?}, which MageML does not know",
+                    block.uuid, block.kind
+                ),
+                format!("Set type to one of: {}.", BLOCK_TYPES.join(", ")),
+            ));
+        }
+        if !LANGUAGES.contains(&block.language.as_str()) {
+            found.push((
+                format!(
+                    "{} has the language {:?}, which MageML does not know",
+                    block.uuid, block.language
+                ),
+                format!("Set language to one of: {}.", LANGUAGES.join(", ")),
+            ));
+        }
+        match block_file(project, block) {
+            Some(path) if !path.is_file() => found.push((
                 format!(
                     "{}'s file {} is missing",
                     block.uuid,
                     relative(project, &path)
                 ),
                 "Restore the file, or delete the block in the editor.".into(),
-            ));
+            )),
+            Some(path) => {
+                if let Some(problem) = missing_decorator(project, block, &path) {
+                    found.push(problem);
+                }
+            }
+            None => {}
         }
     }
     let depth = layers(pipeline);
@@ -188,6 +210,144 @@ pub fn problems(project: &Path, pipeline: &Pipeline) -> Vec<(String, String)> {
         ));
     }
     found
+}
+
+/// The block types `MageML` runs (`BlockType` in `mage_ai/data_preparation/models/constants.py`).
+const BLOCK_TYPES: &[&str] = &[
+    "callback",
+    "chart",
+    "conditional",
+    "custom",
+    "data_exporter",
+    "data_loader",
+    "dbt",
+    "dynamic_child",
+    "extension",
+    "global_data_product",
+    "group",
+    "hook",
+    "markdown",
+    "pipeline",
+    "scratchpad",
+    "sensor",
+    "transformer",
+];
+
+/// The block languages (`BlockLanguage`).
+const LANGUAGES: &[&str] = &["markdown", "python", "r", "rust", "sql", "yaml"];
+
+/// The decorators that mark a block's function, by block type: a Python file without one
+/// of its type's runs nothing. Stream and integration blocks have their own.
+fn decorators(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "data_loader" => &[
+            "data_loader",
+            "streaming_source",
+            "data_integration_source",
+            "data_source",
+        ],
+        "transformer" => &["transformer"],
+        "data_exporter" => &[
+            "data_exporter",
+            "streaming_sink",
+            "data_integration_destination",
+        ],
+        "sensor" => &["sensor"],
+        "custom" => &["custom"],
+        "conditional" => &["condition"],
+        "callback" => &["callback", "on_success", "on_failure"],
+        _ => &[],
+    }
+}
+
+/// A problem when a Python or R block's file has no function marked for its type: a
+/// Python `@data_loader`, an R `#* @data_loader` comment or `data_loader(function...)`.
+fn missing_decorator(project: &Path, block: &Block, path: &Path) -> Option<(String, String)> {
+    let wanted = decorators(&block.kind);
+    if wanted.is_empty() || !matches!(block.language.as_str(), "python" | "r") {
+        return None;
+    }
+    let code = std::fs::read_to_string(path).ok()?;
+    let marked = code.lines().any(|line| {
+        let line = line.trim_start();
+        wanted.iter().any(|name| {
+            let after = |prefix: &str| {
+                line.strip_prefix(prefix)
+                    .and_then(|rest| rest.strip_prefix(name))
+                    .is_some_and(|rest| {
+                        !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                    })
+            };
+            match block.language.as_str() {
+                "python" => after("@"),
+                _ => {
+                    after("#* @")
+                        || line.contains(&format!("{name}(function"))
+                        || line.contains(&format!("{name}(\\("))
+                }
+            }
+        })
+    });
+    if marked {
+        return None;
+    }
+    let example = match block.language.as_str() {
+        "python" => format!("@{}", wanted[0]),
+        _ => format!("#* @{}", wanted[0]),
+    };
+    Some((
+        format!(
+            "{}'s file {} has no function marked {example}",
+            block.uuid,
+            relative(project, path)
+        ),
+        format!("Mark the block's function with {example}; without it the block runs nothing."),
+    ))
+}
+
+/// Python block files that don't parse, with the line and Python's message, read by one
+/// Python process (the one `MageML` runs). None when Python can't be started.
+fn python_syntax_errors(project: &Path, pipeline: &Pipeline) -> Option<Vec<(String, String)>> {
+    let files: Vec<(String, PathBuf)> = pipeline
+        .blocks
+        .iter()
+        .filter(|b| b.language == "python")
+        .filter_map(|b| block_file(project, b).map(|p| (b.uuid.clone(), p)))
+        .filter(|(_, p)| p.is_file())
+        .collect();
+    if files.is_empty() {
+        return Some(Vec::new());
+    }
+    let script = "import ast, sys\n\
+                  for path in sys.argv[1:]:\n\
+                  \x20   try:\n\
+                  \x20       ast.parse(open(path, encoding='utf-8').read(), path)\n\
+                  \x20       print('')\n\
+                  \x20   except SyntaxError as e:\n\
+                  \x20       print(f'line {e.lineno}: {e.msg}')\n";
+    let output = std::process::Command::new(crate::python::interpreter())
+        .args(["-I", "-c", script])
+        .args(files.iter().map(|(_, p)| p.as_os_str()))
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    Some(
+        files
+            .iter()
+            .zip(stdout.lines())
+            .filter(|(_, line)| !line.is_empty())
+            .map(|((uuid, path), message)| {
+                (
+                    format!(
+                        "{uuid}'s file {} does not parse: {message}",
+                        relative(project, path)
+                    ),
+                    "Fix the syntax; the block fails before it runs.".into(),
+                )
+            })
+            .collect(),
+    )
 }
 
 fn relative(project: &Path, path: &Path) -> String {
@@ -524,14 +684,23 @@ pub fn graph(args: &Args) -> Result<String, Outcome> {
 
 pub fn validate(args: &Args) -> Result<String, Outcome> {
     let (project, pipeline) = open_pipeline(args, "pipelines validate")?;
-    let found = problems(&project.path, &pipeline);
+    let mut found = problems(&project.path, &pipeline);
+    let parsed = python_syntax_errors(&project.path, &pipeline);
+    if let Some(errors) = &parsed {
+        found.extend(errors.iter().cloned());
+    }
     if found.is_empty() {
         crate::print(&format!(
             "{} {} is valid: {} blocks, every upstream block found, no cycle, every file \
-             there.\n",
+             there{}.\n",
             style::status_as("✔", "completed"),
             pipeline.uuid,
-            pipeline.blocks.len()
+            pipeline.blocks.len(),
+            if parsed.is_some() {
+                ", every Python file parses"
+            } else {
+                " (Python files not parsed: Python did not start)"
+            }
         ));
         return Err(Outcome::Exit(0));
     }
@@ -914,6 +1083,43 @@ mod tests {
         assert!(text.iter().any(|t| t.contains("cycle")), "{text:?}");
         let drawn = graph_text(&p, None);
         assert!(drawn.contains("In a cycle, not drawn: a, b"), "{drawn}");
+    }
+
+    #[test]
+    fn unknown_types_and_unmarked_functions_are_problems() {
+        let root = std::env::temp_dir().join(format!("mage_validate_{}", std::process::id()));
+        let dir = &root;
+        std::fs::create_dir_all(dir.join("data_loaders")).unwrap();
+        std::fs::write(
+            dir.join("data_loaders/unmarked.py"),
+            "def load(*args, **kwargs):\n    return 1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("data_loaders/marked.py"),
+            "@data_loader\ndef load(*args, **kwargs):\n    return 1\n",
+        )
+        .unwrap();
+        let mut odd = block("odd", &[]);
+        odd.kind = "data_loaderz".into();
+        let mut unmarked = block("unmarked", &[]);
+        unmarked.kind = "data_loader".into();
+        let mut marked = block("marked", &[]);
+        marked.kind = "data_loader".into();
+        let p = pipeline(vec![odd, unmarked, marked]);
+        let found = problems(dir, &p);
+        let _ = std::fs::remove_dir_all(dir);
+        let text: Vec<&str> = found.iter().map(|(p, _)| p.as_str()).collect();
+        assert!(
+            text.iter().any(|t| t.contains("\"data_loaderz\"")),
+            "{text:?}"
+        );
+        assert!(
+            text.iter()
+                .any(|t| t.contains("unmarked") && t.contains("@data_loader")),
+            "{text:?}"
+        );
+        assert!(!text.iter().any(|t| t.starts_with("marked")), "{text:?}");
     }
 
     #[test]

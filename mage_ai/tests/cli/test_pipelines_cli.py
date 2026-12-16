@@ -33,7 +33,10 @@ class PipelinesCliTest(unittest.TestCase):
         for folder, name in (('data_loaders', 'load'), ('transformers', 'clean'),
                              ('transformers', 'enrich'), ('data_exporters', 'save')):
             (self.project / folder).mkdir(exist_ok=True)
-            (self.project / folder / f'{name}.py').write_text('\n')
+            kind = folder[:-1]
+            (self.project / folder / f'{name}.py').write_text(
+                f'@{kind}\ndef {name}(*args, **kwargs):\n    return None\n',
+            )
         self.write('sales', [
             dict(uuid='load', type='data_loader', upstream_blocks=[]),
             dict(uuid='clean', type='transformer', upstream_blocks=['load']),
@@ -111,6 +114,24 @@ class PipelinesCliTest(unittest.TestCase):
         self.assertEqual(answer.returncode, 1)
         for expected in ('waits for ghost', 'cycle', "a's file transformers/a.py is missing",
                          '→ Add ghost to the pipeline'):
+            self.assertIn(expected, answer.stdout)
+
+    def test_validate_reads_the_block_code(self):
+        # It passed a file that does not parse, an unknown type and an unmarked function.
+        (self.project / 'transformers' / 'clean.py').write_text('def clean(:\n')
+        (self.project / 'transformers' / 'enrich.py').write_text('def enrich(df):\n    return df\n')
+        self.write('odd', [
+            dict(uuid='load', type='data_loader', upstream_blocks=[]),
+            dict(uuid='clean', type='transformer', upstream_blocks=['load']),
+            dict(uuid='enrich', type='transformer', upstream_blocks=['load']),
+            dict(uuid='save', type='data_exportr', upstream_blocks=['clean']),
+        ])
+        answer = self.cli('validate', str(self.project), 'odd')
+        self.assertEqual(answer.returncode, 1, answer.stdout)
+        for expected in ("clean's file transformers/clean.py does not parse",
+                         "enrich's file transformers/enrich.py has no function marked "
+                         '@transformer',
+                         'save has the type "data_exportr"'):
             self.assertIn(expected, answer.stdout)
 
     def test_a_mistyped_name_suggests_the_right_one(self):

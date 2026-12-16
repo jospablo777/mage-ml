@@ -592,7 +592,7 @@ pipelines validate:
 - title: Check a pipeline before a run or a deploy (exit 1 when it has a problem)
   run: mage pipelines validate demo example_pipeline
   output: |
-    ✔ example_pipeline is valid: 3 blocks, every upstream block found, no cycle, every file there.
+    ✔ example_pipeline is valid: 3 blocks, every upstream block found, no cycle, every file there, every Python file parses.
   runs: true
 storage show:
 - title: How much room each area takes, and how much can go

@@ -2079,9 +2079,9 @@
    "path": "pipelines validate",
    "page": "projects-and-runs",
    "hidden": false,
-   "purpose": "Check a pipeline: every upstream block exists, no cycle, every block's file is there; each problem with its fix. Exits with 1 when there is one.",
+   "purpose": "Check a pipeline: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one.",
    "paragraphs": [
-    "Check a pipeline: every upstream block exists, no cycle, every block's file is there; each problem with its fix. Exits with 1 when there is one."
+    "Check a pipeline: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one."
    ],
    "usage": "mage pipelines validate [OPTIONS] [PROJECT_PATH] PIPELINE",
    "params": [
@@ -2104,7 +2104,7 @@
     {
      "title": "Check a pipeline before a run or a deploy (exit 1 when it has a problem)",
      "run": "mage pipelines validate demo example_pipeline",
-     "output": "✔ example_pipeline is valid: 3 blocks, every upstream block found, no cycle, every file there.\n"
+     "output": "✔ example_pipeline is valid: 3 blocks, every upstream block found, no cycle, every file there, every Python file parses.\n"
     }
    ]
   },
