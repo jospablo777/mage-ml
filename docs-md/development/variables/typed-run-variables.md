@@ -54,6 +54,7 @@ A run's variables are the pipeline's defaults, then its trigger's, then the run'
 | Trigger and backfill forms | as you type, and on save | named; the save is refused |
 | API triggers | on each call | refused: `{"error": {"code": 400, "message": ...}}` |
 | `POST /api/pipeline_schedules/<id>/pipeline_runs`, `trigger_pipeline()` | before the run is created | refused with every problem |
+| An exported service's `POST /v1/pipelines/<pipeline>/runs` (and `mage service call`) | on each call | refused with `400` and every problem; text becomes its type. Before 0.9.3 services took any value |
 | `mage run --var` | before any block runs | the problems, exit code 2 |
 | Schedules, backfills | when the run starts | the run fails before any block; the reason is in its log and in `metrics.variables_error` |
 | Global variables in the editor | on save | refused; a good value is saved typed |

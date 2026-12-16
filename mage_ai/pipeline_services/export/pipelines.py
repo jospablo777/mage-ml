@@ -57,6 +57,18 @@ def _pipeline_entry(pipeline, project: Path, repo_config, capture_: Capture,
     )
     if conditionals:
         pipeline_entry['conditionals'] = list(conditionals.values())
+    # The declared run variable types: the service checks and types each API run's
+    # variables with them, as MageML does before a run; it took any value before (I-1077).
+    types = getattr(pipeline, 'variable_types', None)
+    if isinstance(types, dict) and types:
+        from mage_ai.orchestration.run_variables import RunVariableError, parse
+
+        try:
+            parse(types)
+        except RunVariableError as error:
+            problems.append(f'Pipeline {pipeline.uuid}: {error}')
+        else:
+            pipeline_entry['variable_types'] = _json_safe(types)
     return pipeline_entry
 
 

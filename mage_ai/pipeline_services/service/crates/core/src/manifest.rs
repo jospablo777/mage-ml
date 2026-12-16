@@ -233,6 +233,10 @@ pub struct Pipeline {
     /// Pipeline variables; secrets stay references such as `{{ env_var('TOKEN') }}`.
     #[serde(default)]
     pub variables: Map<String, Value>,
+    /// The declared types of run variables (`variable_types` in metadata.yaml): each API run's
+    /// variables are checked and typed with them (`run_variables::check`).
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub variable_types: Map<String, Value>,
     pub blocks: Vec<Block>,
     #[serde(default)]
     pub triggers: Vec<Trigger>,

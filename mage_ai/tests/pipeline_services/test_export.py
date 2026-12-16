@@ -158,6 +158,29 @@ class CaptureTest(ExportTestCase):
         self.assertFalse(any(name.startswith('google-') for name in captured.requirements))
         self.assertNotIn('scipy', captured.requirements)
 
+    def test_declared_variable_types_go_in_the_manifest(self):
+        # A service took any run variable; the engine checks them with these (I-1077).
+        self.chain()
+        self.pipeline.variable_types = {
+            'region': {'type': 'choice', 'values': ['eu', 'us'], 'required': True},
+            'top': 'integer',
+        }
+        self.pipeline.save()
+
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+
+        types = captured.manifest['pipelines'][0].get('variable_types')
+        self.assertEqual(types, {
+            'region': {'type': 'choice', 'values': ['eu', 'us'], 'required': True},
+            'top': 'integer',
+        }, f'the declarations should reach the service: {types}')
+
+    def test_a_pipeline_without_variable_types_writes_none(self):
+        self.chain()
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        self.assertNotIn('variable_types', captured.manifest['pipelines'][0],
+                         'older engines read manifests without the key')
+
     def test_unsupported_blocks_stop_the_export_with_every_reason(self):
         load = self.add('load', 'data_loader', LOAD.format(project=self.project.name))
         self.add('sensor', 'sensor', '@sensor\ndef s(*args, **kwargs):\n    return True\n',
