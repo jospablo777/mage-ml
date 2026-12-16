@@ -141,6 +141,9 @@ def alone_reason(pipeline, block) -> Optional[str]:
     return stage_problem(pipeline, block)
 
 
+RESOURCES_REASON = 'it waits for the resources it declares'
+
+
 def block_can_run_in_stage(pipeline, block) -> bool:
     """Whether a block can run in a stage of `mage run` in this process."""
     return block is not None and stage_problem(pipeline, block) is None
@@ -161,7 +164,7 @@ def stage_problem(pipeline, block) -> Optional[str]:
         return 'it sets variables of its own'
     # A block that declares resources waits for them on its own (resources.py).
     if configuration.get('resources'):
-        return 'it waits for the resources it declares'
+        return RESOURCES_REASON
     if block.type not in FUSIBLE_BLOCK_TYPES:
         return f'{getattr(block.type, "value", block.type)} blocks run on their own'
     if block.language not in FUSIBLE_LANGUAGES:
@@ -673,7 +676,13 @@ def stages_apply_to_cli(pipeline) -> bool:
         return False
     if getattr(pipeline, 'callbacks', None):
         return False
-    return all(block_can_run_in_stage(pipeline, block) for block in blocks)
+    # mage run has no scheduler to wait for resources: a block that declares them runs as a
+    # stage of its own there. It sent the whole pipeline to the older executor, which
+    # records no run, so run-diff, reproduce and mage outputs found nothing (I-1076).
+    return all(
+        block is not None and stage_problem(pipeline, block) in (None, RESOURCES_REASON)
+        for block in blocks
+    )
 
 
 def print_run_summary(rows: List[Dict], run_tests: bool) -> None:

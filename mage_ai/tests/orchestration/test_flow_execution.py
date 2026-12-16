@@ -208,6 +208,28 @@ class FlowExecutionTest(DBTestCase):
             )
             self.assertEqual(int(frame['n'].iloc[0]), expected)
 
+    def test_a_block_with_resources_keeps_mage_run_in_stages_and_recorded(self):
+        # A block that declares resources sent the whole pipeline to the older executor,
+        # which recorded no run (I-1076). mage run has no scheduler: it runs it alone.
+        from mage_ai.orchestration import fusion
+        from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+        load = self.block('load', 'data_loader', '''
+            import pandas as pd
+            @data_loader
+            def load(**kwargs):
+                return pd.DataFrame({'n': [1, 2]})
+        ''')
+        load.configuration = dict(resources=dict(memory='1GiB', cpu=1))
+        self.pipeline.save()
+        self.assertTrue(fusion.stages_apply_to_cli(self.pipeline),
+                        'a block with resources should not take mage run off the stages')
+        PipelineExecutor(self.pipeline).execute(global_vars={}, update_status=False,
+                                                record_run=True)
+        recorded = PipelineRun.query.filter(
+            PipelineRun.pipeline_uuid == self.pipeline.uuid).count()
+        self.assertEqual(recorded, 1, 'the mage run should be recorded as a pipeline run')
+
     def test_a_markdown_block_keeps_the_pipeline_in_stages(self):
         # A Markdown block made the whole pipeline ineligible for mage run's stages (I-115).
         from mage_ai.orchestration import fusion
