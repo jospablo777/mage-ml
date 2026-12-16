@@ -7,7 +7,11 @@ import numpy as np
 import polars as pl
 from pandas import DataFrame
 from psycopg2 import connect, errors
-from psycopg2.extensions import TRANSACTION_STATUS_IDLE, UNICODE
+from psycopg2.extensions import (
+    TRANSACTION_STATUS_IDLE,
+    TRANSACTION_STATUS_INTRANS,
+    UNICODE,
+)
 from psycopg2.extensions import adapt as psycopg2_adapt
 from psycopg2.extensions import new_array_type, register_adapter, register_type
 from psycopg2.extras import (
@@ -291,6 +295,23 @@ class Postgres(BaseSQL):
                     self.ssh_tunnel.stop()
                     self.ssh_tunnel = None
                 raise
+
+    def __exit__(self, exc_type, *args):
+        """
+        Commits what the block ran when the with block ends without an error, as psycopg2's
+        own connection does: execute() leaves its statements in an open transaction, which
+        closing the connection discarded without a word (I-1080). After an error, closing
+        rolls them back. execute() then export() still commit together, in one transaction.
+        """
+        connection = self.__dict__.get('_ctx')
+        if (
+            exc_type is None
+            and connection is not None
+            and not connection.closed
+            and connection.info.transaction_status == TRANSACTION_STATUS_INTRANS
+        ):
+            connection.commit()
+        self.close()
 
     def close(self) -> None:
         """

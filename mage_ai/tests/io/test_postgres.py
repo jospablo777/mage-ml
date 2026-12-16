@@ -4,6 +4,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 from psycopg2 import OperationalError
+from psycopg2.extensions import TRANSACTION_STATUS_IDLE, TRANSACTION_STATUS_INTRANS
 
 from mage_ai.io.constants import (
     UNIQUE_CONFLICT_METHOD_IGNORE,
@@ -119,6 +120,18 @@ class FakeCursor:
         self.connection.copy_calls.append((query, buffer.getvalue()))
 
 
+class FakeInfo:
+    def __init__(self, connection):
+        self.connection = connection
+
+    @property
+    def transaction_status(self):
+        # psycopg2 opens a transaction with the first statement after a commit.
+        if self.connection.statements[self.connection.committed_through:]:
+            return TRANSACTION_STATUS_INTRANS
+        return TRANSACTION_STATUS_IDLE
+
+
 class FakeConnection:
     closed = False
 
@@ -130,12 +143,15 @@ class FakeConnection:
         self.copy_calls = []
         self.commits = 0
         self.rollbacks = 0
+        self.committed_through = 0
+        self.info = FakeInfo(self)
 
     def cursor(self, *args, **kwargs):
         return FakeCursor(self)
 
     def commit(self):
         self.commits += 1
+        self.committed_through = len(self.statements)
 
     def rollback(self):
         self.rollbacks += 1
@@ -272,3 +288,42 @@ class ExportTest(unittest.TestCase):
 
         self.assertEqual(self.connection.rollbacks, 1)
         self.assertEqual(self.connection.commits, 0)
+
+
+class ContextTest(unittest.TestCase):
+    """What ending a with block does with statements execute() ran."""
+
+    def loader(self):
+        loader = Postgres(dbname='test', user='mage', password='p', host='db', verbose=False)
+        connection = FakeConnection()
+        loader.open = lambda: setattr(loader, '_ctx', connection)
+        return loader, connection
+
+    def test_statements_are_committed_when_the_block_ends(self):
+        """execute() alone in a with block was rolled back by close, without a word."""
+        loader, connection = self.loader()
+
+        with loader as postgres:
+            postgres.execute('DELETE FROM orders')
+
+        self.assertEqual(connection.commits, 1, 'the DELETE must be committed')
+        self.assertTrue(connection.closed)
+
+    def test_statements_are_not_committed_after_an_error(self):
+        loader, connection = self.loader()
+
+        with self.assertRaises(ValueError):
+            with loader as postgres:
+                postgres.execute('DELETE FROM orders')
+                raise ValueError('the block failed')
+
+        self.assertEqual(connection.commits, 0, 'a failed block must commit nothing')
+        self.assertTrue(connection.closed)
+
+    def test_nothing_to_commit_commits_nothing(self):
+        loader, connection = self.loader()
+
+        with loader:
+            pass
+
+        self.assertEqual(connection.commits, 0, 'an idle connection needs no commit')

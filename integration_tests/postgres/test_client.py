@@ -14,6 +14,7 @@ import uuid
 
 import numpy as np
 import pandas as pd
+import psycopg2.errors
 from psycopg2.extras import execute_values
 
 CONNECTION = dict(
@@ -188,6 +189,38 @@ class PostgresIntegrationTest(unittest.TestCase):
         self.loader.conn.commit()
 
         self.assertEqual(self._load()['id'].tolist(), [1, 3])
+
+    def client(self):
+        from mage_ai.io.postgres import Postgres
+
+        return Postgres(verbose=False, **CONNECTION)
+
+    def count(self):
+        return len(self._load())
+
+    def test_a_with_block_saves_what_execute_ran(self):
+        """Closing the client rolled back execute() without a word (I-1080)."""
+        self._export(pd.DataFrame({'id': [1, 2]}))
+
+        with self.client() as postgres:
+            postgres.execute('DELETE FROM %s.%s WHERE id = 1' % (SCHEMA, self.table))
+
+        self.assertEqual(self.count(), 1, 'the DELETE must be saved')
+
+    def test_a_failed_export_rolls_back_the_statements_before_it(self):
+        self._export(pd.DataFrame({'id': [1, 2]}))
+
+        with self.assertRaises(psycopg2.errors.InvalidTextRepresentation):
+            with self.client() as postgres:
+                postgres.execute('DELETE FROM %s.%s' % (SCHEMA, self.table))
+                postgres.export(
+                    pd.DataFrame({'id': ['not a number']}),
+                    SCHEMA,
+                    self.table,
+                    if_exists='append',
+                )
+
+        self.assertEqual(self.count(), 2, 'the DELETE must be rolled back with the export')
 
     def test_load_returns_empty_frame_for_no_rows(self):
         self._export(pd.DataFrame({'id': [1]}))

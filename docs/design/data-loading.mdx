@@ -639,7 +639,7 @@ Saves all changes made to the database since the previous transaction.
 
 **_execute_** - `execute(query_string: str, **kwargs) -> None`
 
-Sends query to the connected PostgreSQL database. Any changes made to the database will not be saved unless `commit()` is called afterward.
+Sends query to the connected PostgreSQL database. The statement runs in a transaction: `commit()` saves it, and a `with` block saves it when the block ends without an error. An error rolls it back. Statements run before `export()` are saved with its rows, in one transaction, so a `DELETE` of one day followed by an append of that day replaces the day or changes nothing.
 
 -   **Args**:
     -   `query_string (str)`: The query to execute on the PostgreSQL database.
@@ -649,7 +649,7 @@ Sends query to the connected PostgreSQL database. Any changes made to the databa
 
 Exports a pandas or Polars data frame to the PostgreSQL database. If table doesn't exist, the table is automatically created. If the schema doesn't exist, the schema is also created. Rows are written with `COPY`, or with `INSERT ... ON CONFLICT` in pages of `insert_page_size` rows (default 1,000) for an UPSERT.
 
-Any changes made to the database will not be saved unless `commit()` is called afterward.
+The export commits its rows, and the statements `execute()` ran before it, when it finishes. A failed export rolls them all back.
 
 -   **Args**:
 
