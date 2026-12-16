@@ -25,9 +25,11 @@
 //! arrays of those become Lists. Other types (uuid, json, interval, enums, ranges) are
 //! read as their text.
 //!
-//! Writing: Replace and Fail create the table with the frame's types; Append loads the
-//! rows into a temporary table and inserts them into the existing table by column name,
-//! each cast to its column's type. Each write is one transaction.
+//! Writing: Replace and Fail create the table with the frame's types (Replace drops the
+//! table first); Append loads the rows into a temporary table and inserts them into the
+//! existing table by column name, each cast to its column's type. Each write is one
+//! transaction. `write_after` runs statements first in the same transaction, so a `DELETE`
+//! of the run's day and the day's rows commit together and a rerun replaces the day.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -226,9 +228,37 @@ impl Postgres {
 
     /// Writes the frame to the table; returns the rows written.
     pub fn write(&mut self, frame: &DataFrame, table: &str, policy: WritePolicy) -> Result<u64> {
+        self.write_in_transaction(&[], frame, table, policy)
+    }
+
+    /// Runs the statements (a `CREATE TABLE IF NOT EXISTS`, a `DELETE` of the run's day),
+    /// then appends the frame's rows to the table by column name, creating it when it is
+    /// still missing; all in one transaction, so a failure leaves the database as it was
+    /// and a rerun replaces the same rows.
+    pub fn write_after(
+        &mut self,
+        statements: &[String],
+        frame: &DataFrame,
+        table: &str,
+    ) -> Result<u64> {
+        self.write_in_transaction(statements, frame, table, WritePolicy::Append)
+    }
+
+    fn write_in_transaction(
+        &mut self,
+        statements: &[String],
+        frame: &DataFrame,
+        table: &str,
+        policy: WritePolicy,
+    ) -> Result<u64> {
         let full = self.full_name(table);
         let writers = writers_of(frame)?;
         let mut transaction = self.client.transaction()?;
+        for statement in statements {
+            transaction
+                .batch_execute(statement)
+                .with_context(|| format!("PostgreSQL could not run {statement}"))?;
+        }
         let exists: bool = transaction
             .query_one("SELECT to_regclass($1) IS NOT NULL", &[&full])?
             .get(0);

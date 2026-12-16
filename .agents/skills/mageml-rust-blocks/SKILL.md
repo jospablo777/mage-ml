@@ -98,7 +98,7 @@ its feature on:
 
 | Module | Reads and writes |
 | --- | --- |
-| `mage::postgres` | `Postgres::connect()?.query(sql)?`, `.write(&frame, "schema.table", WritePolicy::Replace)?` |
+| `mage::postgres` | `Postgres::connect()?.query(sql)?`, `.write(&frame, "schema.table", WritePolicy::Replace)?`, `.write_after(&[delete], &frame, table)?` (one transaction) |
 | `mage::mysql` | MySQL and MariaDB |
 | `mage::mssql` | SQL Server |
 | `mage::mongodb`, `mage::clickhouse`, `mage::duckdb`, `mage::redis` | Those databases |

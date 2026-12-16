@@ -261,7 +261,21 @@ fn export_data(totals: DataFrame) -> Result<()> {
 - **Writing.** `WritePolicy::Replace` recreates the table from the frame's types,
   `WritePolicy::Append` adds the rows to an existing table by column name, casting each
   value to the column's type, and `WritePolicy::Fail` stops when the table exists. A write
-  is one transaction: a failure leaves the table as it was.
+  is one transaction: a failure leaves the table as it was. Replace drops the table, so
+  its grants and indexes go with it, and a view on it makes the drop fail.
+- **Rerunning a day.** `write_after(statements, frame, table)` runs statements of your own
+  first, in the same transaction, then appends the rows by column name:
+
+```rust
+  let statements = [
+      "CREATE TABLE IF NOT EXISTS shop.daily (day date, id bigint, amount numeric(10, 2))"
+          .to_string(),
+      format!("DELETE FROM shop.daily WHERE day = '{day}'"),
+  ];
+  Postgres::connect()?.write_after(&statements, &rows, "shop.daily")?;
+  ```
+
+  A rerun of the day replaces its rows, and a failed write keeps the old ones.
 - **Other statements.** `execute(sql)` runs a statement and returns the rows it changed;
   `client()` gives the underlying `postgres::Client`.
 

@@ -159,6 +159,57 @@ def test_a_rust_transformer_between_rust_loader_and_exporter(mage_project, pg, p
     assert [(c, float(t), n) for c, t, n in actual] == [(c, float(t), n) for c, t, n in expected]
 
 
+def test_write_after_replaces_the_runs_day_in_one_transaction(mage_project, pg, profile_schema):
+    pipeline = rust_pipeline(
+        mage_project,
+        dict(uuid='load', type='data_loader', code='''
+            use mage::prelude::*;
+
+            fn load_data(vars: Vars) -> Result<DataFrame> {
+                let day: String = vars.get("day")?;
+                let amount: String = vars.get_or("amount", "1.50".to_string())?;
+                Ok(df!(
+                    "day" => [day.clone(), day],
+                    "id" => [1i64, 2],
+                    "amount" => [amount.clone(), amount],
+                )?)
+            }
+        '''),
+        dict(uuid='export', type='data_exporter', upstream=['load'], code='''
+            use mage::postgres::Postgres;
+            use mage::prelude::*;
+
+            fn export_data(rows: DataFrame, vars: Vars) -> Result<()> {
+                let schema: String = vars.get("schema")?;
+                let day: String = vars.get("day")?;
+                let table = format!("{schema}.daily");
+                let statements = [
+                    format!(
+                        "CREATE TABLE IF NOT EXISTS {table} \\
+                         (day date, id bigint, amount numeric(10, 2))"
+                    ),
+                    format!("DELETE FROM {table} WHERE day = '{day}'"),
+                ];
+                Postgres::connect()?.write_after(&statements, &rows, &table)?;
+                Ok(())
+            }
+        '''),
+    )
+    daily = f'SELECT day::text, sum(amount)::text, count(*) FROM {profile_schema}.daily ' \
+        'GROUP BY day ORDER BY day'
+
+    run_pipeline(pipeline, schema=profile_schema, day='2026-01-30')
+    run_pipeline(pipeline, schema=profile_schema, day='2026-01-31')
+    run_pipeline(pipeline, schema=profile_schema, day='2026-01-31', amount='2.00')
+    assert query(pg, daily) == [('2026-01-30', '3.00', 2), ('2026-01-31', '4.00', 2)], \
+        'a rerun of a day must replace its rows, not add to them'
+
+    failed = execute_pipeline(pipeline, schema=profile_schema, day='2026-01-31', amount='x')
+    assert failed.status.value == 'failed'
+    assert query(pg, daily) == [('2026-01-30', '3.00', 2), ('2026-01-31', '4.00', 2)], \
+        'a failed write must roll back the DELETE before it'
+
+
 def test_errors_name_the_problem(mage_project, pg, profile_schema):
     pipeline = rust_pipeline(mage_project, dict(uuid='load', type='data_loader', code='''
         use mage::postgres::Postgres;
