@@ -97,7 +97,7 @@ resources:
 
 ```bash
 mage pipelines validate <project> <pipeline>
-mage pipelines show <project> <pipeline>      # blocks, variables, triggers
+mage pipelines show <project> <pipeline>      # retries in effect and where each is set, block timeouts
 mage run-timeline <project> <run_id>          # how long each block waited, queued and ran
 ```
 
