@@ -1,6 +1,8 @@
+import gzip
 import json
 import os
 import tempfile
+from unittest.mock import patch
 
 import pandas as pd
 import polars as pl
@@ -41,6 +43,36 @@ class FileExportTest(TestCase):
 
         with open(path) as f:
             self.assertIn('<id>2</id>', f.read())
+
+    def test_failed_write_keeps_the_previous_file(self):
+        """The writer wrote to the target, so a failure left half a file in its place."""
+        path = self.path('out.csv')
+        FileIO(verbose=False).export(pd.DataFrame({'id': [1, 2]}), path)
+
+        def half_then_fail(df, path_or_buf, **kwargs):
+            with open(path_or_buf, 'w') as f:
+                f.write('id\n3')
+            raise OSError('disk full')
+
+        with patch.object(pd.DataFrame, 'to_csv', half_then_fail):
+            with self.assertRaises(OSError):
+                FileIO(verbose=False).export(pd.DataFrame({'id': [3, 4]}), path)
+
+        self.assertEqual(
+            pd.read_csv(path)['id'].tolist(), [1, 2], 'the previous file must be unchanged'
+        )
+        self.assertEqual(
+            os.listdir(os.path.dirname(path)), ['out.csv'], 'no temporary file may be left'
+        )
+
+    def test_compression_follows_the_real_suffix(self):
+        """The temporary file must keep .gz at the end, or pandas writes plain text."""
+        path = self.path('out.csv.gz')
+
+        FileIO(verbose=False).export(pd.DataFrame({'id': [1]}), path, format='csv')
+
+        with gzip.open(path, 'rt') as f:
+            self.assertEqual(f.read().split(), ['id', '1'], 'the file must be gzip')
 
 
 class FileDirectoriesLoadTest(TestCase):

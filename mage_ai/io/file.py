@@ -1,4 +1,5 @@
 import os
+import uuid
 from typing import List, Union
 
 import pandas as pd
@@ -87,7 +88,21 @@ class FileIO(BaseFile):
         if format is None:
             format = self._get_file_format(filepath)
         with self.printer.print_msg(f'Exporting data frame to \'{filepath}\''):
-            self._write(df, format, filepath, **kwargs)
+            # Written beside the file, then moved into place in one step: a reader never sees
+            # half a file, and a write that fails leaves the old file as it was (I-1078).
+            # The temporary name ends with the real one, so compression is still inferred
+            # from the suffix (out.csv.gz), and HDF5 keeps the key from the real name.
+            path = os.fspath(filepath)
+            folder, name = os.path.split(os.path.abspath(path))
+            temporary = os.path.join(folder, f'.tmp-{uuid.uuid4().hex}-{name}')
+            if format == FileFormat.HDF5:
+                kwargs.setdefault('key', os.path.splitext(name)[0])
+            try:
+                self._write(df, format, temporary, **kwargs)
+                os.replace(temporary, path)
+            finally:
+                if os.path.exists(temporary):
+                    os.remove(temporary)
 
     def exists(
         self,
