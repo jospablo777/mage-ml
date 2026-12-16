@@ -1,11 +1,14 @@
 //! `mage agents`: the guidance for coding agents that ships with `MageML`. The skills are in the
 //! open Agent Skills format (a folder per skill with a `SKILL.md`), in the mage-ml package at
 //! `mage_ai/agent_skills/skills`, so a project gets the ones of the `MageML` it runs. `install`
-//! copies them to `.agents/skills/` and writes a section of `AGENTS.md` that says where they
-//! are; `check` says whether a project's copies are those of the installed `MageML`.
+//! copies them to `.agents/skills/` (and to every other `--skills-dir`, for agent tools that
+//! read their own folder) and writes a section of `AGENTS.md` (and of every other
+//! `--instructions-file`) that says where they are; `check` says whether a project's copies
+//! are those of the installed `MageML`; `pack` zips each skill for apps that take uploads.
 //!
-//! `.agents/mageml.json` records what was installed and each file's `SHA-256`, so an update
-//! replaces only the files `MageML` wrote and leaves a skill the user edited as it is.
+//! `.agents/mageml.json` records what was installed in each folder and each file's `SHA-256`,
+//! so an update replaces only the files `MageML` wrote and leaves a skill the user edited as
+//! it is. Skills named `mageml-dev-*` are for work on `MageML` itself and never installed.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -19,6 +22,10 @@ use crate::{Outcome, fail, python, style};
 
 /// Where the skills go, from the root of the repository or project.
 const SKILLS_DIR: &str = ".agents/skills";
+/// The instructions file that gets `MageML`'s section, from the same root.
+const INSTRUCTIONS_FILE: &str = "AGENTS.md";
+/// Skills for changing `MageML` itself: in the repository, not in users' projects.
+const DEV_PREFIX: &str = "mageml-dev-";
 /// What `install` wrote, from the same root.
 const MANIFEST: &str = ".agents/mageml.json";
 /// The section of `AGENTS.md` `MageML` owns; the rest of the file is the user's.
@@ -45,12 +52,38 @@ struct Skill {
     files: BTreeMap<String, Vec<u8>>,
 }
 
+/// `<skill>/<path>` to the `SHA-256` of what was written in one skills folder.
+type Digests = BTreeMap<String, String>;
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Manifest {
     mageml: String,
+    /// Each skills folder, from the root, with what was written there.
+    #[serde(default)]
+    skills: BTreeMap<String, Digests>,
+    /// The instructions files that hold `MageML`'s section, from the root.
+    #[serde(default)]
+    instructions: Vec<String>,
+    /// Written by mage-cli 0.1.3, one folder: read, then kept as `skills`.
+    #[serde(default, skip_serializing)]
     skills_dir: String,
-    /// `<skill>/<path>` to the `SHA-256` of what was written.
-    files: BTreeMap<String, String>,
+    #[serde(default, skip_serializing)]
+    files: Digests,
+}
+
+impl Manifest {
+    /// The manifest in this version's form, whichever version wrote it.
+    fn upgraded(mut self) -> Manifest {
+        if self.skills.is_empty() && !self.skills_dir.is_empty() {
+            let files = std::mem::take(&mut self.files);
+            self.skills
+                .insert(std::mem::take(&mut self.skills_dir), files);
+        }
+        if self.instructions.is_empty() && !self.skills.is_empty() {
+            self.instructions.push(INSTRUCTIONS_FILE.into());
+        }
+        self
+    }
 }
 
 /// What `install` or `check` found for a skill.
@@ -149,6 +182,11 @@ impl Bundle {
             .map_err(|e| format!("{}: {e}", skills_folder.display()))?
             .filter_map(|entry| entry.ok().map(|e| e.path()))
             .filter(|path| path.join("SKILL.md").is_file())
+            .filter(|path| {
+                !path
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with(DEV_PREFIX))
+            })
             .collect();
         names.sort();
         let mut skills = Vec::with_capacity(names.len());
@@ -226,8 +264,10 @@ impl Bundle {
         .map_err(|e| fail(1, &e))
     }
 
-    /// The `AGENTS.md` section for a project at `project` (from the root), skills in `skills_dir`.
-    fn section(&self, project: &str, skills_dir: &str) -> String {
+    /// The `AGENTS.md` section for a project at `project` (from the root), skills in
+    /// `skills_dirs` (the first is named; the others hold the same files).
+    fn section(&self, project: &str, skills_dirs: &[String]) -> String {
+        let skills_dir = skills_dirs.first().map_or(SKILLS_DIR, String::as_str);
         let rows = self.skills.iter().fold(String::new(), |mut rows, skill| {
             let _ = writeln!(
                 rows,
@@ -278,11 +318,38 @@ fn relative(path: &Path, root: &Path) -> String {
     }
 }
 
-/// The project, the root that gets `AGENTS.md`, and the skills folder from the root.
+/// The project, the root that gets `AGENTS.md`, and the skills folders and instructions
+/// files from the root.
 struct Place {
     project: PathBuf,
     root: PathBuf,
-    skills_dir: String,
+    skills_dirs: Vec<String>,
+    instructions: Vec<String>,
+}
+
+/// A path inside the root, given on the command line: relative, without `..`, without a
+/// trailing `/`, each given once.
+fn inside_root(given: Vec<String>, default: &str, option: &str) -> Result<Vec<String>, Outcome> {
+    let mut paths: Vec<String> = Vec::new();
+    for path in given {
+        let path = path.replace('\\', "/").trim_end_matches('/').to_string();
+        if path.is_empty()
+            || Path::new(&path).is_absolute()
+            || path.split('/').any(|part| part == "..")
+        {
+            return Err(fail(
+                2,
+                &format!("{option} is a path inside the root, such as {default}: not {path:?}."),
+            ));
+        }
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    if paths.is_empty() {
+        paths.push(default.into());
+    }
+    Ok(paths)
 }
 
 fn place(args: &Args, command: &str) -> Result<Place, Outcome> {
@@ -313,31 +380,27 @@ fn place(args: &Args, command: &str) -> Result<Place, Outcome> {
             ),
         ));
     }
-    let skills_dir = args
-        .value("--skills-dir")
-        .unwrap_or_else(|| SKILLS_DIR.into())
-        .trim_end_matches('/')
-        .to_string();
-    if Path::new(&skills_dir).is_absolute() || skills_dir.split('/').any(|part| part == "..") {
-        return Err(fail(
-            2,
-            "--skills-dir is a folder inside the root, such as .agents/skills.",
-        ));
-    }
     Ok(Place {
         project,
         root,
-        skills_dir,
+        skills_dirs: inside_root(args.values("--skills-dir"), SKILLS_DIR, "--skills-dir")?,
+        instructions: inside_root(
+            args.values("--instructions-file"),
+            INSTRUCTIONS_FILE,
+            "--instructions-file",
+        )?,
     })
 }
 
 fn read_manifest(root: &Path) -> Option<Manifest> {
     let text = std::fs::read_to_string(root.join(MANIFEST)).ok()?;
-    serde_json::from_str(&text).ok()
+    serde_json::from_str::<Manifest>(&text)
+        .ok()
+        .map(Manifest::upgraded)
 }
 
-/// A skill's state in the project, against the shipped one and what the manifest recorded.
-fn skill_state(skill: &Skill, folder: &Path, manifest: &Manifest) -> State {
+/// A skill's state in a folder, against the shipped one and what was recorded there.
+fn skill_state(skill: &Skill, folder: &Path, recorded: &Digests) -> State {
     let mut any_present = false;
     let mut outdated = false;
     for (path, shipped) in &skill.files {
@@ -347,8 +410,7 @@ fn skill_state(skill: &Skill, folder: &Path, manifest: &Manifest) -> State {
         };
         any_present = true;
         let digest = sha256(&present);
-        let recorded = manifest.files.get(&format!("{}/{path}", skill.name));
-        if recorded != Some(&digest) {
+        if recorded.get(&format!("{}/{path}", skill.name)) != Some(&digest) {
             // Not what MageML wrote: the user's (or there before the first install).
             return State::Edited;
         }
@@ -358,8 +420,7 @@ fn skill_state(skill: &Skill, folder: &Path, manifest: &Manifest) -> State {
     }
     // A file the manifest recorded for this skill that is gone from the bundle.
     let prefix = format!("{}/", skill.name);
-    if manifest
-        .files
+    if recorded
         .keys()
         .filter_map(|key| key.strip_prefix(&prefix))
         .any(|path| !skill.files.contains_key(path))
@@ -376,15 +437,33 @@ fn skill_state(skill: &Skill, folder: &Path, manifest: &Manifest) -> State {
 }
 
 /// Recorded skills the bundle no longer has.
-fn retired<'a>(manifest: &'a Manifest, bundle: &Bundle) -> Vec<&'a str> {
-    let mut names: Vec<&str> = manifest
-        .files
+fn retired<'a>(recorded: &'a Digests, bundle: &Bundle) -> Vec<&'a str> {
+    let mut names: Vec<&str> = recorded
         .keys()
         .filter_map(|key| key.split('/').next())
         .filter(|name| bundle.skills.iter().all(|s| s.name != *name))
         .collect();
     names.dedup();
     names
+}
+
+/// An instructions file without `MageML`'s section (for a file dropped from the list).
+fn without_section(text: &str) -> String {
+    match (text.find(START), text.find(END)) {
+        (Some(start), Some(end)) if start < end => {
+            let after = &text[end + END.len()..];
+            let after = after.strip_prefix('\n').unwrap_or(after);
+            let before = text[..start].trim_end_matches('\n');
+            if before.is_empty() {
+                after.trim_start_matches('\n').to_string()
+            } else if after.is_empty() {
+                format!("{before}\n")
+            } else {
+                format!("{before}\n\n{}", after.trim_start_matches('\n'))
+            }
+        }
+        _ => text.to_string(),
+    }
 }
 
 /// `AGENTS.md` with `MageML`'s section put in place of the old one, or added at the end.
@@ -445,12 +524,13 @@ pub fn list(args: &Args) -> Result<String, Outcome> {
     Ok(out)
 }
 
-/// An install in progress: the new manifest, the tallies and the skills left as edited.
+/// An install in one skills folder: what was recorded there, what is written now, the
+/// tallies and the skills left as edited.
 struct Installer<'a> {
-    old: &'a Manifest,
+    old: &'a Digests,
     skills_root: PathBuf,
     force: bool,
-    manifest: Manifest,
+    files: Digests,
     counts: BTreeMap<&'static str, usize>,
     kept: Vec<String>,
 }
@@ -471,9 +551,8 @@ impl Installer<'_> {
     /// Keeps the old manifest's record of a skill left as the user edited it.
     fn keep(&mut self, name: &str) {
         let prefix = format!("{name}/");
-        self.manifest.files.extend(
+        self.files.extend(
             self.old
-                .files
                 .iter()
                 .filter(|(key, _)| key.starts_with(&prefix))
                 .map(|(key, digest)| (key.clone(), digest.clone())),
@@ -491,12 +570,7 @@ impl Installer<'_> {
         if state != State::Current {
             // Files an older MageML wrote that this one no longer has.
             let prefix = format!("{}/", skill.name);
-            for path in self
-                .old
-                .files
-                .keys()
-                .filter_map(|k| k.strip_prefix(&prefix))
-            {
+            for path in self.old.keys().filter_map(|k| k.strip_prefix(&prefix)) {
                 if !skill.files.contains_key(path) {
                     let _ = std::fs::remove_file(folder.join(path));
                 }
@@ -512,8 +586,7 @@ impl Installer<'_> {
         };
         *self.counts.entry(tally).or_default() += 1;
         for (path, bytes) in &skill.files {
-            self.manifest
-                .files
+            self.files
                 .insert(format!("{}/{path}", skill.name), sha256(bytes));
         }
         Ok(())
@@ -524,7 +597,6 @@ impl Installer<'_> {
         let prefix = format!("{name}/");
         let edited = self
             .old
-            .files
             .iter()
             .filter(|(key, _)| key.starts_with(&prefix))
             .any(|(key, digest)| {
@@ -552,7 +624,7 @@ impl Installer<'_> {
     }
 }
 
-/// Writes `MageML`'s section of `AGENTS.md`: created, updated or unchanged.
+/// Writes `MageML`'s section of an instructions file: created, updated or unchanged.
 fn write_agents_md(path: &Path, section: &str) -> Result<&'static str, Outcome> {
     let existing = std::fs::read_to_string(path).ok();
     let updated = with_section(existing.as_deref(), section);
@@ -561,66 +633,355 @@ fn write_agents_md(path: &Path, section: &str) -> Result<&'static str, Outcome> 
         Some(_) => "updated",
         None => "created",
     };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| write_error(parent, &e))?;
+    }
     std::fs::write(path, &updated).map_err(|e| write_error(path, &e))?;
     Ok(state)
+}
+
+/// Removes what `MageML` wrote in a skills folder dropped from the list, keeping files the
+/// user edited; returns the skills left there because of them.
+fn clean_folder(skills_root: &Path, recorded: &Digests, force: bool) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for (key, digest) in recorded {
+        let path = skills_root.join(key);
+        let edited = std::fs::read(&path).is_ok_and(|bytes| sha256(&bytes) != *digest);
+        if edited && !force {
+            let name = key.split('/').next().unwrap_or_default().to_string();
+            if !kept.contains(&name) {
+                kept.push(name);
+            }
+        } else {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    // Folders emptied by the removals, deepest first; the user's files keep theirs.
+    let mut folders: Vec<PathBuf> = recorded
+        .keys()
+        .flat_map(|key| {
+            Path::new(key)
+                .ancestors()
+                .skip(1)
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(|p| skills_root.join(p))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    folders.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
+    folders.dedup();
+    for folder in folders
+        .iter()
+        .chain(std::iter::once(&skills_root.to_path_buf()))
+    {
+        let _ = std::fs::remove_dir(folder);
+    }
+    kept
+}
+
+/// Skills of this bundle found in a `skills` folder one or two levels under the root that
+/// the manifest does not record: copies an older install or a person left, which an agent
+/// reading that folder would use instead of the current ones.
+fn strays(root: &Path, recorded: &[String], bundle: &Bundle) -> Vec<String> {
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return found;
+    };
+    let mut candidates: Vec<String> = Vec::new();
+    for entry in entries.filter_map(std::result::Result::ok) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == "node_modules" || name == ".git" || !entry.path().is_dir() {
+            continue;
+        }
+        if name == "skills" {
+            candidates.push(name.clone());
+        }
+        if entry.path().join("skills").is_dir() {
+            candidates.push(format!("{name}/skills"));
+        }
+    }
+    candidates.sort();
+    for folder in candidates.iter().filter(|c| !recorded.contains(c)) {
+        let names: Vec<&str> = bundle
+            .skills
+            .iter()
+            .map(|s| s.name.as_str())
+            .filter(|n| root.join(folder).join(n).join("SKILL.md").is_file())
+            .collect();
+        if !names.is_empty() {
+            found.push(format!("{folder} ({})", count(names.len(), "skill")));
+        }
+    }
+    found
+}
+
+/// Writes the section to each instructions file of `place` and takes it out of the files an
+/// earlier install wrote and this one does not name; one line about each.
+fn write_instructions(
+    place: &Place,
+    old: &[String],
+    section: &str,
+    here: &Path,
+) -> Result<String, Outcome> {
+    let mut out = String::new();
+    for file in &place.instructions {
+        let path = place.root.join(file);
+        let state = write_agents_md(&path, section)?;
+        let _ = writeln!(out, "  {file} {state}: {}", relative(&path, here));
+    }
+    for file in old.iter().filter(|f| !place.instructions.contains(f)) {
+        let path = place.root.join(file);
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            let cleaned = without_section(&text);
+            if cleaned != text {
+                std::fs::write(&path, cleaned).map_err(|e| write_error(&path, &e))?;
+                let _ = writeln!(out, "  {file}: MageML's section removed");
+            }
+        }
+    }
+    Ok(out)
 }
 
 pub fn install(args: &Args) -> Result<String, Outcome> {
     let place = place(args, "agents install")?;
     let bundle = Bundle::installed()?;
-    let old = read_manifest(&place.root)
-        // A moved skills folder: the old digests are of files elsewhere.
-        .filter(|old| old.skills_dir.is_empty() || old.skills_dir == place.skills_dir)
-        .unwrap_or_default();
-    let mut installer = Installer {
-        old: &old,
-        skills_root: place.root.join(&place.skills_dir),
-        force: args.flag("--force"),
-        manifest: Manifest {
-            mageml: bundle.version.clone(),
-            skills_dir: place.skills_dir.clone(),
-            files: BTreeMap::new(),
-        },
-        counts: BTreeMap::new(),
-        kept: Vec::new(),
+    let old = read_manifest(&place.root).unwrap_or_default();
+    let force = args.flag("--force");
+    let empty = Digests::new();
+    let mut manifest = Manifest {
+        mageml: bundle.version.clone(),
+        instructions: place.instructions.clone(),
+        ..Manifest::default()
     };
-    for skill in &bundle.skills {
-        installer.skill(skill)?;
-    }
-    for name in retired(&old, &bundle) {
-        installer.retire(name);
-    }
-    let json =
-        serde_json::to_string_pretty(&installer.manifest).expect("manifest serializes") + "\n";
-    write_file(&place.root.join(MANIFEST), json.as_bytes())?;
-    let agents_md = place.root.join("AGENTS.md");
-    let agents_state = write_agents_md(
-        &agents_md,
-        &bundle.section(&relative(&place.project, &place.root), &place.skills_dir),
-    )?;
-
     let here = std::env::current_dir().unwrap_or_default();
-    let mut out = format!(
-        "{} MageML {} skills in {}: {}\n",
-        style::status_as("✔", "completed"),
-        bundle.version,
-        relative(&installer.skills_root, &here),
-        installer.summary()
-    );
-    let _ = writeln!(
-        out,
-        "  AGENTS.md {agents_state}: {}",
-        relative(&agents_md, &here)
-    );
-    if !installer.kept.is_empty() {
+    let mut out = String::new();
+    let mut kept: Vec<String> = Vec::new();
+    for skills_dir in &place.skills_dirs {
+        let recorded = old.skills.get(skills_dir).unwrap_or(&empty);
+        let mut installer = Installer {
+            old: recorded,
+            skills_root: place.root.join(skills_dir),
+            force,
+            files: Digests::new(),
+            counts: BTreeMap::new(),
+            kept: Vec::new(),
+        };
+        for skill in &bundle.skills {
+            installer.skill(skill)?;
+        }
+        for name in retired(recorded, &bundle) {
+            installer.retire(name);
+        }
+        let _ = writeln!(
+            out,
+            "{} MageML {} skills in {}: {}",
+            style::status_as("✔", "completed"),
+            bundle.version,
+            relative(&installer.skills_root, &here),
+            installer.summary()
+        );
+        kept.extend(
+            installer
+                .kept
+                .iter()
+                .map(|name| format!("{skills_dir}/{name}")),
+        );
+        manifest.skills.insert(skills_dir.clone(), installer.files);
+    }
+    for (skills_dir, recorded) in &old.skills {
+        if place.skills_dirs.contains(skills_dir) {
+            continue;
+        }
+        let left = clean_folder(&place.root.join(skills_dir), recorded, force);
+        let _ = writeln!(
+            out,
+            "  {skills_dir} is no longer installed: MageML's files removed{}",
+            if left.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "; {} you edited left there ({})",
+                    count(left.len(), "skill"),
+                    left.join(", ")
+                )
+            }
+        );
+    }
+    let json = serde_json::to_string_pretty(&manifest).expect("manifest serializes") + "\n";
+    write_file(&place.root.join(MANIFEST), json.as_bytes())?;
+    let section = bundle.section(&relative(&place.project, &place.root), &place.skills_dirs);
+    out.push_str(&write_instructions(
+        &place,
+        &old.instructions,
+        &section,
+        &here,
+    )?);
+    if !kept.is_empty() {
         let _ = writeln!(
             out,
             "  {} kept as you edited them: {} (--force replaces them)",
-            installer.kept.len(),
-            installer.kept.join(", ")
+            kept.len(),
+            kept.join(", ")
+        );
+    }
+    let stray = strays(&place.root, &place.skills_dirs, &bundle);
+    if !stray.is_empty() {
+        let _ = writeln!(
+            out,
+            "  Also found, not installed by this command: {}. Delete them, or name them with \
+             --skills-dir so they stay current.",
+            stray.join(", ")
         );
     }
     Ok(out)
+}
+
+/// What `check` found: each folder's skills, each instructions file, stray copies.
+struct Checked {
+    by_folder: BTreeMap<String, Vec<(String, State)>>,
+    instructions: BTreeMap<String, bool>,
+    strays: Vec<String>,
+}
+
+impl Checked {
+    fn new(place: &Place, bundle: &Bundle, manifest: &Manifest) -> Checked {
+        let folders: Vec<String> = manifest.skills.keys().cloned().collect();
+        let by_folder = manifest
+            .skills
+            .iter()
+            .map(|(skills_dir, recorded)| {
+                let skills_root = place.root.join(skills_dir);
+                let mut states: Vec<(String, State)> = bundle
+                    .skills
+                    .iter()
+                    .map(|skill| {
+                        (
+                            skill.name.clone(),
+                            skill_state(skill, &skills_root.join(&skill.name), recorded),
+                        )
+                    })
+                    .collect();
+                states.extend(
+                    retired(recorded, bundle)
+                        .into_iter()
+                        .map(|name| (name.to_string(), State::Retired)),
+                );
+                (skills_dir.clone(), states)
+            })
+            .collect();
+        let section = bundle.section(&relative(&place.project, &place.root), &folders);
+        let instructions = manifest
+            .instructions
+            .iter()
+            .map(|file| {
+                let current = std::fs::read_to_string(place.root.join(file))
+                    .is_ok_and(|text| text.contains(&section));
+                (file.clone(), current)
+            })
+            .collect();
+        Checked {
+            by_folder,
+            instructions,
+            strays: strays(&place.root, &folders, bundle),
+        }
+    }
+
+    fn instructions_current(&self) -> bool {
+        self.instructions.values().all(|c| *c)
+    }
+
+    fn all_current(&self) -> bool {
+        self.instructions_current()
+            && self.strays.is_empty()
+            && self
+                .by_folder
+                .values()
+                .flatten()
+                .all(|(_, s)| *s == State::Current)
+    }
+
+    fn json(&self, bundle: &Bundle, manifest: &Manifest) -> String {
+        // `skills`: each skill's worst state over the folders, as when there was one.
+        let mut skills: BTreeMap<String, State> = BTreeMap::new();
+        for (name, state) in self.by_folder.values().flatten() {
+            let entry = skills.entry(name.clone()).or_insert(*state);
+            if *entry == State::Current {
+                *entry = *state;
+            }
+        }
+        let word = |current: bool| if current { "current" } else { "outdated" };
+        let folders: BTreeMap<_, BTreeMap<_, _>> = self
+            .by_folder
+            .iter()
+            .map(|(f, states)| (f.clone(), states.iter().cloned().collect()))
+            .collect();
+        let instructions: BTreeMap<_, _> = self
+            .instructions
+            .iter()
+            .map(|(f, c)| (f.clone(), word(*c)))
+            .collect();
+        let value = serde_json::json!({
+            "mageml": bundle.version,
+            "installed_by": manifest.mageml,
+            "current": self.all_current(),
+            "agents_md": word(self.instructions_current()),
+            "instructions": instructions,
+            "skills": skills,
+            "folders": folders,
+            "strays": self.strays,
+        });
+        serde_json::to_string_pretty(&value).expect("check serializes") + "\n"
+    }
+
+    fn text(&self, bundle: &Bundle, manifest: &Manifest) -> String {
+        let mut out = String::new();
+        if self.all_current() {
+            let folders: Vec<&str> = self.by_folder.keys().map(String::as_str).collect();
+            let _ = writeln!(
+                out,
+                "{} The project's {} in {} and {} are MageML {}'s.",
+                style::status_as("✔", "completed"),
+                count(bundle.skills.len(), "skill"),
+                folders.join(", "),
+                manifest.instructions.join(", "),
+                bundle.version
+            );
+            return out;
+        }
+        let installed_by = if manifest.mageml == bundle.version {
+            String::new()
+        } else {
+            format!(" (installed by MageML {})", manifest.mageml)
+        };
+        let _ = writeln!(
+            out,
+            "{} Not all of the project's skills are MageML {}'s{installed_by}:",
+            style::status_as("✖", "failed"),
+            bundle.version
+        );
+        let several = self.by_folder.len() > 1;
+        for (folder, states) in &self.by_folder {
+            for (name, state) in states.iter().filter(|(_, s)| *s != State::Current) {
+                let shown = if several {
+                    format!("{folder}/{name}")
+                } else {
+                    name.clone()
+                };
+                let _ = writeln!(out, "  {:<10} {shown}", state.word());
+            }
+        }
+        for (file, _) in self.instructions.iter().filter(|(_, c)| !**c) {
+            let _ = writeln!(out, "  {:<10} {file} section", "outdated");
+        }
+        for folder in &self.strays {
+            let _ = writeln!(out, "  {:<10} {folder}", "stray");
+        }
+        out.push_str(&style::dim(
+            "mage agents install updates them; edited skills stay unless --force; stray \
+             copies are deleted by hand or named with --skills-dir.\n",
+        ));
+        out
+    }
 }
 
 pub fn check(args: &Args) -> Result<String, Outcome> {
@@ -635,73 +996,112 @@ pub fn check(args: &Args) -> Result<String, Outcome> {
             ),
         ));
     };
-    let skills_root = place.root.join(&manifest.skills_dir);
-    let mut states: Vec<(String, State)> = bundle
-        .skills
-        .iter()
-        .map(|skill| {
-            (
-                skill.name.clone(),
-                skill_state(skill, &skills_root.join(&skill.name), &manifest),
-            )
-        })
-        .collect();
-    states.extend(
-        retired(&manifest, &bundle)
-            .into_iter()
-            .map(|name| (name.to_string(), State::Retired)),
-    );
-    let section = bundle.section(&relative(&place.project, &place.root), &manifest.skills_dir);
-    let agents_current = std::fs::read_to_string(place.root.join("AGENTS.md"))
-        .is_ok_and(|text| text.contains(&section));
-    let all_current = agents_current && states.iter().all(|(_, s)| *s == State::Current);
-
+    let checked = Checked::new(&place, &bundle, &manifest);
     let out = if args.flag("--json") {
-        let skills: BTreeMap<_, _> = states.iter().map(|(n, s)| (n.clone(), *s)).collect();
-        let value = serde_json::json!({
-            "mageml": bundle.version,
-            "installed_by": manifest.mageml,
-            "current": all_current,
-            "agents_md": if agents_current { "current" } else { "outdated" },
-            "skills": skills,
-        });
-        serde_json::to_string_pretty(&value).expect("check serializes") + "\n"
+        checked.json(&bundle, &manifest)
     } else {
-        let mut out = String::new();
-        if all_current {
-            let _ = writeln!(
-                out,
-                "{} The project's {} and AGENTS.md are MageML {}'s.",
-                style::status_as("✔", "completed"),
-                count(states.len(), "skill"),
-                bundle.version
-            );
-        } else {
-            let installed_by = if manifest.mageml == bundle.version {
-                String::new()
-            } else {
-                format!(" (installed by MageML {})", manifest.mageml)
-            };
-            let _ = writeln!(
-                out,
-                "{} Not all of the project's skills are MageML {}'s{installed_by}:",
-                style::status_as("✖", "failed"),
-                bundle.version
-            );
-            for (name, state) in states.iter().filter(|(_, s)| *s != State::Current) {
-                let _ = writeln!(out, "  {:<10} {name}", state.word());
-            }
-            if !agents_current {
-                let _ = writeln!(out, "  {:<10} AGENTS.md section", "outdated");
-            }
-            out.push_str(&style::dim(
-                "mage agents install updates them; edited skills stay unless --force.\n",
-            ));
-        }
-        out
+        checked.text(&bundle, &manifest)
     };
     crate::print(&out);
-    Err(Outcome::Exit(i32::from(!all_current)))
+    Err(Outcome::Exit(i32::from(!checked.all_current())))
+}
+
+/// CRC-32 (IEEE), as zip files record it.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// A zip archive of `files` (path, bytes), stored without compression: skills are small
+/// text, and every unzip tool reads stored entries.
+fn zip_stored(files: &[(String, &[u8])]) -> Result<Vec<u8>, String> {
+    let too_large = |what: &str| format!("{what} is too large for a zip without zip64");
+    let mut archive: Vec<u8> = Vec::new();
+    let mut central: Vec<u8> = Vec::new();
+    for (name, bytes) in files {
+        let offset = u32::try_from(archive.len()).map_err(|_| too_large("the archive"))?;
+        let size = u32::try_from(bytes.len()).map_err(|_| too_large(name))?;
+        let name_len = u16::try_from(name.len()).map_err(|_| too_large(name))?;
+        let crc = crc32(bytes);
+        // Version 2.0, flag bit 11 (UTF-8 names), method 0 (stored), time and date 0.
+        let header = |signature: u32| {
+            let mut h = signature.to_le_bytes().to_vec();
+            if signature == 0x0201_4b50 {
+                h.extend_from_slice(&20u16.to_le_bytes());
+            }
+            h.extend_from_slice(&20u16.to_le_bytes());
+            h.extend_from_slice(&0x0800u16.to_le_bytes());
+            h.extend_from_slice(&0u16.to_le_bytes());
+            h.extend_from_slice(&0u32.to_le_bytes());
+            h.extend_from_slice(&crc.to_le_bytes());
+            h.extend_from_slice(&size.to_le_bytes());
+            h.extend_from_slice(&size.to_le_bytes());
+            h.extend_from_slice(&name_len.to_le_bytes());
+            h.extend_from_slice(&0u16.to_le_bytes());
+            h
+        };
+        archive.extend(header(0x0403_4b50));
+        archive.extend_from_slice(name.as_bytes());
+        archive.extend_from_slice(bytes);
+        central.extend(header(0x0201_4b50));
+        // Comment length, disk number, internal and external attributes, offset.
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes());
+        central.extend_from_slice(&0u32.to_le_bytes());
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name.as_bytes());
+    }
+    let entries = u16::try_from(files.len()).map_err(|_| too_large("the file count"))?;
+    let central_offset = u32::try_from(archive.len()).map_err(|_| too_large("the archive"))?;
+    let central_size = u32::try_from(central.len()).map_err(|_| too_large("the index"))?;
+    archive.extend(central);
+    archive.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    archive.extend_from_slice(&0u16.to_le_bytes());
+    archive.extend_from_slice(&0u16.to_le_bytes());
+    archive.extend_from_slice(&entries.to_le_bytes());
+    archive.extend_from_slice(&entries.to_le_bytes());
+    archive.extend_from_slice(&central_size.to_le_bytes());
+    archive.extend_from_slice(&central_offset.to_le_bytes());
+    archive.extend_from_slice(&0u16.to_le_bytes());
+    Ok(archive)
+}
+
+/// One zip per skill, `<skill>/SKILL.md` and its files inside, for apps that take skills
+/// as uploads instead of reading a project's folder.
+pub fn pack(args: &Args) -> Result<String, Outcome> {
+    let bundle = Bundle::installed()?;
+    let out_dir = PathBuf::from(
+        args.value("--out")
+            .unwrap_or_else(|| "mageml-skills".into()),
+    );
+    std::fs::create_dir_all(&out_dir).map_err(|e| write_error(&out_dir, &e))?;
+    for skill in &bundle.skills {
+        let files: Vec<(String, &[u8])> = skill
+            .files
+            .iter()
+            .map(|(path, bytes)| (format!("{}/{path}", skill.name), bytes.as_slice()))
+            .collect();
+        let archive = zip_stored(&files).map_err(|e| fail(1, &e))?;
+        write_file(&out_dir.join(format!("{}.zip", skill.name)), &archive)?;
+    }
+    Ok(format!(
+        "{} {} of MageML {} zipped in {}\n",
+        style::status_as("✔", "completed"),
+        count(bundle.skills.len(), "skill"),
+        bundle.version,
+        out_dir.display()
+    ))
 }
 
 #[cfg(test)]
@@ -779,15 +1179,15 @@ mod tests {
         let b = Bundle::read(&shipped, "1".into()).unwrap();
         let skill = &b.skills[0];
         let folder = dir.join("one");
-        let empty = Manifest::default();
+        let empty = Digests::new();
         assert_eq!(skill_state(skill, &folder, &empty), State::Missing);
 
         // Written by MageML, as shipped.
         std::fs::create_dir_all(folder.join("references")).unwrap();
-        let mut manifest = Manifest::default();
+        let mut manifest = Digests::new();
         for (path, bytes) in &skill.files {
             std::fs::write(folder.join(path), bytes).unwrap();
-            manifest.files.insert(format!("one/{path}"), sha256(bytes));
+            manifest.insert(format!("one/{path}"), sha256(bytes));
         }
         assert_eq!(skill_state(skill, &folder, &manifest), State::Current);
 
@@ -814,12 +1214,98 @@ mod tests {
         let shipped = temp("section");
         bundle(&shipped, &[("alpha", "x"), ("beta", "y")]);
         let b = Bundle::read(&shipped, "9.9".into()).unwrap();
-        let section = b.section("shop", ".agents/skills");
+        let section = b.section("shop", &[".agents/skills".to_string()]);
         assert!(section.starts_with(START) && section.trim_end().ends_with(END));
         assert!(section.contains("## MageML 9.9"));
         assert!(section.contains("Project: shop. Skills: .agents/skills"));
         assert!(section.contains("| `alpha` | Does alpha. |"));
         assert!(section.contains("| `beta` | Does beta. |"));
+    }
+
+    #[test]
+    fn a_manifest_of_one_folder_reads_as_several() {
+        let old = r#"{"mageml": "0.9.2", "skills_dir": ".agents/skills",
+                      "files": {"a/SKILL.md": "x"}}"#;
+        let manifest = serde_json::from_str::<Manifest>(old).unwrap().upgraded();
+        assert_eq!(manifest.skills[".agents/skills"]["a/SKILL.md"], "x");
+        assert_eq!(manifest.instructions, ["AGENTS.md"]);
+        let written = serde_json::to_string(&manifest).unwrap();
+        assert!(!written.contains("skills_dir"), "{written}");
+    }
+
+    #[test]
+    fn maintainer_skills_stay_out_of_the_bundle() {
+        let dir = temp("dev");
+        bundle(&dir, &[("mageml-one", "a"), ("mageml-dev-fix-bug", "b")]);
+        let b = Bundle::read(&dir, "1".into()).unwrap();
+        let names: Vec<&str> = b.skills.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["mageml-one"]);
+    }
+
+    #[test]
+    fn a_dropped_instructions_file_keeps_the_users_text() {
+        let text = format!("# Mine\n\n{START}\nours\n{END}\n\n## Also mine\n");
+        assert_eq!(without_section(&text), "# Mine\n\n## Also mine\n");
+        assert_eq!(without_section(&format!("{START}\nours\n{END}\n")), "");
+        assert_eq!(without_section("# Mine\n"), "# Mine\n");
+    }
+
+    #[test]
+    fn a_dropped_folder_loses_our_files_and_keeps_edited_ones() {
+        let root = temp("clean");
+        let skills = root.join(".old/skills");
+        std::fs::create_dir_all(skills.join("a/references")).unwrap();
+        std::fs::create_dir_all(skills.join("b")).unwrap();
+        std::fs::write(skills.join("a/SKILL.md"), "a").unwrap();
+        std::fs::write(skills.join("a/references/r.md"), "r").unwrap();
+        std::fs::write(skills.join("b/SKILL.md"), "edited").unwrap();
+        let recorded: Digests = [
+            ("a/SKILL.md", sha256(b"a")),
+            ("a/references/r.md", sha256(b"r")),
+            ("b/SKILL.md", sha256(b"b")),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let kept = clean_folder(&skills, &recorded, false);
+        assert_eq!(kept, ["b"]);
+        assert!(!skills.join("a").exists(), "a should be gone");
+        assert_eq!(
+            std::fs::read_to_string(skills.join("b/SKILL.md")).unwrap(),
+            "edited"
+        );
+    }
+
+    #[test]
+    fn copies_in_folders_not_recorded_are_strays() {
+        let root = temp("strays");
+        let shipped = temp("strays-bundle");
+        bundle(&shipped, &[("mageml-one", "a")]);
+        let b = Bundle::read(&shipped, "1".into()).unwrap();
+        for folder in [".agents/skills", ".tool/skills"] {
+            std::fs::create_dir_all(root.join(folder).join("mageml-one")).unwrap();
+            std::fs::write(root.join(folder).join("mageml-one/SKILL.md"), "x").unwrap();
+        }
+        let found = strays(&root, &[".agents/skills".to_string()], &b);
+        assert_eq!(found, [".tool/skills (1 skill)"]);
+        let none = strays(
+            &root,
+            &[".agents/skills".to_string(), ".tool/skills".to_string()],
+            &b,
+        );
+        assert!(none.is_empty(), "{none:?}");
+    }
+
+    #[test]
+    fn crc32_and_the_zip_layout_follow_the_format() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        let archive = zip_stored(&[("a/SKILL.md".into(), b"hello".as_slice())]).unwrap();
+        assert_eq!(&archive[..4], &0x0403_4b50u32.to_le_bytes());
+        let end = archive.len() - 22;
+        assert_eq!(&archive[end..end + 4], &0x0605_4b50u32.to_le_bytes());
+        // One entry, and the stored bytes after the local header and its name.
+        assert_eq!(archive[end + 10], 1);
+        assert_eq!(&archive[30 + 10..30 + 15], b"hello");
     }
 
     #[test]

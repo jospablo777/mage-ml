@@ -51,7 +51,7 @@ class AgentsCliTest(unittest.TestCase):
         (self.work / 'AGENTS.md').write_text('# Team rules\n\nTabs.\n')
         done = self.mage('agents', 'install', 'shop')
         self.assertEqual(done.returncode, 0, done.stderr)
-        shipped = sorted(p.name for p in SKILLS.iterdir() if (p / 'SKILL.md').is_file())
+        shipped = user_skills()
         installed = sorted(p.name for p in (self.work / '.agents' / 'skills').iterdir())
         self.assertEqual(installed, shipped)
         text = (self.work / 'AGENTS.md').read_text()
@@ -99,8 +99,75 @@ class AgentsCliTest(unittest.TestCase):
         import json
 
         names = [s['name'] for s in json.loads(done.stdout)['skills']]
-        self.assertEqual(names, sorted(p.name for p in SKILLS.iterdir()
-                                       if (p / 'SKILL.md').is_file()))
+        self.assertEqual(names, user_skills())
+
+    def test_a_moved_skills_folder_leaves_no_copy_behind(self):
+        # An install to another folder left the first copy, and check said all was current
+        # while that copy held an edited file (external review, 2026-12-16).
+        self.mage('agents', 'install', 'shop')
+        first = self.work / '.agents' / 'skills'
+        edited = first / user_skills()[0] / 'SKILL.md'
+        edited.write_text(edited.read_text() + '\nOur own note.\n')
+        moved = self.mage('agents', 'install', 'shop', '--skills-dir', '.tool/skills')
+        self.assertEqual(moved.returncode, 0, moved.stderr)
+        self.assertIn('.agents/skills is no longer installed', moved.stdout)
+        left = sorted(p.name for p in first.iterdir())
+        self.assertEqual(left, [edited.parent.name],
+                         f'only the edited skill should stay in {first}, found {left}')
+        self.assertIn('Our own note.', edited.read_text())
+        check = self.mage('agents', 'check', 'shop')
+        self.assertEqual(check.returncode, 1, 'a stray edited copy must fail the check')
+        self.assertIn('stray', check.stdout)
+        self.assertIn('.agents/skills (1 skill)', check.stdout)
+
+    def test_several_folders_and_instructions_files(self):
+        (self.work / 'CLAUDE.md').write_text('# Our notes\n')
+        both = ('--skills-dir', '.agents/skills', '--skills-dir', '.claude/skills',
+                '--instructions-file', 'AGENTS.md', '--instructions-file', 'CLAUDE.md')
+        done = self.mage('agents', 'install', 'shop', *both)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for folder in ('.agents/skills', '.claude/skills'):
+            installed = sorted(p.name for p in (self.work / folder).iterdir())
+            self.assertEqual(installed, user_skills(), f'{folder} should hold every skill')
+        for file in ('AGENTS.md', 'CLAUDE.md'):
+            self.assertIn('mageml-agents:start', (self.work / file).read_text(),
+                          f'{file} should have the section')
+        check = self.mage('agents', 'check', 'shop', '--json')
+        self.assertEqual(check.returncode, 0, check.stdout)
+        import json
+
+        report = json.loads(check.stdout)
+        self.assertEqual(sorted(report['folders']), ['.agents/skills', '.claude/skills'])
+        self.assertEqual(report['instructions'],
+                         {'AGENTS.md': 'current', 'CLAUDE.md': 'current'})
+
+        # Back to the defaults: the second folder and the second file's section go.
+        self.mage('agents', 'install', 'shop')
+        self.assertFalse((self.work / '.claude' / 'skills').exists(),
+                         '.claude/skills should be removed with nothing edited in it')
+        self.assertEqual((self.work / 'CLAUDE.md').read_text(), '# Our notes\n',
+                         'CLAUDE.md should keep only the text that was there before')
+        self.assertEqual(self.mage('agents', 'check', 'shop').returncode, 0)
+
+    def test_pack_zips_each_skill(self):
+        import zipfile
+
+        done = self.mage('agents', 'pack', '--out', 'zips')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        zips = sorted(p.stem for p in (self.work / 'zips').glob('*.zip'))
+        self.assertEqual(zips, user_skills())
+        name = user_skills()[0]
+        with zipfile.ZipFile(self.work / 'zips' / f'{name}.zip') as archive:
+            self.assertIsNone(archive.testzip(), 'every entry should pass its CRC check')
+            self.assertIn(f'{name}/SKILL.md', archive.namelist())
+            shipped = (SKILLS / name / 'SKILL.md').read_bytes()
+            self.assertEqual(archive.read(f'{name}/SKILL.md'), shipped)
+
+
+def user_skills():
+    """The skills `mage agents` installs: all but the maintainers' (mageml-dev-*)."""
+    return sorted(p.name for p in SKILLS.iterdir()
+                  if (p / 'SKILL.md').is_file() and not p.name.startswith('mageml-dev-'))
 
 
 def code_blocks(text: str, language: str):

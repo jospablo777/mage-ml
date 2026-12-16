@@ -49,9 +49,10 @@ flowchart LR
 
 Create a project, start the server, run pipelines and look into their runs.
 
-- `mage agents check`: Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired. Exits with 1 when one is not current.
-- `mage agents install`: Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/, in the open Agent Skills format, and a section of AGENTS.md that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force.
+- `mage agents check`: Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired, in every folder the install wrote, and copies in other skills folders it did not write. Exits with 1 when one is not current.
+- `mage agents install`: Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/ (and every other --skills-dir), in the open Agent Skills format, and a section of AGENTS.md (and every other --instructions-file) that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force. A folder or file left out of a later install loses what MageML wrote there.
 - `mage agents list`: List the skills this MageML ships for coding agents, with what each is for.
+- `mage agents pack`: Zip each skill this MageML ships, one file per skill with its folder inside, for agent apps that take skills as uploads instead of reading a project's folder.
 - `mage approvals`: List the block runs that wait for an approval.
 - `mage approve`: Approve a block run that waits for an approval, or reject it with --reject.
 - `mage backfills cancel`: Cancel a backfill: its runs not yet finished are cancelled; finished ones stay.

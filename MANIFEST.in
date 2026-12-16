@@ -15,3 +15,5 @@ include mage_ai/data_preparation/models/block/r/resident_runner.R
 recursive-include mage_ai/orchestration/db *
 global-exclude *.db *.db-* *.sqlite *.sqlite3 *.py[cod] .env .env.*
 recursive-include mage_ai/agent_skills *
+# Skills for changing MageML itself stay in the repository (mage agents skips them too).
+prune mage_ai/agent_skills/skills/mageml-dev-*

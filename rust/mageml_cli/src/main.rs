@@ -96,9 +96,15 @@ const COMMANDS: &[Native] = &[
     },
     Native {
         path: "agents install",
-        valued: &["--root", "--skills-dir"],
+        valued: &["--root", "--skills-dir", "--instructions-file"],
         flags: &["--force"],
         run: agents::install,
+    },
+    Native {
+        path: "agents pack",
+        valued: &["--out"],
+        flags: &[],
+        run: agents::pack,
     },
     Native {
         path: "agents check",

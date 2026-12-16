@@ -37,9 +37,9 @@
    "path": "agents check",
    "page": "projects-and-runs",
    "hidden": false,
-   "purpose": "Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired. Exits with 1 when one is not current.",
+   "purpose": "Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired, in every folder the install wrote, and copies in other skills folders it did not write. Exits with 1 when one is not current.",
    "paragraphs": [
-    "Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired. Exits with 1 when one is not current."
+    "Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired, in every folder the install wrote, and copies in other skills folders it did not write. Exits with 1 when one is not current."
    ],
    "usage": "mage agents check [OPTIONS] [PROJECT_PATH]",
    "params": [
@@ -71,9 +71,9 @@
    "path": "agents install",
    "page": "projects-and-runs",
    "hidden": false,
-   "purpose": "Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/, in the open Agent Skills format, and a section of AGENTS.md that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force.",
+   "purpose": "Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/ (and every other --skills-dir), in the open Agent Skills format, and a section of AGENTS.md (and every other --instructions-file) that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force. A folder or file left out of a later install loses what MageML wrote there.",
    "paragraphs": [
-    "Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/, in the open Agent Skills format, and a section of AGENTS.md that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force."
+    "Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/ (and every other --skills-dir), in the open Agent Skills format, and a section of AGENTS.md (and every other --instructions-file) that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force. A folder or file left out of a later install loses what MageML wrote there."
    ],
    "usage": "mage agents install [OPTIONS] [PROJECT_PATH]",
    "params": [
@@ -94,8 +94,15 @@
     {
      "name": "--skills-dir",
      "kind": "option",
-     "help": "where the skills go, from the root, for an agent that reads another folder.",
-     "default": ".agents/skills",
+     "help": "where the skills go, from the root (.agents/skills by default); repeat it for agent tools that read another folder, such as .claude/skills or .bob/skills.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--instructions-file",
+     "kind": "option",
+     "help": "the file that gets the section about the skills, from the root (AGENTS.md by default); repeat it for a tool that reads another file, such as CLAUDE.md.",
+     "default": null,
      "required": false
     },
     {
@@ -123,6 +130,26 @@
      "kind": "option",
      "help": "print JSON (documented keys).",
      "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "agents pack",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Zip each skill this MageML ships, one file per skill with its folder inside, for agent apps that take skills as uploads instead of reading a project's folder.",
+   "paragraphs": [
+    "Zip each skill this MageML ships, one file per skill with its folder inside, for agent apps that take skills as uploads instead of reading a project's folder."
+   ],
+   "usage": "mage agents pack [OPTIONS]",
+   "params": [
+    {
+     "name": "--out",
+     "kind": "option",
+     "help": "the folder that gets the zips.",
+     "default": "mageml-skills",
      "required": false
     }
    ],

@@ -41,9 +41,10 @@ stateDiagram-v2
 
 | Command | What it does |
 | --- | --- |
-| [`mage agents check`](#mage-agents-check) | Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired. Exits with 1 when one is not current. |
-| [`mage agents install`](#mage-agents-install) | Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/, in the open Agent Skills format, and a section of AGENTS.md that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force. |
+| [`mage agents check`](#mage-agents-check) | Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired, in every folder the install wrote, and copies in other skills folders it did not write. Exits with 1 when one is not current. |
+| [`mage agents install`](#mage-agents-install) | Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/ (and every other --skills-dir), in the open Agent Skills format, and a section of AGENTS.md (and every other --instructions-file) that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force. A folder or file left out of a later install loses what MageML wrote there. |
 | [`mage agents list`](#mage-agents-list) | List the skills this MageML ships for coding agents, with what each is for. |
+| [`mage agents pack`](#mage-agents-pack) | Zip each skill this MageML ships, one file per skill with its folder inside, for agent apps that take skills as uploads instead of reading a project's folder. |
 | [`mage approvals`](#mage-approvals) | List the block runs that wait for an approval. |
 | [`mage approve`](#mage-approve) | Approve a block run that waits for an approval, or reject it with --reject. |
 | [`mage backfills cancel`](#mage-backfills-cancel) | Cancel a backfill: its runs not yet finished are cancelled; finished ones stay. |
@@ -91,7 +92,7 @@ stateDiagram-v2
 
 ## mage agents check
 
-Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired. Exits with 1 when one is not current.
+Check that a project's skills and AGENTS.md section are those of the installed MageML: each skill current, outdated, edited, missing or retired, in every folder the install wrote, and copies in other skills folders it did not write. Exits with 1 when one is not current.
 
 ```text
 mage agents check [OPTIONS] [PROJECT_PATH]
@@ -105,7 +106,7 @@ mage agents check [OPTIONS] [PROJECT_PATH]
 
 ## mage agents install
 
-Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/, in the open Agent Skills format, and a section of AGENTS.md that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force.
+Put this MageML's skills for coding agents in a project: one folder each in .agents/skills/ (and every other --skills-dir), in the open Agent Skills format, and a section of AGENTS.md (and every other --instructions-file) that says where they are and what each is for. Run it again after an upgrade: skills you edited stay unless --force. A folder or file left out of a later install loses what MageML wrote there.
 
 ```text
 mage agents install [OPTIONS] [PROJECT_PATH]
@@ -115,7 +116,8 @@ mage agents install [OPTIONS] [PROJECT_PATH]
 | --- | --- |
 | `PROJECT_PATH` | the MageML project (the current folder by default). |
 | `--root` | the folder that gets AGENTS.md and .agents/: the git repository's root around the project by default, else the project. |
-| `--skills-dir` | where the skills go, from the root, for an agent that reads another folder. (default `.agents/skills`) |
+| `--skills-dir` | where the skills go, from the root (.agents/skills by default); repeat it for agent tools that read another folder, such as .claude/skills or .bob/skills. |
+| `--instructions-file` | the file that gets the section about the skills, from the root (AGENTS.md by default); repeat it for a tool that reads another file, such as CLAUDE.md. |
 | `--force` | also replace skills you edited. |
 
 ## mage agents list
@@ -129,6 +131,18 @@ mage agents list [OPTIONS]
 | Argument or option | What it is |
 | --- | --- |
 | `--json` | print JSON (documented keys). |
+
+## mage agents pack
+
+Zip each skill this MageML ships, one file per skill with its folder inside, for agent apps that take skills as uploads instead of reading a project's folder.
+
+```text
+mage agents pack [OPTIONS]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `--out` | the folder that gets the zips. (default `mageml-skills`) |
 
 ## mage approvals
 

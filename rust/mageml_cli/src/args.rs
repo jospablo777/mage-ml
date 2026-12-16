@@ -2,12 +2,11 @@
 //! reads them (`--name value` and `--name=value`). Anything else goes to the Python CLI,
 //! which answers it as before.
 
-use std::collections::HashMap;
-
 #[derive(Debug, Default)]
 pub struct Args {
     positionals: Vec<String>,
-    values: HashMap<String, String>,
+    /// Every `--name value`, in order: an option given twice keeps both (`values`).
+    values: Vec<(String, String)>,
     flags: Vec<String>,
 }
 
@@ -47,7 +46,7 @@ impl Args {
                     Some(value) => value,
                     None => iter.next()?.clone(),
                 };
-                args.values.insert(name.to_string(), value);
+                args.values.push((name.to_string(), value));
             } else if flags.contains(&name) && inline.is_none() {
                 args.flags.push(name.to_string());
             } else {
@@ -65,8 +64,22 @@ impl Args {
         self.positionals.len()
     }
 
+    /// The option's value; the last one when it was given more than once.
     pub fn value(&self, name: &str) -> Option<String> {
-        self.values.get(name).cloned()
+        self.values
+            .iter()
+            .rev()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+    }
+
+    /// Every value of a repeatable option, in the order given.
+    pub fn values(&self, name: &str) -> Vec<String> {
+        self.values
+            .iter()
+            .filter(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+            .collect()
     }
 
     pub fn flag(&self, name: &str) -> bool {
@@ -94,6 +107,14 @@ mod tests {
         assert_eq!(args.value("--pipeline").as_deref(), Some("sales"));
         assert_eq!(args.value("--status").as_deref(), Some("active"));
         assert!(args.flag("--json"));
+    }
+
+    #[test]
+    fn a_repeated_option_keeps_every_value() {
+        let args = Args::parse(&words("shop --dir a --dir=b"), &["--dir"], &[]).unwrap();
+        assert_eq!(args.values("--dir"), ["a", "b"]);
+        assert_eq!(args.value("--dir").as_deref(), Some("b"));
+        assert!(args.values("--other").is_empty());
     }
 
     #[test]
