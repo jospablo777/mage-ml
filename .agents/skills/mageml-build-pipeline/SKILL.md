@@ -141,7 +141,7 @@ Done when `mage pipelines validate` reports no problem and `mage run` exits with
 
 ## More
 
-- Every key of `metadata.yaml`: [references/metadata-keys.md](references/metadata-keys.md).
+- Every key of `metadata.yaml` (retries, concurrency, resources, executors): `mageml-configure-pipeline`.
   Read it when you need retries, timeouts, concurrency, executors, callbacks, conditionals or
   dynamic blocks.
 - After building: schedule it with `mageml-triggers`, check its data with

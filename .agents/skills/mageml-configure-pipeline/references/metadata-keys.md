@@ -1,6 +1,6 @@
 # metadata.yaml keys
 
-The keys a pipeline's `metadata.yaml` takes beyond the minimal form in SKILL.md. Any key not
+The keys a pipeline's `metadata.yaml` takes beyond the minimal form `mageml-build-pipeline` shows. Any key not
 listed keeps its default when left out.
 
 ## Pipeline keys

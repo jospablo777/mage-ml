@@ -24,6 +24,7 @@ install <project>` puts them in a user's project.
 | `mageml-build-pipeline` | Creates or changes a batch pipeline from its files and runs it. |
 | `mageml-cli` | Finds the mage command for a task and reads project state as text or JSON. |
 | `mageml-concepts` | Explains MageML's objects and the words with several meanings, and maps every feature to its skill. |
+| `mageml-configure-pipeline` | Sets a pipeline's retries, timeouts, concurrency, memory, CPU and shared limits in metadata.yaml or the UI. |
 | `mageml-connect-data` | Connects blocks to databases, warehouses and storage through io_config.yaml profiles. |
 | `mageml-data-correctness` | Proves pipelines move data exactly and completely across retries, types and time zones. |
 | `mageml-data-engineering-patterns` | Picks and implements data engineering design patterns in MageML. |
@@ -49,6 +50,7 @@ install <project>` puts them in a user's project.
 | `mageml-stream-pipeline` | Builds and runs streaming pipelines that process each message within seconds, from a source to sinks. |
 | `mageml-test-pipeline` | Tests pipelines with one @test per check, golden runs, change previews and pytest. |
 | `mageml-triggers` | Schedules and starts pipelines with schedule, API and after-run triggers. |
+| `mageml-variables` | Parameterizes pipelines and runs with variables, typed and checked before any block runs. |
 
 Skills for changing MageML itself (not installed in projects):
 
