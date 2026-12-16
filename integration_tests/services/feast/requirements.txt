@@ -1,4 +1,7 @@
-feast[postgres]==0.66.0
+feast[grpcio,postgres]==0.66.0
+# Feast 0.66's REST registry server passes default_status_code to FastAPI, which FastAPI
+# 0.145 and later refuse; the server then fails at start.
+fastapi<0.145
 # FastAPI calls opentelemetry._logs.get_logger with positional arguments, which
 # opentelemetry-api 1.46 made keyword-only (every request failed with a TypeError).
 opentelemetry-api<1.46

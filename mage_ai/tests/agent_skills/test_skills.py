@@ -23,7 +23,7 @@ LINK = re.compile(r'\]\(([^)#\s]+)(?:#[^)]*)?\)')
 # A database cursor (con.cursor(), a DBAPI cursor) is not the editor: the editor is matched
 # by its capitalized name only.
 PRODUCTS = re.compile(r'\b(?i:claude|anthropic|openai|chatgpt|codex|copilot|gemini|windsurf)\b'
-                      r'|(?<![.\w])Cursor\b')
+                      r'|(?<![.:\w])Cursor\b')   # the editor, not Rust's std::io::Cursor
 
 
 def skill_folders():

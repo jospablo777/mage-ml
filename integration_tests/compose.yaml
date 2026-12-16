@@ -58,6 +58,10 @@ services:
       FEAST_PG_PASSWORD: test
     ports:
       - "${MAGE_TEST_FEAST_PORT:-16566}:6566"
+      # The registry server's gRPC and REST APIs, and the offline server's Arrow Flight.
+      - "${MAGE_TEST_FEAST_REGISTRY_GRPC_PORT:-16570}:6570"
+      - "${MAGE_TEST_FEAST_REGISTRY_PORT:-16572}:6572"
+      - "${MAGE_TEST_FEAST_OFFLINE_PORT:-18815}:8815"
 
   # MLflow tracking server with PostgreSQL as backend store and proxied artifacts.
   mlflow:

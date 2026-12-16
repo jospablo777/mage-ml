@@ -5,7 +5,8 @@ PostgreSQL holds the registry, the offline store (the driver_hourly_stats table)
 online store. On start this seeds the offline table, applies the feature repository,
 materializes the seed into the online store and serves Feast's feature server, plus two
 routes Feast does not offer over HTTP: point-in-time historical retrieval and a listing
-of the registry.
+of the registry. Feast's registry server (gRPC and REST) and offline server (Arrow Flight)
+run beside it.
 """
 import datetime as dt
 import io
@@ -181,8 +182,21 @@ def build_app(store):
     return app
 
 
+def start_other_servers():
+    """
+    Feast's registry server (gRPC on 6570, REST on 6572) and offline server (Arrow Flight on
+    8815), beside the feature server, so tests reach every Feast server.
+    """
+    for command in (
+        ['feast', 'serve_registry', '--rest-api', '--port', '6570', '--rest-port', '6572'],
+        ['feast', 'serve_offline', '--host', '0.0.0.0', '--port', '8815'],
+    ):
+        subprocess.Popen(command, cwd='feature_repo')
+
+
 if __name__ == '__main__':
     wait_for_postgres()
     seed()
     store = apply_and_materialize()
+    start_other_servers()
     uvicorn.run(build_app(store), host='0.0.0.0', port=6566)
