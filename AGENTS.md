@@ -42,6 +42,7 @@ install <project>` puts them in a user's project.
 | `mageml-rust-environment` | Sets up the Rust toolchain, the project's Cargo workspace, crates and the build cache for Rust blocks. |
 | `mageml-setup-project` | Installs MageML with uv, creates a project and starts the server. |
 | `mageml-sql-blocks` | Writes SQL blocks for PostgreSQL, DuckDB, Snowflake, BigQuery and other databases. |
+| `mageml-stream-pipeline` | Builds and runs streaming pipelines that process each message within seconds, from a source to sinks. |
 | `mageml-test-pipeline` | Tests pipelines with one @test per check, golden runs, change previews and pytest. |
 | `mageml-triggers` | Schedules and starts pipelines with schedule, API and after-run triggers. |
 

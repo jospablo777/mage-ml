@@ -98,6 +98,7 @@ class SkillFormatTest(unittest.TestCase):
 # Skills of the catalog that others already name, not written yet; it must be empty before
 # the skills ship in a release (the plan's stage 6).
 NOT_YET_WRITTEN = {
+    'mageml-kafka',
     'mageml-analyze-data', 'mageml-ci-cd', 'mageml-configure-pipeline',
     'mageml-control-flow', 'mageml-data-apps', 'mageml-datasets', 'mageml-dbt',
     'mageml-document-pipeline', 'mageml-export-service', 'mageml-feature-store',
@@ -108,10 +109,12 @@ NOT_YET_WRITTEN = {
     'mageml-python-workers', 'mageml-release-model', 'mageml-reports', 'mageml-retrain-on-drift',
     'mageml-reuse-blocks', 'mageml-roll-out-model', 'mageml-run-server', 'mageml-sanitize-data',
     'mageml-secure-project', 'mageml-share-data', 'mageml-snowflake', 'mageml-spark',
-    'mageml-stream-pipeline', 'mageml-track-experiments', 'mageml-train-model',
+    'mageml-track-experiments', 'mageml-train-model',
     'mageml-triage-project', 'mageml-troubleshoot', 'mageml-variables', 'mageml-version-control',
 }
 SKILL_NAME = re.compile(r'`(mageml-[a-z0-9-]+)`')
+# Packages named like skills: the engine's wheel and the Airflow provider.
+PACKAGES = {'mageml-engine', 'mageml-airflow'}
 
 
 class SkillNamesTest(unittest.TestCase):
@@ -121,7 +124,8 @@ class SkillNamesTest(unittest.TestCase):
         for path in markdown_files():
             for name in SKILL_NAME.findall(path.read_text(encoding='utf-8')):
                 with self.subTest(file=str(path.relative_to(SKILLS)), skill=name):
-                    self.assertTrue(name in written or name in NOT_YET_WRITTEN,
+                    self.assertTrue(name in written or name in NOT_YET_WRITTEN
+                                    or name in PACKAGES,
                                     f'{name} is not a skill')
 
     def test_the_not_yet_written_list_holds_only_unwritten_skills(self):
