@@ -50,7 +50,7 @@ install <project>` puts them in a user's project.
 | `mageml-r-blocks` | Writes R blocks in tidyverse style with annotations, tests and database and S3 helpers. |
 | `mageml-r-environment` | Installs R and rv and creates or repairs a project's R environment. |
 | `mageml-r-packages` | Adds, pins and syncs the R packages R blocks use, with rv and rv.lock. |
-| `mageml-review-pipeline` | Reviews or audits a MageML pipeline or pull request with a checklist where each item has the command that shows the evidence. |
+| `mageml-review-pipeline` | Reviews or audits a pipeline or pull request with a checklist, each check with its evidence command. |
 | `mageml-rust-blocks` | Writes fast, idiomatic Rust blocks with Polars, tests and MageML's database and storage clients. |
 | `mageml-rust-environment` | Sets up the Rust toolchain, the project's Cargo workspace, crates and the build cache for Rust blocks. |
 | `mageml-setup-project` | Installs MageML with uv, creates a project and starts the server. |

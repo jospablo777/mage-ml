@@ -1,6 +1,6 @@
 ---
 name: mageml-review-pipeline
-description: Reviews or audits a MageML pipeline or pull request with a checklist where each item has the command that shows the evidence. Use when reviewing a pipeline change, auditing a project before production, or listing a pipeline's risks.
+description: Reviews or audits a pipeline or pull request with a checklist, each check with its evidence command. Use when reviewing a pipeline change, auditing a project before production, or listing a pipeline's risks.
 ---
 
 # Review a pipeline
