@@ -20,6 +20,7 @@ install <project>` puts them in a user's project.
 | Skill | What it does |
 | --- | --- |
 | `mageml-amplitude` | Reads Amplitude events, metrics and cohorts into MageML and sends events and user properties back. |
+| `mageml-analyze-data` | Looks at data before and after writing blocks, from the terminal and the UI, and analyzes it in blocks. |
 | `mageml-backfills-and-partitions` | Reruns history with backfills and processes one period per run with partitions. |
 | `mageml-build-pipeline` | Creates or changes a batch pipeline from its files and runs it. |
 | `mageml-cli` | Finds the mage command for a task and reads project state as text or JSON. |
