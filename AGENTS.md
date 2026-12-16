@@ -15,12 +15,16 @@ for the skill that matches it and follow it. Read a skill's `references/` only w
 SKILL.md says to. The same skills ship with MageML: `mage agents install <project>` puts them
 in a user's project.
 
+<!-- skills:start (written by scripts/agents/write_agents_md.py) -->
 | Skill | What it does |
 | --- | --- |
 | `mageml-build-pipeline` | Creates or changes a MageML batch pipeline through its files (pipelines/<name>/metadata.yaml and one file per block), wires which block feeds which, then validates and runs it. |
 | `mageml-cli` | Uses the mage command to find the right subcommand and its options, read a project's state (pipelines, runs, logs, triggers, settings, health) as text or JSON, and script MageML with exit codes. |
 | `mageml-debug-run` | Finds why a MageML pipeline run failed, was slow or gave wrong data, from the run's blocks, logs, run record and what changed since a good run, then fixes it and reruns only what is needed. |
+| `mageml-project-layout` | Explains a MageML project's folders and every YAML, TOML and lock file in it (project and pipeline metadata.yaml, io_config.yaml, triggers.yaml, services, workers, R and Rust environments, contracts, monitors, apps, reports, datasets), what each controls, who writes it and which skill changes it. |
 | `mageml-python-blocks` | Writes the code of MageML Python blocks of every type (data loader, transformer, data exporter, custom, sensor, conditional, callback, dynamic) with MageML's decorators, inputs, outputs and tests, in pandas or Polars. |
+| `mageml-setup-project` | Installs MageML with uv, creates a project, starts the server, chooses the metadata database and data folder, adds connector extras and upgrades MageML safely. |
+<!-- skills:end -->
 
 ## Changing MageML
 
@@ -40,7 +44,8 @@ Set up with `make dev_env` (uv, the versions in `uv.lock`), then run commands wi
 
 ## Rules
 
-- A change to how MageML behaves updates the skills that describe it, in the same commit;
+- A change to how MageML behaves updates the skills that describe it, in the same commit
+  (then `uv run --no-sync python scripts/agents/write_agents_md.py` for the table above);
   `mage_ai/tests/agent_skills/` checks their format and that every `mage` command in them
   exists.
 - Every fix comes with a test that fails without it.

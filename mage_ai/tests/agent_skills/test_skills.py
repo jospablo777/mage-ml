@@ -145,8 +145,13 @@ class PackagedSkillsTest(unittest.TestCase):
             self.assertIn(placeholder, template)
 
     def test_the_repository_agents_md_lists_every_skill(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            'write_agents_md', ROOT / 'scripts' / 'agents' / 'write_agents_md.py')
+        writer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(writer)
         text = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
         self.assertIn('.agents/skills', text)
-        for folder in skill_folders():
-            with self.subTest(folder.name):
-                self.assertIn(f'`{folder.name}`', text)
+        self.assertEqual(text, writer.text(),
+                         'run: uv run python scripts/agents/write_agents_md.py')
