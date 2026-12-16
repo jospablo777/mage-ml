@@ -218,3 +218,111 @@ class SqlBlocksExampleTest(unittest.TestCase):
         for _ in range(2):
             run = mage('run', 'shop', 'daily', '--var', 'start_day=2026-01-02')
             self.assertEqual(run.returncode, 0, run.stdout[-3000:] + run.stderr[-3000:])
+
+
+@unittest.skipUnless(os.getenv('MAGE_TEST_CLI_EXAMPLES') or os.getenv('CI'),
+                     'runs pipelines; set MAGE_TEST_CLI_EXAMPLES=1')
+class DuckdbExampleTest(unittest.TestCase):
+    """mageml-duckdb's profile, SQL blocks (one over Parquet files, one raw COPY) and Python
+    loader, as written, run from outside the project."""
+
+    def test_the_examples_run(self):
+        import yaml
+
+        cli = binary()
+        if cli is None:
+            self.skipTest('mage-cli is not built')
+        text = (SKILLS / 'mageml-duckdb' / 'SKILL.md').read_text()
+        profile = yaml.safe_load(code_blocks(text, 'yaml')[0])['default']
+        block = yaml.safe_load(code_blocks(text, 'yaml')[1])[0]
+        query, copy = code_blocks(text, 'sql')[:2]
+        loader = code_blocks(text, 'python')[0]
+        work = Path(tempfile.mkdtemp(prefix='skill_duckdb_'))
+        env = dict(os.environ, MAGE_CLI_PYTHON=sys.executable,
+                   MAGE_DATA_DIR=str(work / 'data'),
+                   MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{work}/mage.db',
+                   DISABLE_AUTO_BROWSER_OPEN='1')
+        env.pop('ENV', None)
+
+        def mage(*args):
+            # From the work folder, not the project: relative paths are the project's.
+            return subprocess.run([cli, *args], capture_output=True, text=True, env=env,
+                                  cwd=work, timeout=600)
+
+        def output(run):
+            return run.stdout[-3000:] + run.stderr[-3000:]
+
+        self.assertEqual(mage('init', 'shop').returncode, 0)
+        project = work / 'shop'
+        # As text: the file's templates ({{ env_var(...) }}) don't survive a YAML round trip.
+        settings = (project / 'io_config.yaml').read_text()
+        self.assertIn('DUCKDB_DATABASE: database\n', settings)
+        (project / 'io_config.yaml').write_text(settings.replace(
+            'DUCKDB_DATABASE: database\n',
+            f"DUCKDB_DATABASE: {profile['DUCKDB_DATABASE']}\n", 1))
+        (project / 'data' / 'orders').mkdir(parents=True)
+        (project / 'data_loaders' / 'load_orders.py').write_text(
+            "import datetime as dt\n\nimport polars as pl\n\n"
+            "if 'data_loader' not in globals():\n"
+            "    from mage_ai.data_preparation.decorators import data_loader\n\n\n"
+            "@data_loader\n"
+            "def load(*args, **kwargs):\n"
+            "    for day, amounts in (('2026-12-01', [5, 20]), ('2026-12-02', [30])):\n"
+            "        pl.DataFrame({'order_id': range(len(amounts)),\n"
+            "                      'day': [dt.date.fromisoformat(day)] * len(amounts),\n"
+            "                      'amount': amounts}).write_parquet(\n"
+            "            f'data/orders/{day}.parquet')\n"
+            "    frame = pl.read_parquet('data/orders/*.parquet')\n"
+            "    frame.write_parquet('data/orders.parquet')\n"
+            "    return frame\n")
+        (project / 'transformers' / f"{block['uuid']}.sql").write_text(query)
+        (project / 'data_exporters' / 'by_day.sql').write_text(copy)
+        (project / 'data_exporters' / 'save_orders.py').write_text(
+            "from os import path\n\n"
+            "from mage_ai.data_preparation.repo_manager import get_repo_path\n"
+            "from mage_ai.io.config import ConfigFileLoader\n"
+            "from mage_ai.io.duckdb import DuckDB\n\n"
+            "if 'data_exporter' not in globals():\n"
+            "    from mage_ai.data_preparation.decorators import data_exporter\n\n\n"
+            "@data_exporter\n"
+            "def save(orders, *args, **kwargs):\n"
+            "    config = ConfigFileLoader(path.join(get_repo_path(), 'io_config.yaml'),"
+            " 'default')\n"
+            "    with DuckDB.with_config(config) as duck:\n"
+            "        duck.export(orders, schema_name='main', table_name='orders',\n"
+            "                    allow_reserved_words=True)\n")
+        (project / 'data_exporters' / 'check_revenue.py').write_text(
+            "if 'data_exporter' not in globals():\n"
+            "    from mage_ai.data_preparation.decorators import data_exporter\n\n\n"
+            "@data_exporter\n"
+            "def check(revenue, *args, **kwargs):\n"
+            "    rows = sorted((str(r['day']), r['revenue'], r['orders'])\n"
+            "                  for r in revenue.to_dict('records'))\n"
+            "    expected = [('2026-12-01', 25, 2), ('2026-12-02', 30, 1)]\n"
+            "    assert rows == expected, f'expected {expected}, got {rows}'\n")
+        (project / 'data_loaders' / 'big_orders.py').write_text(loader)
+        raw = dict(uuid='by_day', type='data_exporter', language='sql',
+                   upstream_blocks=['load_orders'],
+                   configuration=dict(data_provider='duckdb', data_provider_profile='default',
+                                      use_raw_sql=True))
+        pipelines = dict(
+            daily=[dict(uuid='load_orders', type='data_loader', language='python'), block,
+                   dict(uuid='check_revenue', type='data_exporter', language='python',
+                        upstream_blocks=[block['uuid']]),
+                   raw,
+                   dict(uuid='save_orders', type='data_exporter', language='python',
+                        upstream_blocks=['load_orders'])],
+            big=[dict(uuid='big_orders', type='data_loader', language='python')],
+        )
+        for name, blocks in pipelines.items():
+            (project / 'pipelines' / name).mkdir()
+            (project / 'pipelines' / name / 'metadata.yaml').write_text(
+                yaml.safe_dump(dict(uuid=name, type='python', blocks=blocks)))
+        for name in ('daily', 'big'):
+            run = mage('run', 'shop', name, '--max-parallel', '1')
+            self.assertEqual(run.returncode, 0, f'pipeline {name} failed:\n{output(run)}')
+        folders = sorted(p.name for p in (project / 'data' / 'orders_by_day').iterdir())
+        self.assertEqual(folders, ['day=2026-12-01', 'day=2026-12-02'],
+                         f'the raw COPY block should write one folder per day, got {folders}')
+        self.assertTrue((project / 'data' / 'lake.duckdb').is_file(),
+                        'the profile should put the database at data/lake.duckdb')

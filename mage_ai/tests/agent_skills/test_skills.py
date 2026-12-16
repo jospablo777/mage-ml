@@ -20,8 +20,10 @@ FENCE = re.compile(r'```[a-z]*\n(.*?)```', re.S)
 INLINE = re.compile(r'`(mage [^`]+)`')
 LINK = re.compile(r'\]\(([^)#\s]+)(?:#[^)]*)?\)')
 # The skills are for any agent: none is named.
-PRODUCTS = re.compile(r'\b(claude|anthropic|openai|chatgpt|codex|copilot|cursor|gemini|'
-                      r'windsurf)\b', re.I)
+# A database cursor (con.cursor(), a DBAPI cursor) is not the editor: the editor is matched
+# by its capitalized name only.
+PRODUCTS = re.compile(r'\b(?i:claude|anthropic|openai|chatgpt|codex|copilot|gemini|windsurf)\b'
+                      r'|(?<![.\w])Cursor\b')
 
 
 def skill_folders():
