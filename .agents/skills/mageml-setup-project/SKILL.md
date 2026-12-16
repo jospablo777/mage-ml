@@ -26,7 +26,7 @@ Extras add what blocks and pipelines need, in brackets:
 | A database or cloud connector in blocks | its extra: `uv add "mage-ml[postgres,duckdb]"` |
 | Data integration pipelines (sources to destinations) | `mage-ml[integrations]` |
 | Exported services, stream services, faster scheduled runs | `mage-ml[services]` (the Rust engine) |
-| Packages your Python blocks import | `uv add scikit-learn` (see `mageml-python-dependencies`) |
+| Packages your Python blocks import | `uv add scikit-learn` (see `mageml-python-environments`) |
 
 Rust and R are needed only for Rust or R blocks: `mageml-rust-environment`,
 `mageml-r-environment`.

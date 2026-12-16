@@ -23,7 +23,7 @@ with a later MageML; until then the documentation page is the guide.
 
 | Feature | Skill | Docs |
 | --- | --- | --- |
-| Pipeline environments, dependencies | `mageml-python-dependencies` | [pipeline-environments](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/pipeline-environments.md) |
+| Pipeline environments, dependencies | `mageml-python-environments` | [pipeline-environments](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/pipeline-environments.md) |
 | Python workers (pandas 2, other Python versions) | `mageml-python-workers` | [python-workers](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/python-workers.md) |
 | R environment and packages | `mageml-r-environment`, `mageml-r-packages` | [r-setup](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/r-setup.md) |
 | Rust environment and builds | `mageml-rust-environment` | [rust-setup](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/rust-setup.md) |

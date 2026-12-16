@@ -70,7 +70,7 @@ Done when the rerun completes and the block's tests pass.
 | Error | Usual cause | Where to go |
 | --- | --- | --- |
 | `Block <x>'s file ... is missing` | File renamed, moved or in the wrong type folder | `mageml-build-pipeline` |
-| `ModuleNotFoundError` | A package missing from the block's environment | `mageml-python-dependencies` |
+| `ModuleNotFoundError` | A package missing from the block's environment | `mageml-python-environments` |
 | `KeyError` or a missing column | The upstream output changed shape; or a list returned as several outputs | Compare with `run-diff`; `mageml-python-blocks` |
 | `AssertionError` in a `@test` | The data broke a rule the block checks | Read the message; find the bad rows in the output |
 | Connection refused, timeout, authentication | Database or API unreachable, credentials, TLS | `mageml-connect-data` |

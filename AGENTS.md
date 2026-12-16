@@ -36,6 +36,8 @@ install <project>` puts them in a user's project.
 | `mageml-postgres` | Uses PostgreSQL in every block language, in syncs and CDC, streams, and as the metadata database. |
 | `mageml-project-layout` | Explains a project's folders and every YAML, TOML and lock file in it. |
 | `mageml-python-blocks` | Writes Python blocks of every type with decorators, inputs, outputs and @test checks. |
+| `mageml-python-environments` | Chooses where a Python package goes (MageML's, a pipeline's or a worker's environment) and installs it. |
+| `mageml-python-workers` | Runs chosen Python blocks in workers with their own packages and Python, such as pandas 2. |
 | `mageml-r-blocks` | Writes R blocks in tidyverse style with annotations, tests and database and S3 helpers. |
 | `mageml-r-environment` | Installs R and rv and creates or repairs a project's R environment. |
 | `mageml-r-packages` | Adds, pins and syncs the R packages R blocks use, with rv and rv.lock. |

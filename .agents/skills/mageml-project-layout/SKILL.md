@@ -17,9 +17,9 @@ in git; runs, outputs, logs and secrets live elsewhere (the data folder, see
 | `data_loaders/`, `transformers/`, `data_exporters/` | Block files: `.py`, `.sql`, `.r`, `.rs`; subfolders allowed | language skills |
 | `custom/` (singular), `sensors/`, `conditionals/`, `callbacks/` | Those block types | `mageml-control-flow` |
 | `scratchpads/`, `charts/`, `extensions/` | Scratch code, chart blocks, extensions such as Great Expectations | |
-| `utils/` | Python modules blocks import | `mageml-python-dependencies` |
+| `utils/` | Python modules blocks import | `mageml-python-environments` |
 | `dbt/` | dbt projects | `mageml-dbt` |
-| `python_workers/<name>/` | A Python environment of its own (`pyproject.toml`, `uv.lock`) | `mageml-python-dependencies` |
+| `python_workers/<name>/` | A Python environment of its own (`pyproject.toml`, `uv.lock`) | `mageml-python-workers` |
 | `r/` | The R environment (`rproject.toml`, `rv.lock`) | `mageml-r-environment` |
 | `rust/` | The Rust environment (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`) | `mageml-rust-environment` |
 | `services/<name>/` | An exported service (`service.yaml`, `service.lock`, `environments/<env>.yaml`) | `mageml-export-service` |
