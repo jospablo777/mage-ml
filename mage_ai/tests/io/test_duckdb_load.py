@@ -99,3 +99,46 @@ class DuckDBNullableIntegersTest(TestCase):
         self.assertEqual(frame['huge'].tolist(), [2**127 - 1, None])
         for name in ('amount', 'name'):
             self.assertEqual(frame[name].dtype, default[name].dtype)
+
+
+class DuckDBRawStatementsTest(TestCase):
+    """A raw SQL block's statements load without pandas.read_sql (I-1064)."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = DuckDB(database=':memory:', verbose=False)
+        self.client.execute(TABLE)
+
+    def tearDown(self):
+        self.client.close()
+        super().tearDown()
+
+    def test_raw_statements_print_no_pandas_warning(self):
+        import warnings
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            self.client.execute_queries(
+                ['SELECT id, big FROM t ORDER BY id'], fetch_query_at_indexes=[True],
+            )
+        said = [str(w.message) for w in caught if 'SQLAlchemy' in str(w.message)]
+        self.assertEqual(said, [], f'raw DuckDB statements warned: {said}')
+
+    def test_raw_statements_keep_integers_with_nulls(self):
+        frame = self.client.execute_queries(
+            ['SELECT id, big FROM t ORDER BY id'], fetch_query_at_indexes=[True],
+        )[0]
+        self.assertEqual(
+            str(frame['big'].dtype), 'Int64',
+            f'a BIGINT column with NULL should stay Int64, got {frame["big"].dtype}',
+        )
+        self.assertEqual(frame['big'].tolist(), [9007199254740993, pd.NA])
+
+    def test_a_statement_without_rows_gives_its_count(self):
+        frame = self.client.execute_queries(
+            ["COPY (SELECT 1 AS a) TO '/dev/null' (FORMAT csv)"], fetch_query_at_indexes=[True],
+        )[0]
+        self.assertEqual(
+            frame.columns.tolist(), ['Count'],
+            f'COPY should return its Count column, got {frame.columns.tolist()}',
+        )

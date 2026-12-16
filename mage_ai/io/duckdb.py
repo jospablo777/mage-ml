@@ -313,19 +313,22 @@ class DuckDB(BaseSQL):
             relation = self.conn.sql(query, params=params)
             names, kinds = relation.columns, [str(kind) for kind in relation.types]
             rows = relation.fetchall()
-        # read_sql builds its frame this way from a DBAPI cursor.
-        frame = pd.DataFrame.from_records(rows, columns=names, coerce_float=True)
-        for position, kind in enumerate(kinds):
-            if kind in INTEGER_TYPES:
-                frame.isetitem(position, pd.array(
-                    [row[position] for row in rows],
-                    dtype='UInt64' if kind.startswith('U') else 'Int64',
-                ))
-            elif kind in ('HUGEINT', 'UHUGEINT'):
-                frame.isetitem(position, pd.Series(
-                    [row[position] for row in rows], index=frame.index, dtype=object,
-                ))
-        return frame
+        return _nullable_integer_frame(names, kinds, rows)
+
+    def fetch_query(self, cursor, query: str) -> Any:
+        """
+        The rows of a raw SQL block's statement, with the types its other paths give:
+        integer columns stay integers. pandas.read_sql printed a warning on each raw DuckDB
+        block, since it supports SQLAlchemy connections only (I-1064).
+        """
+        result = self.conn.execute(query)
+        description = result.description or []
+        rows = result.fetchall() if description else []
+        return _nullable_integer_frame(
+            [column[0] for column in description],
+            [str(column[1]) for column in description],
+            rows,
+        )
 
     def table_exists(self, schema_name: str, table_name: str) -> bool:
         if schema_name is None or len(schema_name) == 0:
@@ -662,6 +665,25 @@ class DuckDB(BaseSQL):
             print(f'Invalid datatype provided: {dtype}')
 
         return 'CHAR(255)'
+
+
+def _nullable_integer_frame(names: List[str], kinds: List[str], rows: List[tuple]) -> DataFrame:
+    """
+    A frame of rows as pandas.read_sql builds it from a DBAPI cursor, except that integer
+    columns stay integers: nullable Int64 or UInt64, and Python ints for HUGEINT and UHUGEINT.
+    """
+    frame = pd.DataFrame.from_records(rows, columns=names, coerce_float=True)
+    for position, kind in enumerate(kinds):
+        if kind in INTEGER_TYPES:
+            frame.isetitem(position, pd.array(
+                [row[position] for row in rows],
+                dtype='UInt64' if kind.startswith('U') else 'Int64',
+            ))
+        elif kind in ('HUGEINT', 'UHUGEINT'):
+            frame.isetitem(position, pd.Series(
+                [row[position] for row in rows], index=frame.index, dtype=object,
+            ))
+    return frame
 
 
 def _zoned_timestamps_in_utc(table: pa.Table) -> pa.Table:
