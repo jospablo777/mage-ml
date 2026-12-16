@@ -65,6 +65,8 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage init`: Initialize MageML project.
 - `mage logs`: Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on.
 - `mage openapi`: Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables.
+- `mage outputs list`: List each block's stored outputs for a run: type, rows and columns. Run with no outputs stored (an exporter that returns nothing) are left out.
+- `mage outputs show`: Show one stored output of a block: a table's columns and types, row count, statistics and first rows, or the value of an output that is not a table.
 - `mage partitions`: Show the state of a pipeline's partitions, and run or accept them (ADR-0039): a partition is missing, queued, running, failed, stale (its code, or a declared upstream pipeline's same partition, changed after it ran) or done.
 - `mage pipelines graph`: Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run.
 - `mage pipelines list`: List a project's pipelines: type, blocks, triggers (active of all) and the last run.

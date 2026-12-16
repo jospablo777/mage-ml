@@ -54,6 +54,8 @@ stateDiagram-v2
 | [`mage init`](#mage-init) | Initialize MageML project. |
 | [`mage logs`](#mage-logs) | Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on. |
 | [`mage openapi`](#mage-openapi) | Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables. |
+| [`mage outputs list`](#mage-outputs-list) | List each block's stored outputs for a run: type, rows and columns. Run with no outputs stored (an exporter that returns nothing) are left out. |
+| [`mage outputs show`](#mage-outputs-show) | Show one stored output of a block: a table's columns and types, row count, statistics and first rows, or the value of an output that is not a table. |
 | [`mage partitions`](#mage-partitions) | Show the state of a pipeline's partitions, and run or accept them (ADR-0039): a partition is missing, queued, running, failed, stale (its code, or a declared upstream pipeline's same partition, changed after it ran) or done. |
 | [`mage pipelines graph`](#mage-pipelines-graph) | Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run. |
 | [`mage pipelines list`](#mage-pipelines-list) | List a project's pipelines: type, blocks, triggers (active of all) and the last run. |
@@ -458,6 +460,39 @@ $ mage openapi demo example_pipeline
                 }
               }
 ```
+
+## mage outputs list
+
+List each block's stored outputs for a run: type, rows and columns. Run with no outputs stored (an exporter that returns nothing) are left out.
+
+```text
+mage outputs list [OPTIONS] PROJECT_PATH PIPELINE_UUID
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PIPELINE_UUID` | the pipeline's UUID. (required) |
+| `--run` | id of the pipeline run; the latest completed one by default, else the editor's outputs. |
+| `--json` | print as JSON. |
+
+## mage outputs show
+
+Show one stored output of a block: a table's columns and types, row count, statistics and first rows, or the value of an output that is not a table.
+
+```text
+mage outputs show [OPTIONS] PROJECT_PATH PIPELINE_UUID BLOCK_UUID
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PIPELINE_UUID` | the pipeline's UUID. (required) |
+| `BLOCK_UUID` | the block's UUID. (required) |
+| `--run` | id of the pipeline run; the latest completed one by default, else the editor's outputs. |
+| `--output` | which output of the block (0 is the first). |
+| `--rows` | how many rows of a table to print. (default `10`) |
+| `--json` | print as JSON. |
 
 ## mage partitions
 

@@ -1928,6 +1928,109 @@
    ]
   },
   {
+   "path": "outputs list",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "List each block's stored outputs for a run: type, rows and columns. Run with no outputs stored (an exporter that returns nothing) are left out.",
+   "paragraphs": [
+    "List each block's stored outputs for a run: type, rows and columns. Run with no outputs stored (an exporter that returns nothing) are left out."
+   ],
+   "usage": "mage outputs list [OPTIONS] PROJECT_PATH PIPELINE_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "the pipeline's UUID.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--run",
+     "kind": "option",
+     "help": "id of the pipeline run; the latest completed one by default, else the editor's outputs.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print as JSON.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
+   "path": "outputs show",
+   "page": "projects-and-runs",
+   "hidden": false,
+   "purpose": "Show one stored output of a block: a table's columns and types, row count, statistics and first rows, or the value of an output that is not a table.",
+   "paragraphs": [
+    "Show one stored output of a block: a table's columns and types, row count, statistics and first rows, or the value of an output that is not a table."
+   ],
+   "usage": "mage outputs show [OPTIONS] PROJECT_PATH PIPELINE_UUID BLOCK_UUID",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "path of the MageML project.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "pipeline_uuid",
+     "kind": "argument",
+     "help": "the pipeline's UUID.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "block_uuid",
+     "kind": "argument",
+     "help": "the block's UUID.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--run",
+     "kind": "option",
+     "help": "id of the pipeline run; the latest completed one by default, else the editor's outputs.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--output",
+     "kind": "option",
+     "help": "which output of the block (0 is the first).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--rows",
+     "kind": "option",
+     "help": "how many rows of a table to print.",
+     "default": "10",
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print as JSON.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
    "path": "partitions",
    "page": "projects-and-runs",
    "hidden": false,

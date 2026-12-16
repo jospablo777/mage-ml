@@ -556,6 +556,7 @@ import mage_ai.cli.backfills  # noqa: E402,F401
 import mage_ai.cli.runs  # noqa: E402,F401
 import mage_ai.cli.system  # noqa: E402,F401
 import mage_ai.cli.agents  # noqa: E402,F401
+import mage_ai.cli.outputs  # noqa: E402,F401
 # isort: on
 
 if __name__ == '__main__':
