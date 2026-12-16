@@ -39,6 +39,7 @@ install <project>` puts them in a user's project.
 | `mageml-export-data` | Writes block results to tables, files, object storage, Delta tables, streams and syncs, safe to rerun. |
 | `mageml-export-service` | Exports pipelines as a service (HTTP API, schedules, streams, syncs) that runs without the MageML server. |
 | `mageml-kafka` | Connects MageML to Kafka (Confluent, Event Hubs, Event Streams, Redpanda) to read and write topics. |
+| `mageml-object-storage` | Reads and writes files on S3, GCS, Azure Blob, IBM COS, MinIO and R2 from Python, R, Rust and DuckDB. |
 | `mageml-optimize-pipeline` | Makes a slow or memory-heavy pipeline faster, measuring before and after. |
 | `mageml-pipeline-topologies` | Names the seven pipeline shapes and what each costs, from MageML's shape study. |
 | `mageml-postgres` | Uses PostgreSQL in every block language, in syncs and CDC, streams, and as the metadata database. |
