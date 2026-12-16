@@ -59,9 +59,14 @@ class LoopTimeTrigger(TimeTrigger):
         super().__init__(trigger_interval)
 
     def start(self) -> None:
+        from mage_ai.shared import memory_release
+
+        # The scheduler runs for months: what a pass freed goes back to the system (L-212).
+        releaser = memory_release.Releaser()
         while True:
             self.last_run_time = time.monotonic()
             self.run()
+            releaser.maybe()
             self.wait()
 
     def wait(self) -> None:

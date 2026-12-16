@@ -110,6 +110,13 @@ returns or writes.
 - A scheduler pass on PostgreSQL makes about a third fewer round trips: 1,000 runs due
   together, 45,010 statements before, 31,010 after (27.4 s to 25.5 s with the database on
   the same machine; more with a database across a network) (L-109).
+- The server and the scheduler give the memory they freed back to the system. A list of
+  10,000 runs takes about 160 MB while the server builds it, and the server's memory stayed
+  near that mark afterwards: in the 72-hour soak it rose 25 MB a day. Every minute the
+  server checks its memory; after 16 MB of growth it runs a full garbage collection (about
+  40 ms) and glibc's `malloc_trim`. Reading a run list that grew to 10,000 runs, the server
+  ended at 266 MB, against 340 MB before. `MAGE_MEMORY_RELEASE_SECONDS` sets the interval;
+  `off` turns it off (L-212).
 
 ### Fixes
 

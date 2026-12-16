@@ -900,6 +900,12 @@ async def main(
     PeriodicCallback(data_app_manager.stop_idle, 60_000).start()
     atexit.register(data_app_manager.stop_all)
 
+    # Freed memory goes back to the system, so months of large answers do not raise the
+    # server's resident memory (L-212).
+    from mage_ai.shared import memory_release
+
+    memory_release.start_in_server()
+
     # Creates the singleton here, in the main thread.
     get_memory_manager_controller()
 
