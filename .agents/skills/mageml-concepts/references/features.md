@@ -84,7 +84,7 @@ with a later MageML; until then the documentation page is the guide.
 
 | Feature | Skill | Docs |
 | --- | --- | --- |
-| Training, experiments | `mageml-train-model`, `mageml-track-experiments` | [experiments](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/experiments.md) |
+| Training, experiments, release rules | `mageml-train-model`, `mageml-evaluate-model`, `mageml-track-experiments` | [experiments](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/experiments.md) |
 | Model releases, rollouts, retraining on drift | `mageml-release-model`, `mageml-roll-out-model`, `mageml-retrain-on-drift` | [model-releases](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/model-releases.md) |
 | Model inference in pipelines and services | `mageml-model-inference` | [model-inference](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/model-inference.md) |
 

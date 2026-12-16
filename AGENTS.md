@@ -36,9 +36,11 @@ install <project>` puts them in a user's project.
 | `mageml-debug-run` | Finds why a run failed, hung, was slow or gave wrong data, then fixes and reruns it. |
 | `mageml-design-pipeline` | Designs a pipeline from its requirements before any file is written. |
 | `mageml-duckdb` | Uses DuckDB in SQL, Python, R and Rust blocks, over its files and Parquet, CSV or S3. |
+| `mageml-evaluate-model` | Decides whether a model is good enough with metrics, intervals and release rules that gate its promotion. |
 | `mageml-export-data` | Writes block results to tables, files, object storage, Delta tables, streams and syncs, safe to rerun. |
 | `mageml-export-service` | Exports pipelines as a service (HTTP API, schedules, streams, syncs) that runs without the MageML server. |
 | `mageml-kafka` | Connects MageML to Kafka (Confluent, Event Hubs, Event Streams, Redpanda) to read and write topics. |
+| `mageml-model-inference` | Scores data with trained models in Python, R or Rust blocks, in batch pipelines or behind HTTP. |
 | `mageml-object-storage` | Reads and writes files on S3, GCS, Azure Blob, IBM COS, MinIO and R2 from Python, R, Rust and DuckDB. |
 | `mageml-optimize-pipeline` | Makes a slow or memory-heavy pipeline faster, measuring before and after. |
 | `mageml-pipeline-topologies` | Names the seven pipeline shapes and what each costs, from MageML's shape study. |
@@ -58,6 +60,7 @@ install <project>` puts them in a user's project.
 | `mageml-sql-blocks` | Writes SQL blocks for PostgreSQL, DuckDB, Snowflake, BigQuery and other databases. |
 | `mageml-stream-pipeline` | Builds and runs streaming pipelines that process each message within seconds, from a source to sinks. |
 | `mageml-test-pipeline` | Tests pipelines with one @test per check, golden runs, change previews and pytest. |
+| `mageml-train-model` | Trains models in pipelines with leak-free splits, MLflow runs linked to MageML runs, and registered versions. |
 | `mageml-transform-data` | Writes transformations (dedup, joins, windows, reshapes, casts, incremental) in the right place and language. |
 | `mageml-triage-project` | Finds what is broken in a project right now and in what order to fix it, from the terminal. |
 | `mageml-triggers` | Schedules and starts pipelines with schedule, API and after-run triggers. |
