@@ -1038,7 +1038,7 @@ jobs:
             sleep 2
           done
           cd mage_ai/frontend
-          yarn install --frozen-lockfile --non-interactive
+          "$GITHUB_WORKSPACE/scripts/ci/yarn_install.sh"
           yarn playwright install --with-deps chromium
           status=0
           yarn playwright test -c playwright.config.ci.ts --reporter=line,junit \
@@ -1256,7 +1256,7 @@ jobs:
       # The browser tests run in the e2e job, in three shards (CI1).
       - name: Frontend unit tests and Storybook
         run: |
-          yarn install --frozen-lockfile --non-interactive &&
+          "$GITHUB_WORKSPACE/scripts/ci/yarn_install.sh" &&
           yarn test:unit &&
           yarn playwright install --with-deps chromium &&
           yarn build-storybook &&
@@ -1313,7 +1313,7 @@ jobs:
           PYTHONPATH: ${{ env.pythonLocation }}:.
       - name: Build the frontend and run its shard of the browser tests
         run: |
-          yarn install --frozen-lockfile --non-interactive &&
+          "$GITHUB_WORKSPACE/scripts/ci/yarn_install.sh" &&
           yarn export_prod &&
           yarn playwright install --with-deps chromium &&
           yarn playwright test -c playwright.config.ci.ts --shard=${{ matrix.shard }}/3

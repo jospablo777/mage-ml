@@ -34,7 +34,7 @@ jobs:
 
       - name: Build and Export
         run: |
-          yarn install --frozen-lockfile --non-interactive
+          "$GITHUB_WORKSPACE/scripts/ci/yarn_install.sh"
           yarn export_prod
         working-directory: mage_ai/frontend/
 
