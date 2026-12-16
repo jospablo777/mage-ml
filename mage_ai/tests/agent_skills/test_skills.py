@@ -98,6 +98,7 @@ class SkillFormatTest(unittest.TestCase):
 # Skills of the catalog that others already name, not written yet; it must be empty before
 # the skills ship in a release (the plan's stage 6).
 NOT_YET_WRITTEN = {
+    'mageml-robustness', 'mageml-repair-data',
     'mageml-ci-cd',
     'mageml-control-flow', 'mageml-data-apps', 'mageml-datasets', 'mageml-dbt',
     'mageml-document-pipeline', 'mageml-export-service', 'mageml-feature-store',
@@ -109,7 +110,7 @@ NOT_YET_WRITTEN = {
     'mageml-reuse-blocks', 'mageml-roll-out-model', 'mageml-run-server', 'mageml-sanitize-data',
     'mageml-secure-project', 'mageml-share-data', 'mageml-snowflake', 'mageml-spark',
     'mageml-track-experiments', 'mageml-train-model',
-    'mageml-triage-project', 'mageml-troubleshoot', 'mageml-version-control',
+    'mageml-version-control',
 }
 SKILL_NAME = re.compile(r'`(mageml-[a-z0-9-]+)`')
 # Packages named like skills: the engine's wheel and the Airflow provider.

@@ -51,7 +51,9 @@ install <project>` puts them in a user's project.
 | `mageml-sql-blocks` | Writes SQL blocks for PostgreSQL, DuckDB, Snowflake, BigQuery and other databases. |
 | `mageml-stream-pipeline` | Builds and runs streaming pipelines that process each message within seconds, from a source to sinks. |
 | `mageml-test-pipeline` | Tests pipelines with one @test per check, golden runs, change previews and pytest. |
+| `mageml-triage-project` | Finds what is broken in a project right now and in what order to fix it, from the terminal. |
 | `mageml-triggers` | Schedules and starts pipelines with schedule, API and after-run triggers. |
+| `mageml-troubleshoot` | Fixes MageML itself (server, editor, scheduler, database, builds, proxies), starting from mage doctor. |
 | `mageml-variables` | Parameterizes pipelines and runs with variables, typed and checked before any block runs. |
 
 Skills for changing MageML itself (not installed in projects):
