@@ -280,6 +280,7 @@ def run(
     from mage_ai.data_preparation.models.block.r.runtime import REnvironmentError
     from mage_ai.data_preparation.models.errors import BlockTestsFailed
     from mage_ai.data_preparation.models.pipeline import Pipeline
+    from mage_ai.streaming.trigger_run import MissingVariables
     from mage_ai.data_preparation.sync.git_sync import get_sync_config
     from mage_ai.data_preparation.variable_manager import get_global_variables
     from mage_ai.orchestration.db import db_connection
@@ -434,7 +435,7 @@ def run(
                     template_runtime_configuration=template_runtime_configuration,
                     update_status=False,
                 )
-        except (REnvironmentError, ContractViolation, BlockTestsFailed) as error:
+        except (REnvironmentError, ContractViolation, BlockTestsFailed, MissingVariables) as error:
             # A setup or data problem with its explanation in the message (a contract's
             # broken rules and a failed test's own traceback are printed above it), not a
             # failure of the block's code: a traceback here shows only MageML's frames.

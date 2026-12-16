@@ -142,7 +142,15 @@ class StreamingPipelineExecutor(PipelineExecutor):
             __execute_with_retry()
         except Exception as e:
             if not build_block_output_stdout:
-                self.logger.exception(
+                if getattr(e, 'retryable', True) is False:
+                    # A setup problem with its explanation (a variable not set): the
+                    # message is the whole story; a traceback shows only MageML's frames.
+                    self.logger.error(
+                        f'Streaming pipeline {self.pipeline.uuid} did not start: {e}',
+                        **merge_dict(dict(error=e), tags),
+                    )
+                else:
+                    self.logger.exception(
                         f'Failed to execute streaming pipeline {self.pipeline.uuid}',
                         **merge_dict(dict(error=e), tags),
                     )

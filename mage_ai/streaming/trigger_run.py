@@ -51,6 +51,30 @@ class EngineUnavailable(RuntimeError):
         self.problems = problems
 
 
+class MissingVariables(RuntimeError):
+    """
+    Environment variables the blocks' settings read are not set. No runtime can run the
+    pipeline without them, so the run fails naming them; it fell back to Python, which read
+    them as None and failed elsewhere (NoBrokersAvailable for a Kafka bootstrap) (I-1073).
+    Retries can't set them, so the run fails at once.
+    """
+
+    retryable = False
+
+
+def require_variables(box: Path, env: Dict[str, str]) -> None:
+    """Raises MissingVariables naming the variables the build needs that `env` lacks."""
+    from mage_ai.pipeline_services import local_run
+
+    missing = local_run._missing(box, env)
+    if missing:
+        raise MissingVariables(
+            "Environment variables the pipeline's blocks need are not set: "
+            f"{', '.join(missing)}. Set them where the run happens: the server's environment "
+            'for triggers and the editor, the shell for mage run.'
+        )
+
+
 def runtime() -> str:
     value = (os.getenv('MAGE_STREAM_RUNTIME') or 'auto').strip().lower()
     if value not in RUNTIMES:
@@ -155,6 +179,7 @@ def prepare(
             # while nothing moved (I-789). Development runs show the stopped stream instead.
             **({} if development else dict(MAGE_SERVICE_EXIT_ON_STREAM_FAILURE='on')),
         )
+        require_variables(box, env)
         binary = _first_engine(binaries, env)
     except BaseException:
         lock.close()

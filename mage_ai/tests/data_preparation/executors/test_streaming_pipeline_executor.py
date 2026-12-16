@@ -587,6 +587,38 @@ class TriggerRuntimeTest(KafkaPipelineCase):
         self.assertEqual(seen, {})
         self.assertTrue(any('MAGE_STREAM_RUNTIME is engine' in line for line in logged))
 
+    def test_missing_variables_fail_the_run_without_python(self):
+        # Python read them as None and failed with an error about something else (I-1073).
+        from mage_ai.streaming.trigger_run import MissingVariables
+
+        def missing(*args, **kwargs):
+            raise MissingVariables('... are not set: KAFKA_BOOTSTRAP. Set them ...')
+
+        logged, seen = self.execute('auto', missing)
+        self.assertEqual(seen, {}, 'the run must not fall back to Python')
+        self.assertTrue(any(line.startswith('raised:') and 'KAFKA_BOOTSTRAP' in line
+                            for line in logged), f'the run should fail naming it: {logged}')
+
+    def test_the_variables_check_names_what_is_missing(self):
+        import json
+        import tempfile
+
+        from mage_ai.streaming.trigger_run import MissingVariables, require_variables
+
+        with tempfile.TemporaryDirectory() as box:
+            Path(box, 'service.json').write_text(json.dumps({'environment': [
+                {'name': 'KAFKA_BOOTSTRAP', 'required': True},
+                {'name': 'OPTIONAL_ONE', 'required': False},
+                {'name': 'FROM_VAULT', 'required': True, 'source': 'vault'},
+            ]}))
+            require_variables(Path(box), {'KAFKA_BOOTSTRAP': 'broker:9092'})
+            with self.assertRaises(MissingVariables) as raised:
+                require_variables(Path(box), {})
+        message = str(raised.exception)
+        self.assertIn('KAFKA_BOOTSTRAP', message)
+        self.assertNotIn('OPTIONAL_ONE', message, 'optional variables are not required')
+        self.assertNotIn('FROM_VAULT', message, 'the engine fetches variables with a source')
+
     def test_an_engine_that_fails_fails_the_run(self):
         command = ['sh', '-c', 'echo "cannot connect"; exit 3']
         logged, _ = self.execute('auto', lambda *a, **k: self.prepared(command))
