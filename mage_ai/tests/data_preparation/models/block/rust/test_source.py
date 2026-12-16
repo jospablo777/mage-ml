@@ -47,6 +47,57 @@ class SourceTest(TestCase):
         with self.assertRaisesRegex(block_source.RustSourceError, 'no `load_data` function'):
             block_source.analyze(TRANSFORMER, BlockType.DATA_LOADER)
 
+    def test_a_url_in_a_string_is_not_a_comment(self):
+        """// in "https://..." was taken for a comment, which left the string open and hid
+        every function up to the next quote."""
+        code = textwrap.dedent('''
+            use mage::prelude::*;
+
+            const BASE_URL: &str = "https://api.example.com";
+
+            fn get(url: &str) -> Result<String> {
+                Ok(format!("{BASE_URL}/{url}"))
+            }
+
+            fn load_data() -> Result<DataFrame> {
+                let _ = get("orders")?;
+                Ok(df!("id" => [1])?)
+            }
+        ''')
+
+        self.assertEqual(block_source.function_names(code), ['get', 'load_data'])
+        self.assertEqual(block_source.function_line(code, 'load_data'), 10)
+
+    def test_quotes_in_comments_and_char_literals_do_not_open_strings(self):
+        code = textwrap.dedent('''
+            // a "quote in a comment
+            fn transform(data: LazyFrame) -> Result<LazyFrame> {
+                let quote = '"';
+                let raw = r#"a "raw" string with // inside"#;
+                Ok(data)
+            }
+
+            /* a block comment with " */
+            fn test_rows(output: &DataFrame) -> Result<()> {
+                Ok(())
+            }
+        ''')
+
+        self.assertEqual(block_source.function_names(code), ['transform', 'test_rows'])
+
+    def test_lifetimes_are_not_char_literals(self):
+        code = textwrap.dedent('''
+            fn first<'a>(text: &'a str) -> &'a str {
+                text
+            }
+
+            fn transform(data: LazyFrame) -> Result<LazyFrame> {
+                Ok(data)
+            }
+        ''')
+
+        self.assertEqual(block_source.function_names(code), ['first', 'transform'])
+
     def test_a_missing_function_names_the_ones_defined(self):
         with self.assertRaisesRegex(
             block_source.RustSourceError, r'defines `fn transform\(\.\.\.\)`; it defines helper',

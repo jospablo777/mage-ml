@@ -41,7 +41,8 @@ class ToolchainLookupTest(unittest.TestCase):
 
     def test_rustc_is_found_beside_the_linked_cargo(self):
         self.assertEqual(build._cargo(), str(self.path_bin / 'cargo'))
-        self.assertEqual(Path(build._rustc()), self.real / 'rustc')
+        # The temporary folder is a link on macOS (/var is /private/var); compare files.
+        self.assertEqual(Path(build._rustc()).resolve(), (self.real / 'rustc').resolve())
         self.assertIn('rustc 1.98.0', build._rustc_version(str(self.real)))
 
     def test_status_reports_the_tools_the_build_uses(self):
