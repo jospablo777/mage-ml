@@ -1438,8 +1438,12 @@ class BlockExecutor:
 
         if not experiments.enabled():
             return nullcontext()
+        return experiments.block_context(self._tracking_tags(block_run_id, pipeline_run))
+
+    def _tracking_tags(self, block_run_id: Optional[int], pipeline_run) -> Dict:
+        """The tags of the MLflow runs the block starts, which also find them again."""
         record = ((getattr(pipeline_run, 'metrics', None) or {}).get('run_record') or {})
-        return experiments.block_context(dict(
+        return dict(
             project=os.path.basename(os.path.realpath(self.pipeline.repo_path)),
             pipeline_uuid=self.pipeline.uuid,
             pipeline_run_id=getattr(pipeline_run, 'id', None),
@@ -1447,7 +1451,7 @@ class BlockExecutor:
             block_run_id=block_run_id,
             execution_partition=self.execution_partition,
             code_digest=record.get('code'),
-        ))
+        )
 
     def _output_record(self) -> Optional[Dict]:
         """
@@ -1469,7 +1473,12 @@ class BlockExecutor:
         block_run_id = getattr(self, '_tracked_block_run_id', None)
         if block_run_id is not None and experiments.enabled():
             try:
-                runs = experiments.runs_of_block_run(block_run_id)
+                runs = experiments.runs_of_block_run(
+                    block_run_id,
+                    self._tracking_tags(
+                        block_run_id, getattr(self, '_tracked_pipeline_run', None),
+                    ),
+                )
                 if runs:
                     recorded['mlflow'] = runs
             except Exception as error:

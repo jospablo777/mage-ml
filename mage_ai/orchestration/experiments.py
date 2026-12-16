@@ -141,10 +141,34 @@ def _ui_url(tracking_uri: str, experiment_id: str, run_id: str) -> Optional[str]
     return f'{tracking_uri.rstrip("/")}/#/experiments/{experiment_id}/runs/{run_id}'
 
 
-def runs_of_block_run(block_run_id: int) -> Optional[Dict[str, Any]]:
+# The tags that tell one block run from every other: block run ids alone repeat across
+# MageML databases (projects, deployments, a recreated database) sharing a tracking server.
+IDENTIFYING_TAGS = (
+    'project', 'pipeline_uuid', 'pipeline_run_id', 'block_uuid', 'block_run_id',
+    'execution_partition',
+)
+
+
+def _tag_filter(tags: Dict[str, Any]) -> str:
+    """An MLflow filter on the block run's identifying tags."""
+    clauses = []
+    for key in IDENTIFYING_TAGS:
+        value = tags.get(key)
+        # A quote cannot be escaped in MLflow's filter language; the other tags still match.
+        if value is None or "'" in str(value):
+            continue
+        clauses.append(f"tags.`{TAG_PREFIX}{key}` = '{value}'")
+    return ' and '.join(clauses)
+
+
+def runs_of_block_run(
+    block_run_id: int,
+    tags: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
     """
     The MLflow runs tagged with the block run, as recorded in its metrics; None when the
-    block did not import MLflow in this process.
+    block did not import MLflow in this process. tags are the ones block_context gave the
+    block run; every identifying one must match, not the block run id alone (I-1087).
     """
     if 'mlflow' not in sys.modules:
         return None
@@ -155,7 +179,7 @@ def runs_of_block_run(block_run_id: int) -> Optional[Dict[str, Any]]:
     tracking_uri = mlflow.get_tracking_uri()
     found = mlflow.search_runs(
         search_all_experiments=True,
-        filter_string=f"tags.`{TAG_PREFIX}block_run_id` = '{int(block_run_id)}'",
+        filter_string=_tag_filter(dict(tags or {}, block_run_id=int(block_run_id))),
         output_format='list',
         max_results=MAX_RUNS,
     )

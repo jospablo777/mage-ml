@@ -115,6 +115,24 @@ class ExperimentsTest(DBTestCase):
             tags['mage.code_digest'], run_records.manifest(self.pipeline, run.id)['code']['digest'],
         )
 
+    def test_runs_of_another_project_with_the_same_block_run_id_are_not_recorded(self):
+        """
+        Block run ids repeat across MageML databases sharing a tracking server: the lookup by
+        block_run_id alone recorded another project's runs and checked its models (I-1087).
+        """
+        for block_run_id in range(1, 6):
+            with mlflow.start_run(run_name='other project') as other:
+                mlflow.set_tags({'mage.project': 'other', 'mage.block_run_id': str(block_run_id),
+                                 'mage.execution_partition': '9/20200101T000000_000000'})
+                mlflow.log_metric('auc', 0.1)
+            self.assertTrue(other.info.run_id)
+
+        run = self.run_pipeline(rate=0.25)
+
+        block_run = next(b for b in run.block_runs if b.block_uuid == self.block_uuid)
+        names = [r['run_name'] for r in block_run.metrics['mlflow']['runs']]
+        self.assertEqual(names, ['train'], 'only the MLflow run this block run started')
+
     def test_two_runs_compare_by_their_mlflow_metrics(self):
         first = self.run_pipeline(rate=0.1)
         second = self.run_pipeline(rate=0.3)
