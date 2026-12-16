@@ -1179,6 +1179,26 @@ jobs:
           MAGE_TEST_TRACE_DIR: test-traces
           # Smaller cached target directory; CI builds each block once.
           CARGO_INCREMENTAL: "0"
+      # The lock keeps DuckDB 1.5, which Rust blocks (the duckdb crate) and R blocks (rv's
+      # duckdb) run, but pip installs of mage-ml[duckdb] may get DuckDB 2. Its tests run on
+      # 2 too, in an environment of their own over this one, so later steps keep 1.5.
+      - name: DuckDB 2
+        if: matrix.python-version == '3.12'
+        run: |
+          uv venv --python "$pythonLocation/bin/python" --system-site-packages /tmp/duckdb2
+          uv pip install --python /tmp/duckdb2/bin/python "duckdb>=2,<3"
+          /tmp/duckdb2/bin/python -c "import duckdb; assert duckdb.__version__.startswith('2'), duckdb.__version__"
+          /tmp/duckdb2/bin/python -m pytest -n 4 --dist loadfile --timeout 900 \
+            mage_ai/tests/io/test_duckdb_load.py mage_ai/tests/io/test_duckdb_lock.py \
+            mage_ai/tests/io/test_duckdb_path.py mage_ai/tests/io/test_duckdb_storage.py \
+            mage_ai/tests/io/test_row_limit.py mage_ai/tests/test_development_data.py \
+            mage_ai/tests/data_preparation/models/block/sql/test_duckdb_chains.py \
+            mage_ai/tests/data_preparation/models/block/sql/test_duckdb_schemas.py \
+            mage_ai/tests/data_preparation/models/block/sql/utils/test_upstream_tables.py \
+            mage_ai/tests/data_preparation/test_contracts.py \
+            mage_ai/tests/data_preparation/test_column_lineage.py \
+            mage_ai/tests/streaming/sinks/test_generic_io.py \
+            mage_ai/tests/pipeline_services/test_sql_upstream_tables.py
       - name: Save the Rust blocks' build directory
         if: always() && steps.unit-rust-blocks.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v5

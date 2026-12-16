@@ -47,7 +47,7 @@ class DuckDBLockTest(unittest.TestCase):
         connection = connect_waiting_for_lock(self.database, timeout=30)
 
         self.assertGreater(time.monotonic() - started, 0.3)
-        self.assertEqual(connection.sql('SELECT 42').fetchone(), (42,))
+        self.assertEqual(connection.sql('SELECT 42').fetchall(), [(42,)])
         connection.close()
 
     def test_a_lock_held_past_the_timeout_says_what_to_do(self):
@@ -96,7 +96,7 @@ class DuckDBNewFileTest(unittest.TestCase):
         timer.start()
         self.addCleanup(timer.cancel)
         connection = connect_waiting_for_lock(self.database)
-        self.assertEqual(connection.execute('SELECT 1').fetchone(), (1,))
+        self.assertEqual(connection.execute('SELECT 1').fetchall(), [(1,)])
         connection.close()
 
     def test_a_damaged_file_fails_after_a_short_wait(self):

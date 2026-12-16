@@ -318,7 +318,10 @@ def _duckdb(out: Path, tables: List[str]) -> None:
         import duckdb
     except ImportError:
         return
-    connection = duckdb.connect(str(out / 'dev.duckdb'))
+    from mage_ai.io.duckdb import file_config
+
+    path = str(out / 'dev.duckdb')
+    connection = duckdb.connect(path, config=file_config(path))
     try:
         for table in tables:
             schema, _, name = table.rpartition('.')

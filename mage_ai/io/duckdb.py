@@ -89,6 +89,29 @@ def project_database(database: str, repo_path: str = None) -> str:
 
 _warned = set()
 
+# The storage format DuckDB 2 writes project files in. Rust blocks (the duckdb crate) and R
+# blocks (rv's duckdb) run DuckDB 1.5, which can't open a file in DuckDB 2's own format
+# ("version number 69, but we can only read versions between 64 and 68"), so a file a Python
+# block wrote with DuckDB 2 broke every Rust and R block that read it. MAGE_DUCKDB_STORAGE_VERSION
+# overrides it: latest once every language runs DuckDB 2.
+STORAGE_VERSION_ENV = 'MAGE_DUCKDB_STORAGE_VERSION'
+SHARED_STORAGE_VERSION = 'v1.5.0'
+
+
+def file_config(database: str, config: dict = None) -> dict:
+    """
+    duckdb.connect's config for a database file: on DuckDB 2 and later, the storage format
+    every block language reads, unless the caller or MAGE_DUCKDB_STORAGE_VERSION chose one.
+    DuckDB 1 writes a format they all read already, and in-memory databases have no file.
+    """
+    config = dict(config or {})
+    in_memory = not database or database == ':memory:' or database.startswith(':memory:')
+    major = int(duckdb.__version__.split('.')[0])
+    if major >= 2 and not in_memory and 'storage_compatibility_version' not in config:
+        config['storage_compatibility_version'] = (
+            os.getenv(STORAGE_VERSION_ENV) or SHARED_STORAGE_VERSION)
+    return config
+
 
 def connect_waiting_for_lock(database: str, timeout: float = None, **kwargs):
     """
@@ -101,6 +124,8 @@ def connect_waiting_for_lock(database: str, timeout: float = None, **kwargs):
     delay = 0.05
     while True:
         try:
+            if not kwargs.get('read_only'):
+                kwargs['config'] = file_config(database, kwargs.get('config'))
             return duckdb.connect(database, **kwargs)
         except duckdb.IOException as error:
             if 'not a valid duckdb database file' in str(error).lower():
@@ -315,12 +340,14 @@ class DuckDB(BaseSQL):
 
     def relation_type(self, schema_name: str, name: str) -> Optional[str]:
         """'BASE TABLE', 'VIEW' or another relation type; None when nothing has the name."""
-        row = self.conn.execute(
+        # fetchall, not fetchone: DuckDB 2 keeps a result unfinished until a fetch returns no
+        # rows, and the connection refuses other work meanwhile (ResourceInUseException).
+        rows = self.conn.execute(
             'SELECT table_type FROM information_schema.tables '
             'WHERE table_schema = ? AND table_name = ?',
             [schema_name or 'main', name],
-        ).fetchone()
-        return row[0] if row else None
+        ).fetchall()
+        return rows[0][0] if rows else None
 
     def create_view(self, schema_name: str, name: str, query_string: str) -> None:
         """
@@ -437,6 +464,7 @@ class DuckDB(BaseSQL):
             return list(dict.fromkeys(names))
 
         def __process():
+            view = None
             existing = self.table_exists(schema_name, table_name)
             create = not existing
             self.conn.execute('BEGIN TRANSACTION')
@@ -545,10 +573,21 @@ class DuckDB(BaseSQL):
                             f'INSERT INTO {full_table_name} BY NAME SELECT {select} FROM {view}',
                         )
                 finally:
-                    self.conn.unregister(view)
+                    try:
+                        self.conn.unregister(view)
+                    except duckdb.TransactionException:
+                        # DuckDB 2 refuses it in an aborted transaction, which replaced the
+                        # export's own error (a duplicate key) with "transaction is aborted".
+                        # The ROLLBACK below ends the transaction; the view goes after it.
+                        pass
                 self.conn.execute('COMMIT')
             except Exception:
                 self.conn.execute('ROLLBACK')
+                if view is not None:
+                    try:
+                        self.conn.unregister(view)
+                    except duckdb.Error:
+                        pass
                 raise
 
         if verbose:

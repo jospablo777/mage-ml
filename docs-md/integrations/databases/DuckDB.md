@@ -45,3 +45,19 @@ If you do, read more about [how to use SQL blocks with raw SQL](../../guides/blo
 1. Once you’re finished writing your SQL statements,
 click the play button in the top right corner of the block to execute the SQL block and preview
 the results.
+
+## DuckDB versions
+
+MageML runs on DuckDB 1.5 and 2. Its lock installs 1.5, the version Rust blocks (the
+`duckdb` crate) and R blocks (the `duckdb` package from rv) run; `pip install
+"mage-ml[duckdb]"` can install DuckDB 2.
+
+DuckDB 2's own file format can't be opened by DuckDB 1.5 ("version number 69, but we can
+only read versions between 64 and 68"). So that a file one block writes opens in every other
+block, whatever its language, MageML opens database files on DuckDB 2 with
+`storage_compatibility_version` set to `v1.5.0`. Once every language of the project runs
+DuckDB 2, set `MAGE_DUCKDB_STORAGE_VERSION=latest` to write DuckDB 2's own format.
+
+A connection you open yourself with `duckdb.connect()` in a Python block writes DuckDB 2's
+format; pass `config={'storage_compatibility_version': 'v1.5.0'}` when Rust or R blocks read
+the file.
