@@ -28,9 +28,19 @@ default:
 
 ### SSL
 
-`io_config.yaml` has no SSL keys for PostgreSQL. psycopg2 uses libpq, which reads
-`PGSSLMODE` (such as `require` or `verify-full`), `PGSSLROOTCERT`, `PGSSLCERT` and
-`PGSSLKEY` from the server's environment.
+Add libpq's TLS settings to the profile:
+
+```yaml
+default:
+  POSTGRES_SSLMODE: verify-full        # disable, prefer, require, verify-ca or verify-full
+  POSTGRES_SSLROOTCERT: /path/to/ca.pem # a file, the PEM itself, or base64 PEM
+```
+
+`verify-ca` and `verify-full` check the server's certificate against that CA, and only that
+CA; `verify-full` also checks the host name. Without `POSTGRES_SSLROOTCERT`, libpq reads
+`~/.postgresql/root.crt` and fails when it is missing. Settings the profile leaves out come
+from libpq's environment variables (`PGSSLMODE`, `PGSSLROOTCERT`, `PGSSLCERT`, `PGSSLKEY`).
+Rust blocks read the same two keys.
 
 ### SSH tunneling
 If you want to connect to Postgres cluster with ssh tunnel, update the value of `POSTGRES_CONNECTION_METHOD` to `ssh_tunnel`, and enter the values for keys with prefix `POSTGRES_SSH`.
