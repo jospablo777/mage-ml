@@ -17,7 +17,8 @@ class MySQLKeepalivesTest(unittest.TestCase):
         left = socket.create_connection(server.getsockname())
         self.addCleanup(left.close)
         keep_alive(SimpleNamespace(_socket=SimpleNamespace(sock=left)))
-        self.assertEqual(left.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE), 1)
+        # Any nonzero value is on: macOS gives 8, Linux 1.
+        self.assertTrue(left.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE))
         option = getattr(socket, 'TCP_KEEPIDLE', None) or socket.TCP_KEEPALIVE
         self.assertEqual(left.getsockopt(socket.IPPROTO_TCP, option), KEEPALIVE_IDLE_SECONDS)
 

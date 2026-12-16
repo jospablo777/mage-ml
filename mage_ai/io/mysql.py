@@ -65,6 +65,42 @@ def keep_alive(connection) -> None:
         sock.setsockopt(socket.IPPROTO_TCP, idle, KEEPALIVE_IDLE_SECONDS)
 
 
+# MySQL's ssl-mode values, as its own client and the Rust blocks read MYSQL_SSL_MODE.
+SSL_MODES = ('DISABLED', 'PREFERRED', 'REQUIRED', 'VERIFY_CA', 'VERIFY_IDENTITY')
+
+
+def tls_settings(mode: Union[str, None], ca: Union[str, None] = None) -> Dict:
+    """
+    mysql.connector's TLS arguments for MySQL's ssl-mode: DISABLED, PREFERRED (the default:
+    TLS when the server offers it, unchecked), REQUIRED (encrypted or refused, see
+    MySQL.open), VERIFY_IDENTITY (the chain, against MYSQL_SSL_CA or the system's CAs, and the
+    host name). VERIFY_CA is refused: mysql.connector always trusts the system's CAs besides
+    MYSQL_SSL_CA, so with the name unchecked any publicly trusted certificate would pass
+    (I-1056, as the Rust blocks refuse it, I-1051). The profile's keys were not read at all
+    before: Python blocks connected without the TLS a profile asked for.
+    """
+    mode = (mode or 'PREFERRED').strip().upper().replace('-', '_')
+    if mode not in SSL_MODES:
+        raise ValueError(
+            f'MYSQL_SSL_MODE {mode} is not one of {", ".join(SSL_MODES)}.')
+    if mode == 'VERIFY_CA':
+        raise ValueError(
+            'MYSQL_SSL_MODE VERIFY_CA can\'t be checked safely by MySQL\'s Python client: it '
+            'always trusts the public certificate authorities, and with the host name '
+            'unchecked any publicly trusted certificate would pass. Use VERIFY_IDENTITY '
+            '(with MYSQL_SSL_CA for a private CA).')
+    if mode == 'DISABLED':
+        return dict(ssl_disabled=True)
+    if mode == 'VERIFY_IDENTITY':
+        from mage_ai.io.tls import ca_certificate_file
+
+        settings = dict(ssl_verify_cert=True, ssl_verify_identity=True)
+        if ca:
+            settings['ssl_ca'] = ca_certificate_file(ca)
+        return settings
+    return {}
+
+
 class MySQL(BaseSQL):
     def __init__(
         self,
@@ -75,8 +111,12 @@ class MySQL(BaseSQL):
         port: int = 3306,
         allow_local_infile: bool = False,
         verbose: bool = True,
+        ssl_mode: str = None,
+        ssl_ca: str = None,
         **kwargs,
     ) -> None:
+        self.ssl_mode = (ssl_mode or 'PREFERRED').strip().upper().replace('-', '_')
+        kwargs.update(tls_settings(self.ssl_mode, ssl_ca))
         super().__init__(
             database=database,
             host=host,
@@ -99,6 +139,10 @@ class MySQL(BaseSQL):
         )
         if config[ConfigKey.MYSQL_ALLOW_LOCAL_INFILE] is not None:
             conn_kwargs['allow_local_infile'] = config[ConfigKey.MYSQL_ALLOW_LOCAL_INFILE]
+        if config[ConfigKey.MYSQL_SSL_MODE]:
+            conn_kwargs['ssl_mode'] = config[ConfigKey.MYSQL_SSL_MODE]
+        if config[ConfigKey.MYSQL_SSL_CA]:
+            conn_kwargs['ssl_ca'] = config[ConfigKey.MYSQL_SSL_CA]
         return cls(**conn_kwargs)
 
     def build_create_table_command(
@@ -173,6 +217,13 @@ class MySQL(BaseSQL):
     def open(self) -> None:
         with self.printer.print_msg('Opening connection to MySQL database'):
             self._ctx = connect(**self.settings)
+            if self.ssl_mode == 'REQUIRED' and not self._ctx.is_secure:
+                # mysql.connector goes on unencrypted when the server offers no TLS and
+                # nothing is to be verified; REQUIRED means encrypted or nothing.
+                self._ctx.close()
+                del self._ctx
+                raise ConnectionError(
+                    'MYSQL_SSL_MODE is REQUIRED, but the MySQL server offered no TLS.')
             keep_alive(self._ctx)
 
     def execute_query_raw(self, query: str, **kwargs) -> List:
@@ -344,6 +395,9 @@ class MySQL(BaseSQL):
         if (os.getenv('MAGE_MYSQL_NATIVE_LOADS') or '').strip().lower() in ('off', '0', 'false'):
             return None
         if self.conn.in_transaction or set(self.settings) - NATIVE_SETTINGS:
+            return None
+        if self.ssl_mode != 'PREFERRED':
+            # The TLS a profile asks for is applied by mysql.connector (tls_settings).
             return None
         if getattr(self, '_native', None) is None:
             try:

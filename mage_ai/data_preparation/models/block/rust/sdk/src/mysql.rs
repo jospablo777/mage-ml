@@ -774,7 +774,7 @@ fn options(settings: &HashMap<String, String>) -> Result<OptsBuilder> {
             "MYSQL_SSL_MODE VERIFY_CA can't be checked safely in Rust blocks: the MySQL client \
              they use always trusts the public certificate authorities, and with the host name \
              unchecked any publicly trusted certificate would pass. Use VERIFY_IDENTITY (with \
-             MYSQL_SSL_CA for a private CA), or VERIFY_CA from a Python block"
+             MYSQL_SSL_CA for a private CA)"
         ),
         Some("VERIFY_IDENTITY") => {
             let mut options = SslOpts::default();

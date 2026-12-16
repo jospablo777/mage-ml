@@ -23,6 +23,27 @@ default:
 > [!NOTE]
 > MageML's MySQL client has no SSH tunnel option.
 
+### TLS
+
+`MYSQL_SSL_MODE` takes MySQL's modes, in Python and Rust blocks alike:
+
+| Mode | The connection |
+| --- | --- |
+| `PREFERRED` (default) | Encrypted when the server offers TLS, the certificate not checked |
+| `DISABLED` | Not encrypted |
+| `REQUIRED` | Encrypted, or refused; the certificate not checked |
+| `VERIFY_IDENTITY` | Encrypted; the certificate must chain to `MYSQL_SSL_CA` (or a public authority) and name the host |
+
+```yaml
+default:
+  MYSQL_SSL_MODE: VERIFY_IDENTITY
+  MYSQL_SSL_CA: /path/to/ca.pem   # the CA certificate file
+```
+
+`VERIFY_CA` is refused: MySQL's clients for Python and Rust always trust the public
+certificate authorities too, so without the host name check any publicly trusted certificate
+would pass. Use `VERIFY_IDENTITY`. Before MageML 0.9.3, Python blocks ignored these keys.
+
 ---
 
 ## Using SQL block
