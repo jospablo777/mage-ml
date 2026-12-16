@@ -61,6 +61,7 @@ join and language switch is a boundary where data is stored or converted.
 - **Keep fusion on** (the default); running block by block took 2 to 4.7 times as long.
   Turn it off for one block with `fusion: false` when it must run alone.
 - Avoid a lattice (every block reads a whole layer): nothing fuses.
+- The seven shapes with their measured costs and anti-patterns: `mageml-pipeline-topologies`.
 
 ## 5. Make it safe to rerun
 

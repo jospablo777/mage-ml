@@ -16,3 +16,5 @@ chapter 6. Summaries in our words; MageML mappings are MageML's.
 
 Configuration keys: `mageml-configure-pipeline`; conditionals, trigger rules and dynamic
 blocks: `mageml-control-flow`; chaining pipelines: `mageml-triggers`.
+How the shape of the block graph (Line, Diamond, Broadcast, Merge, ...) decides what fuses and
+what a run costs: `mageml-pipeline-topologies`.
