@@ -24,6 +24,14 @@ def load_data_from_api(*args, **kwargs):
 The object that is returned from the decorated function (e.g. `load_data_from_api`)
 will be made available in all blocks that depend on this block.
 
+## Files and relative paths
+
+A relative path in a block, such as `data/orders.parquet`, starts at the MageML project. Python,
+SQL, R and Rust blocks run in the project folder in the editor, in triggered runs and with
+`mage run`, wherever the server or the command was started from. A DuckDB SQL block's
+`read_parquet('data/orders.parquet')` reads the same file. Before 0.9.3, the editor and `mage
+run` ran Python blocks in the folder the command was started from.
+
 ## Templates
 
 To read about MageML's data loading clients that interface with popular data

@@ -394,6 +394,11 @@ def run(
         from mage_ai.shared.processes import freeze_imports
 
         freeze_imports()
+        # Blocks run in the project folder, as they do in triggered runs, the editor and R
+        # and Rust blocks: a relative path such as data/orders.parquet is the project's, not
+        # the folder mage run was started from (I-1061).
+        started_in = os.getcwd()
+        os.chdir(project_path)
         try:
             if block_uuid is None:
                 ExecutorFactory.get_pipeline_executor(
@@ -442,6 +447,8 @@ def run(
             traceback.print_exception(error, file=sys.stderr)
             print('[red]Pipeline run failed.[/red]')
             raise typer.Exit(code=1)
+        finally:
+            os.chdir(started_in)
         print('Pipeline run completed.')
         if clean_after_success and block_uuid is None:
             from mage_ai.data_preparation.variable_manager import VariableManager

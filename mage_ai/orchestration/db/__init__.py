@@ -25,7 +25,9 @@ from mage_ai.shared.environments import is_debug, is_test_mage
 
 DB_RETRY_COUNT = 2
 # Each pytest-xdist worker gets its own file, so parallel runs do not share migrations.
-TEST_DB = f"test{os.getenv('PYTEST_XDIST_WORKER', '')}.db"
+# Absolute, as the dev database below: blocks run in the project folder (I-1061), and a
+# relative SQLite path opened another, empty database after the run changed folder.
+TEST_DB = os.path.abspath(f"test{os.getenv('PYTEST_XDIST_WORKER', '')}.db")
 
 db_connection_url = os.getenv(DATABASE_CONNECTION_URL_ENV_VAR)
 db_kwargs = dict(
@@ -52,7 +54,9 @@ elif not db_connection_url:
             db_connection_url = f'sqlite:///{TEST_DB}'
         elif os.path.exists(os.path.join('mage_ai', 'orchestration', 'db')):
             # For local dev environment
-            db_connection_url = 'sqlite:///mage_ai/orchestration/db/mage-ai.db'
+            db_connection_url = (
+                f"sqlite:///{os.path.abspath('mage_ai/orchestration/db/mage-ai.db')}"
+            )
         elif os.path.exists('mage-ai.db'):
             # For backward compatiblility
             db_connection_url = f'sqlite:///{get_variables_dir()}/mage-ai.db'

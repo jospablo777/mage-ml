@@ -40,6 +40,30 @@ class InitRepoPathsTest(unittest.TestCase):
                       '.mage/*.lock', '.variables/'):
             self.assertIn(entry, ignored)
 
+    def test_duckdb_databases_are_left_out_of_git(self):
+        # The default profile's DuckDB file (DUCKDB_DATABASE: database) sat in the project
+        # root, where git add committed the data (I-1062).
+        import shutil
+        import subprocess
+
+        if not shutil.which('git'):
+            self.skipTest('git is not installed')
+        with tempfile.TemporaryDirectory() as work:
+            project = os.path.join(work, 'project')
+            repo_manager.init_repo(project)
+            subprocess.run(['git', 'init', '-q', project], check=True)
+            paths = ['database', 'database.wal', 'data/dev.duckdb', 'data/dev.duckdb.wal',
+                     'pipelines/database/metadata.yaml', 'data/orders.parquet']
+            result = subprocess.run(
+                ['git', 'check-ignore', '--no-index', *paths], cwd=project,
+                capture_output=True, text=True,
+            )
+        ignored = set(result.stdout.split())
+        for path in paths[:4]:
+            self.assertIn(path, ignored, f'{path} should be ignored by a new project')
+        for path in paths[4:]:
+            self.assertNotIn(path, ignored, f'{path} should stay in git')
+
 
 class InitRepoModesTest(unittest.TestCase):
     """A new project's files take their modes from the user's umask, as files the user makes

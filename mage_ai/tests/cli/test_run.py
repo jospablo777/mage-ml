@@ -40,6 +40,27 @@ class RunTests(TestCase):
 
     @mock.patch('mage_ai.data_preparation.models.pipeline.Pipeline')
     @mock.patch('mage_ai.data_preparation.executors.executor_factory.ExecutorFactory')
+    def test_blocks_run_in_the_project_folder(self, mock_executor_factory, mock_pipeline):
+        # A relative path in a block (data/orders.parquet) is the project's, as in triggered
+        # runs and the editor, wherever mage run starts from (I-1061).
+        mock_pipeline.get_all_pipelines.return_value = ['load_titanic']
+        folders = []
+        mock_executor_factory.get_pipeline_executor.return_value.execute.side_effect = (
+            lambda **kwargs: folders.append(os.getcwd())
+        )
+        started_in = os.getcwd()
+        result = runner.invoke(app, ['run', 'my_mage_project', 'load_titanic'])
+        assert result.exit_code == 0, result.output
+        project = os.path.realpath(os.path.join(started_in, 'my_mage_project'))
+        assert [os.path.realpath(f) for f in folders] == [project], (
+            f'blocks ran in {folders}, expected the project folder {project}'
+        )
+        assert os.getcwd() == started_in, (
+            f'mage run left the process in {os.getcwd()}, expected {started_in} back'
+        )
+
+    @mock.patch('mage_ai.data_preparation.models.pipeline.Pipeline')
+    @mock.patch('mage_ai.data_preparation.executors.executor_factory.ExecutorFactory')
     def test_run_with_tests(self, mock_executor_factory, mock_pipeline):
         mock_pipeline.get_all_pipelines.return_value = ['load_titanic']
         result = runner.invoke(app, ['run', 'my_mage_project', 'load_titanic', '--test'])

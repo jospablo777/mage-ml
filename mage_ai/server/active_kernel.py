@@ -1,9 +1,10 @@
 import asyncio
+import os
 import signal
 import threading
 import time
 import uuid
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from jupyter_client import KernelClient, KernelManager
 from jupyter_client.kernelspec import NoSuchKernel
@@ -61,6 +62,19 @@ def _kernel_arguments(kernel_name: str) -> List[str]:
     if hasattr(signal, 'SIGUSR1'):
         arguments.append(f'--IPKernelApp.exec_lines={STACKS_LINE}')
     return arguments
+
+
+def _kernel_cwd() -> Optional[str]:
+    """
+    The folder the kernel runs blocks in: the project, as in triggered runs (the engine's
+    worker), mage run and R and Rust blocks. The kernel inherited the folder mage start was
+    started from, so a relative path such as data/orders.parquet worked in a triggered run
+    and failed in the editor, or read another file (I-1061).
+    """
+    from mage_ai.settings.repo import get_repo_path
+
+    path = get_repo_path()
+    return path if path and os.path.isdir(path) else None
 
 
 def _replace_client(client: KernelClient) -> None:
@@ -148,7 +162,7 @@ def switch_active_kernel(
         new_kernel = kernel_managers[kernel_name]
         arguments = _kernel_arguments(kernel_name)
         use_private_sockets(new_kernel)
-        new_kernel.start_kernel(extra_arguments=arguments)
+        new_kernel.start_kernel(extra_arguments=arguments, cwd=_kernel_cwd())
         active_kernel.stacks_on_signal = any(STACKS_LINE in a for a in arguments)
         active_kernel.kernel = new_kernel
         _replace_client(new_kernel.client())
@@ -261,6 +275,6 @@ async def wait_until_kernel_ready(timeout: float = 120) -> bool:
 def start_kernel() -> None:
     arguments = _kernel_arguments(active_kernel.kernel.kernel_name)
     use_private_sockets(active_kernel.kernel)
-    active_kernel.kernel.start_kernel(extra_arguments=arguments)
+    active_kernel.kernel.start_kernel(extra_arguments=arguments, cwd=_kernel_cwd())
     active_kernel.stacks_on_signal = any(STACKS_LINE in a for a in arguments)
     _replace_client(active_kernel.kernel.client())

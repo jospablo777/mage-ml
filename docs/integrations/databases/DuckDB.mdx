@@ -23,6 +23,12 @@ Rust blocks open the same file wherever `mage start` runs from. Before 0.7.0, Py
 SQL blocks opened a relative file from the server's working directory; a file found only
 there is still used, with a message to move it into the project.
 
+Relative paths in queries, such as `read_parquet('data/orders.parquet')`, start at the project
+too: blocks run in the project folder.
+
+The file holds data, so a new project's `.gitignore` leaves `database`, `database.wal` and
+`*.duckdb` files out of git.
+
 ## How to use
 
 1. Create a new pipeline or edit an existing pipeline.
