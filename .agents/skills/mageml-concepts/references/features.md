@@ -48,6 +48,7 @@ with a later MageML; until then the documentation page is the guide.
 | --- | --- | --- |
 | @test checks, golden runs, change previews | `mageml-test-pipeline` | [change-previews](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/change-previews.md) |
 | Reviews and audits: a checklist with evidence commands, anti-patterns | `mageml-review-pipeline` | [cli](https://github.com/jospablo777/mage-ml/blob/main/docs-md/cli/index.md) |
+| Robustness: a guard per failure mode, approval steps, tests that force each failure | `mageml-robustness` | [approval-steps](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/approval-steps.md) |
 | Data contracts and quarantine | `mageml-data-quality` | [data-contracts](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/data-contracts.md) |
 | Output monitors (drift, row counts, freshness) | `mageml-data-quality` | [monitoring](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/monitoring.md) |
 | Masked development data samples | `mageml-test-pipeline`, `mageml-sanitize-data` | [development-data](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/development-data.md) |

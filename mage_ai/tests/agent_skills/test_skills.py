@@ -98,7 +98,7 @@ class SkillFormatTest(unittest.TestCase):
 # Skills of the catalog that others already name, not written yet; it must be empty before
 # the skills ship in a release (the plan's stage 6).
 NOT_YET_WRITTEN = {
-    'mageml-robustness', 'mageml-repair-data',
+    'mageml-repair-data',
     'mageml-ci-cd',
     'mageml-control-flow', 'mageml-data-apps', 'mageml-datasets', 'mageml-dbt',
     'mageml-document-pipeline', 'mageml-feature-store',
