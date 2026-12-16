@@ -61,7 +61,7 @@ stateDiagram-v2
 | [`mage pipelines list`](#mage-pipelines-list) | List a project's pipelines: type, blocks, triggers (active of all) and the last run. |
 | [`mage pipelines show`](#mage-pipelines-show) | Show a pipeline: its blocks with what each waits for, its global variables, its triggers, its last runs and the editor's address for it. |
 | [`mage pipelines validate`](#mage-pipelines-validate) | Check a pipeline: every upstream block exists, no cycle, every block's file is there; each problem with its fix. Exits with 1 when there is one. |
-| [`mage preview`](#mage-preview) | Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters, sensors and SQL blocks never run, so nothing reaches a destination. |
+| [`mage preview`](#mage-preview) | Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters and sensors never run; SQL blocks on PostgreSQL or DuckDB write to a preview schema, never their own tables; so nothing reaches a destination. |
 | [`mage reproduce`](#mage-reproduce) | Run a pipeline run again with the code it ran with (restored from its run record), its variables and its execution date, then compare every block's outputs with the original run's. The pipeline runs in full, so exporters write again. |
 | [`mage reproduce-run`](#mage-reproduce-run) | The second half of `mage reproduce`, run in the restored copy of the project. |
 | [`mage run`](#mage-run) | Run pipeline. |
@@ -572,7 +572,7 @@ $ mage pipelines validate demo example_pipeline
 
 ## mage preview
 
-Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters, sensors and SQL blocks never run, so nothing reaches a destination.
+Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters and sensors never run; SQL blocks on PostgreSQL or DuckDB write to a preview schema, never their own tables; so nothing reaches a destination.
 
 ```text
 mage preview [OPTIONS] PROJECT_PATH PIPELINE_UUID

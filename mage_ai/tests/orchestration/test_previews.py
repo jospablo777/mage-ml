@@ -130,6 +130,32 @@ class ChangePreviewTest(DBTestCase):
         self.assertIn(previews.partition(preview['id']),
                       resolve(preview_source, self.repo_path).path)
 
+    def test_a_run_of_mage_run_is_a_baseline(self):
+        # mage run keeps its outputs without a partition; a preview against such a run
+        # failed joining None into the baseline's folder.
+        from mage_ai.data_preparation.executors.executor_factory import (
+            ExecutorFactory,
+        )
+        from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+        ExecutorFactory.get_pipeline_executor(self.pipeline).execute(
+            analyze_outputs=False, global_vars={}, record_run=True, update_status=False,
+        )
+        baseline = PipelineRun.query.filter(
+            PipelineRun.pipeline_uuid == self.pipeline.uuid,
+        ).order_by(PipelineRun.id.desc()).first()
+        self.assertIsNone(baseline.execution_partition,
+                          'a recorded mage run should have no partition')
+        self.set_transform(multiplier=3, rows=4)
+
+        preview = self.preview()
+
+        self.assertEqual(preview['state'], 'done', preview.get('error'))
+        self.assertEqual(preview['baseline_run_id'], baseline.id)
+        transform = {r['block_uuid']: r for r in preview['blocks']}[self.transform_uuid]
+        self.assertEqual(transform['outputs']['output_0']['result'], 'differs',
+                         f'the changed transformer should differ from the run: {transform}')
+
     def test_the_same_code_previews_nothing_and_a_failing_block_says_why(self):
         self.baseline()
         preview = self.preview()

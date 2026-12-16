@@ -72,10 +72,14 @@ def partition(preview_id: str) -> str:
     return f'{PARTITION_PREFIX}/{preview_id}'
 
 
-def _partition_dir(pipeline, name: str) -> str:
-    return os.path.join(
-        pipeline.variable_manager.pipeline_path(pipeline.uuid), VARIABLE_DIR, name,
-    )
+def _partition_dir(pipeline, name: Optional[str]) -> str:
+    """
+    A partition's outputs folder. A run without a partition, such as `mage run` without
+    --execution-partition, keeps its outputs in the pipeline's variables folder itself; a
+    preview against one failed with "join() argument must be str ... not 'NoneType'".
+    """
+    root = os.path.join(pipeline.variable_manager.pipeline_path(pipeline.uuid), VARIABLE_DIR)
+    return os.path.join(root, name) if name else root
 
 
 def read(pipeline, preview_id: str) -> Dict[str, Any]:

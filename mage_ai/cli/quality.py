@@ -492,7 +492,8 @@ def preview_change(
     Preview what the pipeline's current code does to its data: the blocks that changed
     since a completed run, and those after them, run again on that run's stored inputs, and
     their outputs are compared with the run's (rows added, removed and changed by key).
-    Exporters, sensors and SQL blocks never run, so nothing reaches a destination.
+    Exporters and sensors never run; SQL blocks on PostgreSQL or DuckDB write to a preview
+    schema, never their own tables; so nothing reaches a destination.
     """
     from mage_ai.orchestration import previews
 

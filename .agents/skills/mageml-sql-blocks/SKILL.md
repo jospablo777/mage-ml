@@ -101,7 +101,8 @@ mage run <project> <pipeline>
   queries (`shop.orders`).
 - **`limit` and `limit_in_pipeline_run`** cap the rows shown in the editor and passed on in
   runs; check them before trusting a row count downstream.
-- **`mage preview` doesn't run SQL blocks**, since they write to the database.
+- **`mage preview` runs PostgreSQL and DuckDB SQL blocks into a preview schema**, never
+  their own tables; raw SQL blocks and other databases don't run in previews.
 - `exact_numbers: true` (PostgreSQL, DuckDB) keeps decimals exact instead of floats.
 - Templates for incremental loads, deduplication, date spines, running totals and data
   quality reports are in the editor's SQL block templates; they run on PostgreSQL and DuckDB.
