@@ -1,0 +1,114 @@
+# MageML features and their skills
+
+Each feature, the skill that teaches it (with its config file, `mage` command and UI path),
+and its documentation page. A skill named here that is not in your skills folder yet comes
+with a later MageML; until then the documentation page is the guide.
+
+## Build
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| Pipelines as files, block wiring, validation | `mageml-build-pipeline` | [core-abstractions](https://github.com/jospablo777/mage-ml/blob/main/docs-md/design/core-abstractions.md) |
+| Python, SQL, R and Rust blocks | `mageml-python-blocks`, `mageml-sql-blocks`, `mageml-r-blocks`, `mageml-rust-blocks` | [sql-blocks](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/sql-blocks.md) |
+| Block templates, your own templates | `mageml-reuse-blocks` | [user-defined-templates](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/user-defined-templates.md) |
+| One block in several pipelines; replicate, detach, reorder blocks | `mageml-reuse-blocks` | [reuse-blocks](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/reuse-blocks.md) |
+| Dynamic blocks, conditionals, sensors, callbacks | `mageml-control-flow` | [dynamic-blocks](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/dynamic-blocks.md) |
+| Markdown blocks, rich messages, pipeline READMEs | `mageml-document-pipeline` | [documentation](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/documentation.md) |
+| Polars in blocks | `mageml-polars` | [polars](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/polars.md) |
+| Mixing languages in one pipeline | `mageml-polyglot-pipeline` | [polyglot-pipeline](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/polyglot-pipeline.md) |
+| Typed run variables | `mageml-variables` | [typed-run-variables](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/typed-run-variables.md) |
+| Retries, timeouts, concurrency, block resources | `mageml-configure-pipeline` | [resources](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/resources.md) |
+
+## Environments
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| Pipeline environments, dependencies | `mageml-python-dependencies` | [pipeline-environments](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/pipeline-environments.md) |
+| Python workers (pandas 2, other Python versions) | `mageml-python-workers` | [python-workers](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/python-workers.md) |
+| R environment and packages | `mageml-r-environment`, `mageml-r-packages` | [r-setup](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/r-setup.md) |
+| Rust environment and builds | `mageml-rust-environment` | [rust-setup](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/rust-setup.md) |
+
+## Data
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| Connections and profiles (io_config.yaml), secrets | `mageml-connect-data` | [io_config_setup](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/io_config_setup.md) |
+| PostgreSQL, DuckDB | `mageml-postgres`, `mageml-duckdb` | [DuckDB](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/databases/DuckDB.md) |
+| Syncs (integration pipelines), CDC | `mageml-data-integration` | [data-integration-pipeline](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/data-integration-pipeline.md) |
+| Streams: sources, transformers, sinks, dead letters | `mageml-stream-pipeline` | [introduction](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/streaming/introduction.md) |
+| Amplitude: read, sync, stream, send | `mageml-amplitude` | [overview](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/amplitude/overview.md) |
+| Feast features | `mageml-feature-store` | [feast-features](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/feast-features.md) |
+
+## Quality
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| @test checks, golden runs, change previews | `mageml-test-pipeline` | [change-previews](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/change-previews.md) |
+| Data contracts and quarantine | `mageml-data-quality` | [data-contracts](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/data-contracts.md) |
+| Output monitors (drift, row counts, freshness) | `mageml-data-quality` | [monitoring](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/monitoring.md) |
+| Masked development data samples | `mageml-test-pipeline`, `mageml-sanitize-data` | [development-data](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/development-data.md) |
+| Column tags, roles and masking | `mageml-sanitize-data` | [column-governance](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/column-governance.md) |
+
+## Run
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| Triggers: schedules, API, after other pipelines | `mageml-triggers` | [triggering-pipelines](https://github.com/jospablo777/mage-ml/blob/main/docs-md/orchestration/triggers/triggering-pipelines.md) |
+| Backfills and partitions | `mageml-backfills-and-partitions` | [partitions](https://github.com/jospablo777/mage-ml/blob/main/docs-md/orchestration/partitions.md) |
+| Approval steps | `mageml-human-review` | [approval-steps](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/approval-steps.md) |
+| Run records, reproduce, run-diff | `mageml-debug-run` | [run-records](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/run-records.md) |
+| Run timeline, compilation, block fusion | `mageml-optimize-pipeline` | [compilation](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/compilation.md) |
+| Heavy blocks on Kubernetes or Ray | `mageml-heavy-compute` | [heavy-block-on-kubernetes](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/heavy-block-on-kubernetes.md) |
+
+## Look
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| ColumnAtlas, stored outputs, data files | `mageml-analyze-data` | [column-atlas](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/column-atlas.md) |
+| Watch from the terminal (mage tui), health | `mageml-triage-project` | [watch-from-the-terminal](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/watch-from-the-terminal.md) |
+| Datasets and column lineage | `mageml-datasets` | [datasets](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/datasets.md) |
+
+## Share
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| Reports, data apps | `mageml-reports`, `mageml-data-apps` | [reports](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/reports.md) |
+| Delta Sharing | `mageml-share-data` | [delta-sharing](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/delta-sharing.md) |
+
+## ML
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| Training, experiments | `mageml-train-model`, `mageml-track-experiments` | [experiments](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/experiments.md) |
+| Model releases, rollouts, retraining on drift | `mageml-release-model`, `mageml-roll-out-model`, `mageml-retrain-on-drift` | [model-releases](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/model-releases.md) |
+| Model inference in pipelines and services | `mageml-model-inference` | [model-inference](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/model-inference.md) |
+
+## Ship
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| Exported services (HTTP, schedules, streams) | `mageml-export-service`, `mageml-operate-service` | [export-a-service](https://github.com/jospablo777/mage-ml/blob/main/docs-md/production/export-a-service.md) |
+| Promotions between environments, project export and import | `mageml-promote-pipeline` | [promotions](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/promotions.md) |
+| Git sync and version control | `mageml-version-control` | [version-control](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/data-sync/version-control.md) |
+| CI/CD | `mageml-ci-cd` | [overview](https://github.com/jospablo777/mage-ml/blob/main/docs-md/production/ci-cd/overview.md) |
+
+## Operate
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| The server: settings, metadata database, health | `mageml-run-server` | [server-health](https://github.com/jospablo777/mage-ml/blob/main/docs-md/production/server-health.md) |
+| Sign-in, roles, audit log | `mageml-secure-project` | [overview](https://github.com/jospablo777/mage-ml/blob/main/docs-md/production/authentication/overview.md) |
+| Alerts and external monitoring | `mageml-monitor-and-alert` | [alerting-slack](https://github.com/jospablo777/mage-ml/blob/main/docs-md/observability/alerting/alerting-slack.md) |
+| Disk use and cleaning | `mageml-free-disk-space` | [free-disk-space](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/developer-ux/free-disk-space.md) |
+
+## UI
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| Editor, file browser, terminal, dependency tree | `mageml-guide-ui` | [file-browser](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/developer-ux/file-browser.md) |
+
+## Agents
+
+| Feature | Skill | Docs |
+| --- | --- | --- |
+| Skills for coding agents (mage agents) | `mageml-cli` | [projects-and-runs](https://github.com/jospablo777/mage-ml/blob/main/docs-md/cli/projects-and-runs.md) |

@@ -22,6 +22,7 @@ install <project>` puts them in a user's project.
 | `mageml-backfills-and-partitions` | Reruns history with backfills and processes one period per run with partitions. |
 | `mageml-build-pipeline` | Creates or changes a batch pipeline from its files and runs it. |
 | `mageml-cli` | Finds the mage command for a task and reads project state as text or JSON. |
+| `mageml-concepts` | Explains MageML's objects and the words with several meanings, and maps every feature to its skill. |
 | `mageml-connect-data` | Connects blocks to databases, warehouses and storage through io_config.yaml profiles. |
 | `mageml-data-correctness` | Proves pipelines move data exactly and completely across retries, types and time zones. |
 | `mageml-data-engineering-patterns` | Picks and implements data engineering design patterns in MageML. |
@@ -42,6 +43,12 @@ install <project>` puts them in a user's project.
 | `mageml-sql-blocks` | Writes SQL blocks for PostgreSQL, DuckDB, Snowflake, BigQuery and other databases. |
 | `mageml-test-pipeline` | Tests pipelines with one @test per check, golden runs, change previews and pytest. |
 | `mageml-triggers` | Schedules and starts pipelines with schedule, API and after-run triggers. |
+
+Skills for changing MageML itself (not installed in projects):
+
+| Skill | What it does |
+| --- | --- |
+| `mageml-dev-write-skill` | Adds or changes a skill in MageML's .agents/skills, tested and shipped with the package. |
 <!-- skills:end -->
 
 ## Changing MageML
