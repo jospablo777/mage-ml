@@ -79,7 +79,8 @@ For streaming pipelines use `mageml-stream-pipeline`; for source-to-destination 
 
    @test
    def test_one_row_per_day(output, *args) -> None:
-       assert output['day'].is_unique
+       repeated = output.loc[output['day'].duplicated(), 'day'].tolist()
+       assert not repeated, f'{len(repeated)} days have more than one row: {repeated[:5]}'
    ```
 
 5. **Validate**, and fix every problem it names:

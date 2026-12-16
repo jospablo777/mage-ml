@@ -18,6 +18,7 @@ in a user's project.
 | Skill | What it does |
 | --- | --- |
 | `mageml-build-pipeline` | Creates or changes a MageML batch pipeline through its files (pipelines/<name>/metadata.yaml and one file per block), wires which block feeds which, then validates and runs it. |
+| `mageml-python-blocks` | Writes the code of MageML Python blocks of every type (data loader, transformer, data exporter, custom, sensor, conditional, callback, dynamic) with MageML's decorators, inputs, outputs and tests, in pandas or Polars. |
 
 ## Changing MageML
 

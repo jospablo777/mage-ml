@@ -88,6 +88,18 @@ class SkillFormatTest(unittest.TestCase):
                 self.assertNotIn('\u2014', text)
 
 
+class SkillCodeTest(unittest.TestCase):
+    def test_every_python_example_compiles(self):
+        import textwrap
+
+        for path in markdown_files():
+            text = path.read_text(encoding='utf-8')
+            blocks = re.findall(r'^( *)```python\n(.*?)^\1```', text, re.S | re.M)
+            for index, (_, body) in enumerate(blocks):
+                with self.subTest(file=str(path.relative_to(SKILLS)), block=index):
+                    compile(textwrap.dedent(body), f'{path.name}[{index}]', 'exec')
+
+
 class SkillCommandsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
