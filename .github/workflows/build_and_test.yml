@@ -186,34 +186,39 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
-    # The pipeline service's run history on PostgreSQL (MAGE_TEST_POSTGRES_URL), and MySQL
-    # for the change capture source (MAGE_TEST_MYSQL_URL).
-    services:
-      postgres:
-        image: postgres:16.15-alpine
-        env:
-          POSTGRES_DB: test
-          POSTGRES_PASSWORD: test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d test"
-          --health-interval 2s --health-timeout 5s --health-retries 30
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: test
-          MYSQL_DATABASE: test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -uroot -ptest -h127.0.0.1"
-          --health-interval 2s --health-timeout 5s --health-retries 60
     defaults:
       run:
         working-directory: rust/column_atlas
     steps:
       - uses: actions/checkout@v5
+      # Docker Hub refused the runners' pulls (429, 401) and failed ten jobs whose tests never
+      # ran (run 49895305208): its images come through Google's mirror first, Docker Hub after.
+      - name: Pull Docker Hub's images through its mirror
+        timeout-minutes: 3
+        run: python3 "$GITHUB_WORKSPACE/scripts/ci/docker_hub_mirror.py"
+      # The pipeline service's run history on PostgreSQL (MAGE_TEST_POSTGRES_URL), with
+      # logical replication for the change capture tests, and MySQL for the change capture
+      # source (MAGE_TEST_MYSQL_URL): each change names its columns in the binary log
+      # (ADR-0048), and GTIDs are on, so the tests restart by GTID here (the compose MySQL
+      # tests file and offset). Started by a step: a service container is pulled before the
+      # first step, so before the mirror is set.
+      - name: Start PostgreSQL and MySQL
+        timeout-minutes: 10
+        run: |
+          for image in postgres:16.15-alpine mysql:8.4; do
+            for attempt in 1 2 3; do
+              docker pull -q "$image" && break
+              [ "$attempt" = 3 ] && exit 1
+              echo "Pulling $image failed (attempt $attempt); trying again."
+              sleep $((attempt * 20))
+            done
+          done
+          docker run -d --name postgres -p 5432:5432 -e POSTGRES_DB=test -e POSTGRES_PASSWORD=test \
+            --health-cmd "pg_isready -U postgres -d test" --health-interval 2s \
+            postgres:16.15-alpine postgres -c wal_level=logical
+          docker run -d --name mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=test -e MYSQL_DATABASE=test \
+            --health-cmd "mysqladmin ping -uroot -ptest -h127.0.0.1" --health-interval 2s \
+            mysql:8.4 --binlog-row-metadata=FULL --gtid-mode=ON --enforce-gtid-consistency=ON
       - name: Set up Rust
         run: rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -270,23 +275,18 @@ jobs:
       - name: Pipeline service clippy without default features
         working-directory: mage_ai/pipeline_services/service
         run: cargo clippy --locked -p mage-service --all-targets --no-default-features -- -D warnings
-      # The change capture tests make a replication slot: logical replication, which a
-      # service container can only get by a setting and a restart.
-      - name: Logical replication on the test PostgreSQL
+      - name: PostgreSQL and MySQL are ready
+        timeout-minutes: 5
         run: |
-          id=$(docker ps -q --filter ancestor=postgres:16.15-alpine)
-          docker exec "$id" psql -U postgres -d test -c "ALTER SYSTEM SET wal_level = logical"
-          docker restart "$id"
-          timeout 60 bash -c "until docker exec $id pg_isready -U postgres -d test; do sleep 1; done"
-      # Each change names its columns in the binary log (ADR-0048), and GTIDs are on, so the
-      # change capture tests restart by GTID here (the compose MySQL tests file and offset); a
-      # service container takes no server options, and the settings are dynamic.
-      - name: Full row metadata and GTIDs on the test MySQL
-        run: |
-          id=$(docker ps -q --filter ancestor=mysql:8.4)
-          docker exec "$id" mysql -uroot -ptest -e "SET PERSIST binlog_row_metadata = FULL; \
-            SET PERSIST enforce_gtid_consistency = ON; SET PERSIST gtid_mode = OFF_PERMISSIVE; \
-            SET PERSIST gtid_mode = ON_PERMISSIVE; SET PERSIST gtid_mode = ON"
+          for container in postgres mysql; do
+            until [ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy ]; do
+              if [ "$(docker inspect -f '{{.State.Running}}' "$container")" != true ]; then
+                docker logs --tail 40 "$container"
+                exit 1
+              fi
+              sleep 2
+            done
+          done
       - name: Pipeline service tests
         working-directory: mage_ai/pipeline_services/service
         env:
@@ -405,6 +405,11 @@ jobs:
           scripts/ci/install_native_wheels.sh .venv/bin/python
       - name: Export a Kafka stream
         run: uv run --no-sync python scripts/ci/export_stream.py "$RUNNER_TEMP/project" "$RUNNER_TEMP/export"
+      # Docker Hub refused the runners' pulls (429, 401) and failed ten jobs whose tests never
+      # ran (run 49895305208): its images come through Google's mirror first, Docker Hub after.
+      - name: Pull Docker Hub's images through its mirror
+        timeout-minutes: 3
+        run: python3 scripts/ci/docker_hub_mirror.py
       - name: Build its image
         run: docker build -t stream-export "$RUNNER_TEMP/export"
       - name: Every linked library is present, and the service accepts its manifest
@@ -692,6 +697,11 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v5
+      # Docker Hub refused the runners' pulls (429, 401) and failed ten jobs whose tests never
+      # ran (run 49895305208): its images come through Google's mirror first, Docker Hub after.
+      - name: Pull Docker Hub's images through its mirror
+        timeout-minutes: 3
+        run: python3 scripts/ci/docker_hub_mirror.py
       # uv sync compiles the ColumnAtlas extension in rust/column_atlas; exported-service
       # tests build the pipeline service engine.
       - name: Set up Rust
