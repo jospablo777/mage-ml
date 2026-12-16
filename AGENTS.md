@@ -18,6 +18,7 @@ in a user's project.
 <!-- skills:start (written by scripts/agents/write_agents_md.py) -->
 | Skill | What it does |
 | --- | --- |
+| `mageml-backfills-and-partitions` | Reruns MageML pipelines over history with backfills (a run per date in a range) and keeps periods complete with partitions (a run and output per day, hour or value, with late-data waits, stale detection and catch-up). |
 | `mageml-build-pipeline` | Creates or changes a MageML batch pipeline through its files (pipelines/<name>/metadata.yaml and one file per block), wires which block feeds which, then validates and runs it. |
 | `mageml-cli` | Uses the mage command to find the right subcommand and its options, read a project's state (pipelines, runs, logs, triggers, settings, health) as text or JSON, and script MageML with exit codes. |
 | `mageml-connect-data` | Connects MageML blocks to databases, warehouses and object storage through io_config.yaml profiles, with credentials from MageML secrets, environment variables or a cloud secret manager, and TLS checked as the database's own client does. |
@@ -35,6 +36,7 @@ in a user's project.
 | `mageml-rv` | Manages the R packages of a MageML project with rv (rproject.toml and rv.lock in <project>/r), adding CRAN, Git, Bioconductor and local packages, pinning versions with dated snapshots, upgrading, and syncing the library on another machine. |
 | `mageml-setup-project` | Installs MageML with uv, creates a project, starts the server, chooses the metadata database and data folder, adds connector extras and upgrades MageML safely. |
 | `mageml-sql-blocks` | Writes MageML SQL blocks (data loaders, transformers and exporters in .sql files) that run in PostgreSQL, MySQL, SQL Server, Snowflake, BigQuery, Redshift, ClickHouse, DuckDB, Trino, Db2 or Druid, with their configuration, write policy, upstream tables, variables and raw SQL. |
+| `mageml-triggers` | Schedules and starts MageML pipelines with triggers (cron and interval schedules, API triggers with typed run variables, after-run triggers that chain pipelines), kept in triggers.yaml or made with mage triggers, with SLAs, landing times, run limits and per-environment filters. |
 <!-- skills:end -->
 
 ## Changing MageML
