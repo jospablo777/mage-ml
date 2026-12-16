@@ -26,6 +26,7 @@ in a user's project.
 | `mageml-project-layout` | Explains a MageML project's folders and every YAML, TOML and lock file in it (project and pipeline metadata.yaml, io_config.yaml, triggers.yaml, services, workers, R and Rust environments, contracts, monitors, apps, reports, datasets), what each controls, who writes it and which skill changes it. |
 | `mageml-python-blocks` | Writes the code of MageML Python blocks of every type (data loader, transformer, data exporter, custom, sensor, conditional, callback, dynamic) with MageML's decorators, inputs, outputs and tests, in pandas or Polars. |
 | `mageml-setup-project` | Installs MageML with uv, creates a project, starts the server, chooses the metadata database and data folder, adds connector extras and upgrades MageML safely. |
+| `mageml-sql-blocks` | Writes MageML SQL blocks (data loaders, transformers and exporters in .sql files) that run in PostgreSQL, MySQL, SQL Server, Snowflake, BigQuery, Redshift, ClickHouse, DuckDB, Trino, Db2 or Druid, with their configuration, write policy, upstream tables, variables and raw SQL. |
 <!-- skills:end -->
 
 ## Changing MageML

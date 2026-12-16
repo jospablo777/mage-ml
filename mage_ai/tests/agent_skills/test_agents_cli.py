@@ -158,3 +158,63 @@ class BuildPipelineExampleTest(unittest.TestCase):
         run = mage('run', 'shop', 'daily_sales')
         self.assertEqual(run.returncode, 0, run.stdout[-3000:] + run.stderr[-3000:])
         self.assertIn('1 tests in 3 blocks, all passed.', run.stdout)
+
+
+@unittest.skipUnless(os.getenv('MAGE_TEST_CLI_EXAMPLES') or os.getenv('CI'),
+                     'runs pipelines; set MAGE_TEST_CLI_EXAMPLES=1')
+class SqlBlocksExampleTest(unittest.TestCase):
+    """mageml-sql-blocks' configuration and query, as written, on DuckDB, run twice."""
+
+    def test_the_example_runs_and_replace_keeps_one_run_s_rows(self):
+        import yaml
+
+        cli = binary()
+        if cli is None:
+            self.skipTest('mage-cli is not built')
+        text = (SKILLS / 'mageml-sql-blocks' / 'SKILL.md').read_text()
+        block = yaml.safe_load(code_blocks(text, 'yaml')[0])[0]
+        block['configuration'].update(data_provider='duckdb', data_provider_profile='duck')
+        query = code_blocks(text, 'sql')[0]
+        work = Path(tempfile.mkdtemp(prefix='skill_sql_'))
+        env = dict(os.environ, MAGE_CLI_PYTHON=sys.executable,
+                   MAGE_DATA_DIR=str(work / 'data'),
+                   MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{work}/mage.db',
+                   DISABLE_AUTO_BROWSER_OPEN='1')
+        env.pop('ENV', None)
+
+        def mage(*args):
+            return subprocess.run([cli, *args], capture_output=True, text=True, env=env,
+                                  cwd=work, timeout=600)
+
+        self.assertEqual(mage('init', 'shop').returncode, 0)
+        project = work / 'shop'
+        with open(project / 'io_config.yaml', 'a') as config:
+            config.write('\nduck:\n  DUCKDB_DATABASE: shop.duckdb\n  DUCKDB_SCHEMA: main\n')
+        pipeline = dict(uuid='daily', type='python', blocks=[
+            dict(uuid='load_orders', type='data_loader', language='python'),
+            block,
+            dict(uuid='check_revenue', type='data_exporter', language='python',
+                 upstream_blocks=[block['uuid']]),
+        ])
+        (project / 'pipelines' / 'daily').mkdir()
+        (project / 'pipelines' / 'daily' / 'metadata.yaml').write_text(yaml.safe_dump(pipeline))
+        (project / 'data_loaders' / 'load_orders.py').write_text(
+            "import pandas as pd\n\n"
+            "if 'data_loader' not in globals():\n"
+            "    from mage_ai.data_preparation.decorators import data_loader\n\n\n"
+            "@data_loader\n"
+            "def load(*args, **kwargs):\n"
+            "    return pd.DataFrame({'day': ['2026-01-01', '2026-01-02', '2026-01-02'],\n"
+            "                         'amount': [1.0, 2.0, 3.0]})\n")
+        (project / 'transformers' / f"{block['uuid']}.sql").write_text(query)
+        (project / 'data_exporters' / 'check_revenue.py').write_text(
+            "if 'data_exporter' not in globals():\n"
+            "    from mage_ai.data_preparation.decorators import data_exporter\n\n\n"
+            "@data_exporter\n"
+            "def check(revenue, *args, **kwargs):\n"
+            "    rows = revenue.to_dict('records')\n"
+            "    assert len(rows) == 1, f'expected one day, got {rows}'\n"
+            "    assert rows[0]['revenue'] == 5.0 and rows[0]['orders'] == 2, rows\n")
+        for _ in range(2):
+            run = mage('run', 'shop', 'daily', '--var', 'start_day=2026-01-02')
+            self.assertEqual(run.returncode, 0, run.stdout[-3000:] + run.stderr[-3000:])
