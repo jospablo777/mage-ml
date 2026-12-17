@@ -9,6 +9,18 @@ Write the design down before building: a short list of decisions, each with its 
 Then build it with `mageml-build-pipeline` (batch), `mageml-stream-pipeline` or
 `mageml-data-integration`.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Build the design this skill produces | `mageml-build-pipeline`, `mageml-stream-pipeline`, `mageml-data-integration` |
+| Choose the tables' grain, keys and history | `mageml-data-modeling` |
+| Compare pipeline shapes by their measured cost | `mageml-pipeline-topologies` |
+| Pick the pattern for one problem (late data, dedup, reruns) | `mageml-data-engineering-patterns` |
+| Design a system around a model | `mageml-design-ml-system` |
+| Turn an existing script, notebook or DAG into a pipeline | `mageml-convert-code` |
+| Judge a pipeline that already exists | `mageml-review-pipeline` |
+
 ## 1. Collect the requirements
 
 Ask, or find out from the code and data:
@@ -72,6 +84,16 @@ join and language switch is a boundary where data is stored or converted.
   again.
 - For incremental loads, store the bookmark where a rerun can't skip or repeat rows (the
   integration's state, or the partition's dates).
+- **The unit an exporter replaces is the unit you can rerun.** An exporter that replaces a
+  day lets you fix one day; one that replaces the table makes every fix a full reload.
+  Choose the unit from how fixes will arrive.
+- **Each run reads a bounded window** (the period's start to its end), not "everything
+  newer than the last row". An unbounded read grows with every missed run, and the run
+  after an outage is the one that fails.
+- **Bookmark on when a row was written, not on when its event happened.** A late row has an
+  old event time and a new written time; a bookmark on event time never sees it.
+- **A transaction makes a write whole, not safe to repeat.** A retried append inside a
+  transaction still doubles the rows. Safe to repeat means replace or upsert by key.
 
 The patterns behind these choices: `mageml-data-engineering-patterns`. The tables' grain, keys
 and history: `mageml-data-modeling`.
@@ -91,6 +113,16 @@ and history: `mageml-data-modeling`.
 Before building, list for the user: the pipeline type, each block (name, type, language,
 what it reads and writes), the shape, each exporter's write mode and key, partitions,
 triggers and their schedule, tests, contracts and monitors. Build only after it is agreed.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every requirement has a decision | The written design answers each question of step 1, or says who will answer it |
+| Reruns are safe | Each exporter has its write mode, its key and the unit it replaces written down |
+| The period is explicit | The design names the variable that carries the period (`day`, the interval variables), and no block reads "today" |
+| Bad data has a place to go | Each rule of step 1 maps to a test, a contract action or a quarantine table |
+| The person agreed | They confirmed the written design before any file was written |
 
 ## Gotchas
 

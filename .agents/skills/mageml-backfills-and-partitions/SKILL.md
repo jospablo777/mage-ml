@@ -9,6 +9,17 @@ Two ways to run a pipeline for many periods. Prefer **partitions** for pipelines
 is naturally one period at a time: MageML then knows each period's state. Use a **backfill**
 for a one-off range on a pipeline without partitions.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Run on a schedule from now on | `mageml-triggers` |
+| Fix wrong or missing rows in a destination | `mageml-repair-data` |
+| Find why one run failed | `mageml-debug-run` |
+| Make a pipeline safe to run twice for a period | `mageml-data-engineering-patterns` |
+| Limit how many runs go at once | `mageml-configure-pipeline` |
+| Alert when a period's data is late | `mageml-datasets`, `mageml-monitor-and-alert` |
+
 ## Partitions
 
 Declare them in the pipeline's `metadata.yaml`:
@@ -59,10 +70,26 @@ runs them.
 
 1. **Check the pipeline is idempotent for one period**: run it twice for the same day and
    compare the destination.
-2. **Start small**: a few periods, then the rest.
-3. **Limit concurrency** so a backfill doesn't flood the source or warehouse:
+2. **Decide the order.** See the table below.
+3. **Start small**: a few periods, then the rest.
+4. **Limit concurrency** so a backfill doesn't flood the source or warehouse:
    `concurrency_config.pipeline_run_limit` on the pipeline.
-4. **Watch the first runs** with `mage runs list <project> --pipeline <pipeline>`.
+5. **Watch the first runs** with `mage runs list <project> --pipeline <pipeline>`.
+
+| What a period's run does | Order | Setting |
+| --- | --- | --- |
+| Replaces its own period (a day's partition, a day's rows) | Any order, several at once | `pipeline_run_limit` at what the source and warehouse bear |
+| Merges into rows other periods also write (latest value per key, history rows, running totals) | Oldest first, one at a time: a newer period run first is then overwritten by an older one | `pipeline_run_limit: 1`; waiting runs start by oldest `execution_date` |
+| Feeds another pipeline | Upstream periods first | `partitions.upstream`, or backfill the upstream pipeline and wait for it |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every period ran | `mage partitions <project> <pipeline>` shows no `missing` or `failed`; for a backfill, `mage backfills list <project>` shows it completed |
+| Nothing is doubled | The destination's row count per period equals the count after a second run of one period |
+| Later periods are right | For a table periods share, the newest period's values are the ones in the destination |
+| Readers of the range are current | Downstream partitions that read it are not `stale` (`mage partitions <project> <downstream> --state stale`) |
 
 ## Gotchas
 
@@ -73,3 +100,8 @@ runs them.
 - **Hourly partitions are UTC hours**, whatever the time zone.
 - **Backfill runs need the server running**; created runs stay `initial` until its scheduler
   takes them.
+- **`on_pipeline_run_limit_reached: skip` cancels a backfill's waiting runs** once the limit
+  is reached: most of the range never runs. Keep `wait` (the default) on pipelines you
+  backfill.
+- **A backfill fixes one pipeline.** Tables built from its output still hold the old
+  values: rerun those periods downstream too, upstream first.
