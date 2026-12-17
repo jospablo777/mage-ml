@@ -114,6 +114,49 @@ fn lock_timeout() -> Duration {
     Duration::from_secs_f64(seconds.max(0.0))
 }
 
+/// The `SET` statements for a profile's `DUCKDB_SETTINGS` (its JSON map), as Python and R
+/// blocks apply them (I-1065): names checked, values quoted, credentials refused.
+pub fn settings_statements(json: &str) -> Result<Vec<String>> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).context("DUCKDB_SETTINGS is not a map")?;
+    let map = value
+        .as_object()
+        .ok_or_else(|| anyhow!("DUCKDB_SETTINGS is a map of DuckDB settings to their values."))?;
+    let secret = [
+        "secret",
+        "password",
+        "token",
+        "access_key",
+        "session",
+        "credential",
+    ];
+    map.iter()
+        .map(|(name, value)| {
+            let key = name.trim().to_lowercase();
+            let valid = key.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                && key
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !valid {
+                bail!("DUCKDB_SETTINGS: '{name}' is not a DuckDB setting name.");
+            }
+            if secret.iter().any(|word| key.contains(word)) {
+                bail!(
+                    "DUCKDB_SETTINGS: {key} holds a credential. Set it in an environment \
+                     variable or with CREATE SECRET, not in io_config.yaml."
+                );
+            }
+            let literal = match value {
+                serde_json::Value::Bool(flag) => flag.to_string(),
+                serde_json::Value::Number(number) => number.to_string(),
+                serde_json::Value::String(text) => format!("'{}'", text.replace('\'', "''")),
+                _ => bail!("DUCKDB_SETTINGS: {key} is not a text, number or true/false."),
+            };
+            Ok(format!("SET {key} = {literal}"))
+        })
+        .collect()
+}
+
 impl DuckDb {
     /// Opens the database of the block's `io_config` profile.
     pub fn connect() -> Result<Self> {
@@ -133,6 +176,11 @@ impl DuckDb {
         let mut db = Self::open_with(&database, get("MOTHERDUCK_TOKEN").as_deref())?;
         if let Some(schema) = get("DUCKDB_SCHEMA") {
             db.schema = schema;
+        }
+        if let Some(settings) = get("DUCKDB_SETTINGS") {
+            for statement in settings_statements(&settings)? {
+                db.connection.execute_batch(&statement)?;
+            }
         }
         Ok(db)
     }
@@ -374,6 +422,48 @@ mod tests {
             frame.column("amount").unwrap().get(0).unwrap().to_string(),
             "12345678901234567890.1234567890123456"
         );
+    }
+
+    #[test]
+    fn the_profile_settings_are_set_on_the_connection() {
+        let db = DuckDb::connect_settings(&HashMap::from([
+            ("DUCKDB_DATABASE".to_string(), ":memory:".to_string()),
+            (
+                "DUCKDB_SETTINGS".to_string(),
+                r#"{"threads": 3, "s3_url_style": "path"}"#.to_string(),
+            ),
+        ]))
+        .unwrap();
+        let frame = db
+            .load("SELECT current_setting('threads')::INTEGER AS threads, current_setting('s3_url_style') AS style")
+            .unwrap();
+        assert_eq!(
+            frame.column("threads").unwrap().i32().unwrap().get(0),
+            Some(3)
+        );
+        assert_eq!(
+            frame.column("style").unwrap().str().unwrap().get(0),
+            Some("path")
+        );
+    }
+
+    #[test]
+    fn settings_are_quoted_and_credentials_refused() {
+        assert_eq!(
+            settings_statements(
+                r#"{"memory_limit": "1GB", "preserve_insertion_order": false, "x_y": "it's"}"#
+            )
+            .unwrap(),
+            vec![
+                "SET memory_limit = '1GB'".to_string(),
+                "SET preserve_insertion_order = false".to_string(),
+                "SET x_y = 'it''s'".to_string(),
+            ]
+        );
+        let secret = settings_statements(r#"{"s3_secret_access_key": "x"}"#).unwrap_err();
+        assert!(secret.to_string().contains("credential"), "{secret}");
+        let name = settings_statements(r#"{"threads; DROP": 1}"#).unwrap_err();
+        assert!(name.to_string().contains("not a DuckDB setting"), "{name}");
     }
 
     #[test]

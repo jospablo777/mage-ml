@@ -65,8 +65,19 @@ GROUP BY day
 Keys in the environment stay out of the SQL text, which MageML prints in logs.
 Avoid writing keys into SQL with `{{ mage_secret_var(...) }}`.
 
-**Other endpoints** (MinIO, Ceph, R2, a local store) need settings on the connection, so
-they go at the top of a raw block, and hold for that block only:
+**Other endpoints** (MinIO, Ceph, R2, a local store) need settings on the connection. In
+the profile they reach every block that uses it, in every language (since 0.9.4):
+
+```yaml
+lake:
+  DUCKDB_DATABASE: data/lake.duckdb
+  DUCKDB_SETTINGS:
+    s3_endpoint: minio.internal:9000
+    s3_url_style: path
+    s3_use_ssl: false   # only for a store without TLS on a private network
+```
+
+At the top of a raw block they hold for that block only:
 
 ```sql
 SET s3_endpoint = 'minio.internal:9000';

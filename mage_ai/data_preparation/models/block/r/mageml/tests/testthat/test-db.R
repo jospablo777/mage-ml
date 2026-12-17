@@ -74,3 +74,39 @@ test_that("SSH tunnels are refused", {
     "direct Postgres connections only"
   )
 })
+
+test_that("DUCKDB_SETTINGS become SET statements, quoted", {
+  statements <- duckdb_settings(list(
+    memory_limit = "512MB", threads = 2, preserve_insertion_order = FALSE,
+    s3_url_style = "pa'th"
+  ))
+  expect_equal(statements, c(
+    "SET memory_limit = '512MB'", "SET threads = 2",
+    "SET preserve_insertion_order = false", "SET s3_url_style = 'pa''th'"
+  ))
+  expect_equal(duckdb_settings('{"threads": 4}'), "SET threads = 4")
+  expect_equal(duckdb_settings(NULL), character())
+})
+
+test_that("DUCKDB_SETTINGS refuse credentials and unknown names", {
+  expect_error(duckdb_settings(list(s3_secret_access_key = "x")), "credential")
+  expect_error(
+    duckdb_settings(list(`threads; DROP` = 1)),
+    "not a DuckDB setting"
+  )
+})
+
+test_that("db_connect applies DUCKDB_SETTINGS to the DuckDB connection", {
+  skip_if_not_installed("duckdb")
+  old <- state$io_config
+  state$io_config <- list(default = list(
+    DUCKDB_DATABASE = ":memory:",
+    DUCKDB_SETTINGS = list(threads = 3)
+  ))
+  withr::defer(state$io_config <- old)
+  connection <- db_connect("duckdb")
+  on.exit(DBI::dbDisconnect(connection, shutdown = TRUE))
+  query <- "SELECT current_setting('threads') AS t"
+  threads <- DBI::dbGetQuery(connection, query)$t
+  expect_equal(as.integer(threads), 3L)
+})

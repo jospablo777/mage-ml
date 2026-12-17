@@ -1017,7 +1017,13 @@ DuckDB client utilizes the following keys to connect:
 ```yaml
 DUCKDB_DATABASE: database # Database name
 DUCKDB_SCHEMA: main # Schema name. Default is main.
+DUCKDB_SETTINGS:    # Optional: SET on every connection (SQL, Python, R and Rust blocks)
+  memory_limit: 4GB
+  s3_endpoint: minio.internal:9000
 ```
+
+`DUCKDB_SETTINGS` takes DuckDB settings by name with a text, number or true/false value.
+Settings that hold credentials are refused: use environment variables or `CREATE SECRET`.
 
 
 <h3> Constructor </h3>
@@ -1912,6 +1918,7 @@ The following are the set of allowed key names that you must name your secrets w
 | **DuckDB**                      |                              |                              |                                                                         |                                             |
 | DUCKDB_DATABASE                 | [DuckDB](#duckdb)            | database                     | DuckDB database path                                                    |                                             |
 | DUCKDB_SCHEMA                   | [DuckDB](#duckdb)            | schema                       | DuckDB schema name. Defaults to 'main'.                                 | Optional                                    |
+| DUCKDB_SETTINGS                 | [DuckDB](#duckdb)            | settings                     | DuckDB settings SET on every connection, such as memory_limit.          | Optional                                    |
 | MOTHERDUCK_TOKEN                | [DuckDB](#duckdb)            | -                            | MotherDuck authentication token                                          | Optional                                    |
 | **Azure**                       |                              |                              |                                                                         |                                             |
 | AZURE_CLIENT_ID                 | Azure Services               | client_id                    | Azure AD application client ID                                           | Used by [Azure Blob Storage](#azureblobstorage) |

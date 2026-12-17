@@ -163,6 +163,12 @@ db_connect <- function(database = c("postgres", "mysql", "duckdb", "redshift"),
     quoted <- DBI::dbQuoteString(connection, schema)
     DBI::dbExecute(connection, paste("SET schema =", quoted))
   }
+  if (database == "duckdb") {
+    statements <- duckdb_settings(io_config(profile)$DUCKDB_SETTINGS)
+    for (statement in statements) {
+      DBI::dbExecute(connection, statement)
+    }
+  }
   # Redshift takes no search path at connection time.
   schema <- io_config(profile)$REDSHIFT_SCHEMA
   if (database == "redshift" && !is.null(schema) && nzchar(schema)) {
@@ -170,6 +176,61 @@ db_connect <- function(database = c("postgres", "mysql", "duckdb", "redshift"),
     DBI::dbExecute(connection, paste("SET search_path TO", quoted))
   }
   connection
+}
+
+#' The SET statements for a profile's DUCKDB_SETTINGS
+#'
+#' DuckDB settings (memory_limit, threads, s3_endpoint, ...) set on every
+#' connection, as Python and Rust blocks set them (I-1065). Names are checked
+#' and values quoted; settings that hold credentials are refused.
+#'
+#' @param settings A named list, or its JSON text.
+#' @return A character vector of statements.
+#' @noRd
+duckdb_settings <- function(settings) {
+  empty <- is.null(settings) || identical(settings, "") ||
+    identical(settings, "None")
+  if (empty) {
+    return(character())
+  }
+  if (is.character(settings)) {
+    settings <- jsonlite::fromJSON(settings, simplifyVector = FALSE)
+  }
+  if (!is.list(settings) || is.null(names(settings))) {
+    stop("DUCKDB_SETTINGS is a map of DuckDB settings to their values.",
+      call. = FALSE
+    )
+  }
+  statements <- character()
+  for (name in names(settings)) {
+    key <- tolower(trimws(name))
+    if (!grepl("^[a-z][a-z0-9_]*$", key)) {
+      stop("DUCKDB_SETTINGS: '", name, "' is not a DuckDB setting name.",
+        call. = FALSE
+      )
+    }
+    secret <- "(secret|password|token|access_key|session|credential)"
+    if (grepl(secret, key)) {
+      stop("DUCKDB_SETTINGS: ", key, " holds a credential. Set it in an ",
+        "environment variable or with CREATE SECRET, not in io_config.yaml.",
+        call. = FALSE
+      )
+    }
+    value <- settings[[name]]
+    literal <- if (is.logical(value) && length(value) == 1) {
+      if (value) "true" else "false"
+    } else if (is.numeric(value) && length(value) == 1) {
+      format(value, scientific = FALSE, trim = TRUE)
+    } else if (is.character(value) && length(value) == 1) {
+      paste0("'", gsub("'", "''", value, fixed = TRUE), "'")
+    } else {
+      stop("DUCKDB_SETTINGS: ", key, " is not a text, number or true/false.",
+        call. = FALSE
+      )
+    }
+    statements <- c(statements, paste0("SET ", key, " = ", literal))
+  }
+  statements
 }
 
 # Opens a DuckDB connection, waiting while another process holds the file's

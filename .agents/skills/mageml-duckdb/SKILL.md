@@ -35,6 +35,9 @@ default:
   DUCKDB_DATABASE: data/lake.duckdb   # relative to the project, an absolute path,
                                       # :memory:, or md:<name> for MotherDuck
   DUCKDB_SCHEMA: main                 # where tables named without a schema go
+  DUCKDB_SETTINGS:                    # SET on every connection, in every language
+    memory_limit: 4GB
+    temp_directory: tmp/duckdb
 motherduck:
   DUCKDB_DATABASE: md:analytics
   MOTHERDUCK_TOKEN: "{{ mage_secret_var('motherduck_token') }}"
@@ -240,8 +243,11 @@ project runs 2. The changes that break block code, and how to upgrade:
 - **`:memory:` is per process.** Each block opens its own; nothing passes between blocks.
   Use a file.
 - **Memory.** DuckDB takes up to 80% of the memory it sees by default and spills large
-  sorts and joins to disk. Where that is too much (a container, a shared machine), start the
-  raw block that does the heavy work with `SET memory_limit = '4GB';` and
-  `SET temp_directory = 'tmp/duckdb';`: a `SET` holds for that block's connection only.
+  sorts and joins to disk. Where that is too much (a container, a shared machine), set
+  `memory_limit` and `temp_directory` in the profile's `DUCKDB_SETTINGS` (since 0.9.4):
+  every SQL, Python, R and Rust block's connection gets them. A `SET` in a raw block holds
+  for that block's connection only.
+- **`DUCKDB_SETTINGS` refuses credentials** (`s3_secret_access_key`, tokens): keys go in
+  environment variables or `CREATE SECRET`, not in `io_config.yaml`.
 - **Variables in SQL are text.** `{{ variables("x") }}` is pasted into the query; in Python
   pass `params=` instead.

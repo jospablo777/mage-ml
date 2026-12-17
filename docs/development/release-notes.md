@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- A DuckDB profile's `DUCKDB_SETTINGS` (`memory_limit`, `threads`, `temp_directory`,
+  `s3_endpoint`, `s3_url_style`, ...) is set on every MageML DuckDB connection: SQL, Python,
+  R and Rust blocks. Such settings could be set only inside a raw SQL block, for that
+  block's connection, so other blocks could not read MinIO or cap DuckDB's memory.
+  Credentials are refused there; use environment variables or `CREATE SECRET`.
 - `mage run` checks the model versions a block registers against `releases/<model>.yaml`,
   as triggered runs do: it prints each decision, promotes only by an automatic policy, and
   fails the block when the policy's `fail_block` says a failed check does. It registered

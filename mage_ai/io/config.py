@@ -73,6 +73,7 @@ class ConfigKey(StrEnum):
     DUCKDB_DATABASE = 'DUCKDB_DATABASE'
     DUCKDB_SCHEMA = 'DUCKDB_SCHEMA'
     MOTHERDUCK_TOKEN = 'MOTHERDUCK_TOKEN'
+    DUCKDB_SETTINGS = 'DUCKDB_SETTINGS'
 
     GOOGLE_LOCATION = 'GOOGLE_LOCATION'
     GOOGLE_SERVICE_ACC_KEY = 'GOOGLE_SERVICE_ACC_KEY'
@@ -482,6 +483,7 @@ class ConfigFileLoader(BaseConfigLoader):
         ConfigKey.DUCKDB_DATABASE: (VerboseConfigKey.DUCKDB, 'database'),
         ConfigKey.DUCKDB_SCHEMA: (VerboseConfigKey.DUCKDB, 'schema'),
         ConfigKey.MOTHERDUCK_TOKEN: (VerboseConfigKey.DUCKDB, 'motherduck_token'),
+        ConfigKey.DUCKDB_SETTINGS: (VerboseConfigKey.DUCKDB, 'settings'),
         ConfigKey.PINOT_HOST: (VerboseConfigKey.PINOT, 'host'),
         ConfigKey.PINOT_PASSWORD: (VerboseConfigKey.PINOT, 'password'),
         ConfigKey.PINOT_PATH: (VerboseConfigKey.PINOT, 'path'),

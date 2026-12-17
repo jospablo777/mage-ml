@@ -3,6 +3,7 @@ import functools
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from typing import IO, Any, Dict, List, Optional, Tuple, Union
@@ -35,6 +36,48 @@ logger = logging.getLogger(__name__)
 # How long a connection waits for a database file that another process has open for
 # writing: DuckDB allows one writing process per file, and blocks of one pipeline that run
 # in parallel run in separate processes.
+# A setting is a DuckDB option name; values are quoted here, never put in the SQL as given.
+_SETTING_NAME = re.compile(r'^[a-z][a-z0-9_]*$')
+# Settings that carry credentials: they belong in environment variables or DuckDB secrets
+# (CREATE SECRET), not in a profile that blocks, logs and run records may print.
+_SECRET_SETTINGS = re.compile(r'(secret|password|token|access_key|session|credential)')
+
+
+def settings_statements(settings: Any) -> List[str]:
+    """
+    The SET statements for a profile's DUCKDB_SETTINGS (I-1065): DuckDB options such as
+    memory_limit, threads, temp_directory, s3_endpoint and s3_url_style, applied on every
+    MageML DuckDB connection (Python, SQL blocks, R, Rust); they could be SET only inside a
+    raw SQL block, for that block's connection.
+    """
+    if settings in (None, '', 'None'):
+        return []
+    if isinstance(settings, str):
+        settings = json.loads(settings)
+    if not isinstance(settings, dict):
+        raise ValueError('DUCKDB_SETTINGS is a map of DuckDB settings to their values.')
+    statements = []
+    for name, value in settings.items():
+        name = str(name).strip().lower()
+        if not _SETTING_NAME.match(name):
+            raise ValueError(f'DUCKDB_SETTINGS: {name!r} is not a DuckDB setting name.')
+        if _SECRET_SETTINGS.search(name):
+            raise ValueError(
+                f'DUCKDB_SETTINGS: {name} holds a credential. Set it in an environment '
+                'variable or with CREATE SECRET, not in io_config.yaml.')
+        if isinstance(value, bool):
+            literal = 'true' if value else 'false'
+        elif isinstance(value, (int, float)):
+            literal = repr(value)
+        elif isinstance(value, str):
+            literal = "'" + value.replace("'", "''") + "'"
+        else:
+            raise ValueError(f'DUCKDB_SETTINGS: {name} is a {type(value).__name__}; give a '
+                             'text, number or true/false.')
+        statements.append(f'SET {name} = {literal}')
+    return statements
+
+
 LOCK_TIMEOUT_SECONDS = float(os.getenv('MAGE_DUCKDB_LOCK_TIMEOUT', '300'))
 # How long a database file that is not valid yet is waited for: blocks that run at the same
 # time open a new file together, and the one that creates it writes its header a moment after
@@ -157,15 +200,18 @@ class DuckDB(BaseSQL):
             motherduck_token: str = None,
             schema: str = None,
             verbose: bool = True,
+            duckdb_settings: Dict[str, Any] = None,
             **kwargs,) -> None:
         """
-        Initializes settings to connect to duck.
+        Initializes settings to connect to duck. duckdb_settings (the profile's
+        DUCKDB_SETTINGS) are SET on the connection, as R and Rust blocks set them.
         """
         super().__init__(
             database=database,
             motherduck_token=motherduck_token,
             schema=schema,
             verbose=verbose,
+            duckdb_settings=duckdb_settings,
             **kwargs
         )
         self.open()
@@ -176,6 +222,7 @@ class DuckDB(BaseSQL):
             database=config[ConfigKey.DUCKDB_DATABASE],
             motherduck_token=config[ConfigKey.MOTHERDUCK_TOKEN],
             schema=config[ConfigKey.DUCKDB_SCHEMA],
+            duckdb_settings=config[ConfigKey.DUCKDB_SETTINGS],
         )
 
     def default_schema(self) -> str:
@@ -208,6 +255,8 @@ class DuckDB(BaseSQL):
                     config['motherduck_token'] = self.settings.get('motherduck_token')
                 conn_kwargs['config'] = config
             self._ctx = connect_waiting_for_lock(database_url, **conn_kwargs)
+            for statement in settings_statements(self.settings.get('duckdb_settings')):
+                self._ctx.execute(statement)
 
     def _append_query(self, cursor, full_table_name: str, query_string: str) -> str:
         """
