@@ -629,7 +629,8 @@ jobs:
             r: false
             # Its Rust block test is warmed first, with the shared Rust blocks cache: built
             # inside the test with every feature (MAGE_RUST_FEATURES), it passed 900 s.
-            warm: "'integration_tests/models/test_rust_audit.py::test_a_rust_block_records_its_decisions'"
+            # The apis skill's Rust loader uses ureq, which the audit block does not: warmed too.
+            warm: "'integration_tests/models/test_rust_audit.py::test_a_rust_block_records_its_decisions' 'integration_tests/api/test_apis_skill.py::test_the_rust_loader_reads_every_page'"
           # Two shards of the MageML pipeline tests, in parallel (CI1): one job ran 63 minutes,
           # 33 of them tests, from green run 47988689392's timings: workers 24.5, R 24.2,
           # checks 22 (three tests on one cold engine build with Polars), the resident Rust

@@ -81,9 +81,20 @@ def installed():
     """
     The routes of the installed MLflow, as the reference writes them. In a new interpreter:
     with uvicorn imported, as under pytest, MLflow thinks it is a server and needs flask_cors.
+    mlflow-skinny, which MageML installs, has no server: then the full package of the same
+    version is read, through uv.
     """
+    import mlflow
+
+    env = dict(os.environ, MLFLOW_DISABLE_AGENT_HINT='1')
     result = subprocess.run([sys.executable, '-c', ROUTES], capture_output=True, text=True,
-                            env=dict(os.environ, MLFLOW_DISABLE_AGENT_HINT='1'), timeout=120)
+                            env=env, timeout=120)
+    if result.returncode != 0 and 'No module named' in result.stderr:
+        result = subprocess.run(
+            ['uv', 'run', '--isolated', '--no-project', '--with',
+             f'mlflow=={mlflow.__version__}', 'python', '-c', ROUTES],
+            capture_output=True, text=True, env=env, timeout=900,
+        )
     assert result.returncode == 0, result.stderr[-2000:]
     return [tuple(row) for row in json.loads(result.stdout.splitlines()[-1])]
 
@@ -92,15 +103,13 @@ def gateway(path):
     return re.match(r'/gateway/|/api/[23]\.0/mlflow/gateway/', path) is not None
 
 
+# The LLM gateway's routes, which the reference counts but does not list (their paths name
+# LLM vendors); written from the route table with the reference, checked against it below.
+GATEWAY = Path(__file__).with_name('gateway_routes.json')
+
+
 def gateway_routes():
-    """
-    The LLM gateway's routes, which the reference counts but does not list: their paths
-    name LLM vendors. Read from the installed MLflow, so each is still called.
-    """
-    try:
-        return [row for row in installed() if gateway(row[1])]
-    except Exception:
-        return []
+    return [tuple(row) for row in json.loads(GATEWAY.read_text())]
 
 
 def test_the_list_is_the_installed_servers_routes():
@@ -115,6 +124,9 @@ def test_the_list_is_the_installed_servers_routes():
     )
     counted = int(re.search(r'^## LLM gateway \((\d+)\)', ENDPOINTS.read_text(), re.M)[1])
     assert len(routes) - len(others) == counted, 'the gateway count in the reference'
+    assert sorted(row for row in routes if gateway(row[1])) == sorted(gateway_routes()), (
+        'MLflow changed: write gateway_routes.json again'
+    )
 
 
 @pytest.mark.parametrize('method,path', listed() + gateway_routes())
