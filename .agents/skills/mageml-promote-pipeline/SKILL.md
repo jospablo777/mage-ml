@@ -10,6 +10,17 @@ prod). The receiving project shows what would change, file by file, and writes n
 until someone approves it there; an applied promotion rolls back. Guide:
 [promotions](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/promotions.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Branches, pull requests and servers that sync from Git | `mageml-version-control` |
+| Checks before a promotion is proposed | `mageml-ci-cd`, `mageml-test-pipeline` |
+| Deploy an exported service to an environment | `mageml-operate-service` |
+| Promote a model version, not a pipeline | `mageml-release-model` |
+| Profiles and secrets each environment must have | `mageml-connect-data` |
+| A person approves a block inside a run | `mageml-human-review` |
+
 ## Environments
 
 ```yaml
@@ -62,6 +73,16 @@ mage promotions staging_project <id> --rollback              # back to the files
 
 `project-import` with `--mode skip` (the default) leaves the target's pipelines as they are;
 `--mode replace` overwrites them. Exports leave out `io_config.yaml` and secrets too.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The promotion arrived | `mage promotions <target project>` lists it, waiting |
+| The diff was read | `mage promotions <target project> <id> --diff` shows only the intended files, and names other pipelines that share a changed block |
+| It was approved by someone else | The approval's author is not the promotion's author, and it has a comment |
+| It runs in the target | After approval, the pipeline passes a run in the target with the target's profiles |
+| It can go back | `mage promotions <target project> <id> --rollback` is possible: no later promotion or edit of the same files is in the way |
 
 ## Gotchas
 

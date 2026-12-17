@@ -10,6 +10,17 @@ Put it before the block that does what can't be undone: publishing prices, sendi
 campaign, replacing a production table, promoting a model. The blocks before it run; the
 person sees their output, then decides.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Checks that need no person: tests, contracts, guards | `mageml-test-pipeline`, `mageml-data-quality`, `mageml-robustness` |
+| Review and approve a pipeline's promotion | `mageml-promote-pipeline` |
+| Approve a model version | `mageml-release-model` |
+| Who is told that a run waits | `mageml-monitor-and-alert` |
+| Who may approve | `mageml-secure-project` |
+| Branch without a person | `mageml-control-flow` |
+
 ## Set it
 
 ```yaml
@@ -60,6 +71,17 @@ so set a channel the approvers read.
 The block run keeps who decided, when, and the comment (`decided_by`, `decided_at`,
 `comment`, `status`); decisions through the API are also in the audit log
 (`mageml-secure-project`). Read it on the run's page, or in the block run's metrics.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The run waits | A triggered run stops at the block, and `mage approvals <project> --pipeline <pipeline>` lists it |
+| The reviewer has what they need | The approval's message says what to check and where to look |
+| Both answers work | One run approved continues; one rejected stops, and nothing after the block ran |
+| A forgotten approval ends | The step has a `timeout` and `on_timeout`, and a run left alone ends as configured |
+| The decision is recorded | The run shows who decided, when and their comment |
+| Someone is told | A notification reaches the approvers when a run starts waiting |
 
 ## Gotchas
 

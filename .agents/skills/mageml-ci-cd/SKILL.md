@@ -9,6 +9,17 @@ Every check below runs from the command line with no MageML server, against a th
 metadata database, and exits non-zero when it finds a problem. A pull request passes when
 they all exit 0.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| What to test in a pipeline | `mageml-test-pipeline` |
+| Branches, commits and what to ignore | `mageml-version-control` |
+| Deploy after the checks pass | `mageml-promote-pipeline`, `mageml-operate-service` |
+| Breaking changes to contracts | `mageml-data-quality` |
+| Fix MageML's own CI | `mageml-dev-fix-ci` (in MageML's repository) |
+| A review by a person | `mageml-review-pipeline` |
+
 ## The checks
 
 | Command | Exit code | Catches |
@@ -72,6 +83,17 @@ workflow that checks the services a pull request touches and deploys them by rul
 | Python packages | `astral-sh/setup-uv` with `enable-cache: true` |
 | Rust block builds | `~/.cache/mage/rust/target`, keyed on `rust/Cargo.lock` |
 | R packages | The R library folder, keyed on `r/rv.lock` |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every check runs without a server | The workflow sets a throwaway `MAGE_DATABASE_CONNECTION_URL` and starts no `mage start` |
+| A broken pipeline fails the pull request | A branch with a failing `@test` turns the workflow red |
+| Runs touch test data only | The CI profile points at a service container or test database, never production |
+| Results are compared | `mage golden compare` runs for pipelines that have a golden file |
+| The versions are the servers' | MageML is pinned to the servers' version, and the lock files are the committed ones |
+| The slow parts are cached | Python packages, Rust builds and the R library are cached on their lock files |
 
 ## Gotchas
 

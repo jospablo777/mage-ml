@@ -5,6 +5,17 @@ description: Runs a heavy block with more CPU, memory or a GPU, as a Kubernetes 
 
 # Heavy blocks on more compute
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Find where the time and memory go first | `mageml-optimize-pipeline` |
+| Memory and CPU limits on one machine | `mageml-configure-pipeline` |
+| A Spark cluster | `mageml-spark` |
+| Other packages, not more compute | `mageml-python-workers` |
+| Training that needs a GPU | `mageml-train-model` |
+| A service that scales by itself | `mageml-export-service`, `mageml-operate-service` |
+
 ## First, make it lighter
 
 A cluster costs setup, start-up time per run and money. Before sending a block away:
@@ -82,6 +93,16 @@ The project goes to Ray as a zip (without `.git`, `.mage`, environments and cach
 job runs `mage run <project> <pipeline> --block-uuid <block>`. Ray workers share no folder
 with the server, so a block with blocks after it needs `remote_variables_dir`. A server on
 SQLite refuses to send blocks to Ray. Tutorial: `docs-md/guides/pipelines/train-on-ray.md`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Lighter options were tried | The table "First, make it lighter" was gone through, and the block still needs more than the machine |
+| The block ran on the executor | A triggered run's log shows the pod, job or task; `mage run` and the editor run it locally and prove nothing |
+| It got what it asked for | The pod or task shows the requested CPU, memory or GPU, and the block saw the GPU |
+| Outputs came back | The next block read the output: both sides see the same storage |
+| The cost is known | Start-up and run time are stated, and are worth it against running on the server |
 
 ## Gotchas
 

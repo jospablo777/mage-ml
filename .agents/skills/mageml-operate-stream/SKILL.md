@@ -10,6 +10,17 @@ default, exactly once for some sink sets. Operating one is reading its state, th
 on positions, dead letters and instances. Building one: `mageml-stream-pipeline` (its
 `references/running.md` details runtimes, scaling and savepoints).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Build the stream, its blocks, windows and sinks | `mageml-stream-pipeline` |
+| Kafka offsets, groups and security | `mageml-kafka` |
+| The service the stream runs in: deploy, scale, roll back | `mageml-operate-service` |
+| A slot or log on the source database | `mageml-cdc`, `mageml-postgres` |
+| Rows the stream already wrote wrong | `mageml-repair-data` |
+| Alerts on lag or a stopped stream | `mageml-monitor-and-alert` |
+
 ## Read its state
 
 ```bash
@@ -52,6 +63,17 @@ JetStream), read without moving anything, then:
 | Deploy a new version with its state | A savepoint (`POST /v1/streams/<pipeline>/savepoints`, or the deploy's `--savepoint`), then `MAGE_SERVICE_START_FROM_SAVEPOINT=<name>` |
 | Backfill from history, then go live | A bounded run (`stop_at: end`), then the same pipeline without it |
 | Change a threshold without a restart | A broadcast value (`PUT .../broadcast/<name>`) |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The state was read before acting | The stream's status (lag, `messages_in`, `dead_lettered_messages`, `last_error`) is quoted, not assumed |
+| The symptom is gone | Lag falls or holds steady, or the stream runs again with `last_error` empty |
+| No message was lost | Counts of the source range and of the sinks plus dead letters agree |
+| Dead letters are handled | Each was fixed and replayed, or left on purpose with the reason written down |
+| Positions moved on purpose | Any new consumer group, reset or savepoint was chosen, and what it rereads was known first |
+| It will be noticed next time | An alert on lag and on the stream stopping exists |
 
 ## Gotchas
 

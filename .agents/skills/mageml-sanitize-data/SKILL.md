@@ -10,6 +10,17 @@ Two tools: column tags mask what each role sees wherever MageML shows data, and
 [column tags](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/column-governance.md),
 [development data](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/development-data.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Who may sign in and what each role may do | `mageml-secure-project` |
+| Share a dataset with outsiders, tagged columns left out | `mageml-share-data` |
+| Rules on the data's values | `mageml-data-quality` |
+| Test pipelines on the masked samples | `mageml-test-pipeline` |
+| Passwords and tokens, not personal data | `mageml-connect-data` |
+| Look at data safely | `mageml-analyze-data` |
+
 ## Tag columns
 
 ```yaml
@@ -76,6 +87,16 @@ Sources: PostgreSQL, MySQL, DuckDB, ClickHouse, Snowflake, BigQuery.
   hashes of emails are reversed by guessing.
 - Exported files and shared tables carry no tags: mask before sharing
   (`mageml-share-data`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every personal column is tagged | Each dataset's personal columns carry `pii` (or their tag), including copies under other names downstream |
+| A role without the right sees masks | Signed in as a viewer, the column shows masked in ColumnAtlas, previews, run outputs and downloads |
+| Development has no real identities | `.mage/dev_data/<name>/` holds masked values, and tables still join on the masked keys |
+| The sample key is a secret | `MAGE_SAMPLE_KEY` comes from a secret store and is in no file |
+| Files that leave are clean | Exports and shares drop or hash personal columns in the pipeline: tags don't travel with files |
 
 ## Gotchas
 

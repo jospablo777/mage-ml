@@ -9,6 +9,17 @@ The project folder is code: pipelines, blocks, settings and locks. Runs, outputs
 secrets live outside it, in the data folder and the metadata database. Commit the first,
 ignore the second, and let servers take code only from the repository.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Check a pull request automatically | `mageml-ci-cd` |
+| Move pipelines between environments with review | `mageml-promote-pipeline` |
+| Triggers as files | `mageml-triggers` |
+| Secrets, and what must never be committed | `mageml-secure-project`, `mageml-connect-data` |
+| What each file of the project is | `mageml-project-layout` |
+| Back up what Git doesn't hold | `mageml-backup-and-restore` |
+
 ## Commit
 
 | Files | Why |
@@ -75,6 +86,16 @@ GIT_SYNC_ON_PIPELINE_RUN=1        # and before each triggered run
 - Submodules sync one level deep, with `GIT_SYNC_SUBMODULES=1`.
 - Promotion between environments with review (dev to prod) is another path:
   `mageml-promote-pipeline`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The project is in Git, whole | A fresh clone plus `uv sync` runs `mage pipelines validate` for every pipeline |
+| Nothing secret or generated is tracked | `git ls-files` shows no data folder, database file, `.env`, key or `.mage/build` |
+| Locks are committed | `uv.lock`, worker locks, `r/rv.lock` and `rust/Cargo.lock` are tracked and match their manifests |
+| Triggers are in code | Each pipeline's schedules are in its `triggers.yaml` |
+| Servers run what Git holds | A server's code equals its branch, and nobody edits there |
 
 ## Gotchas
 

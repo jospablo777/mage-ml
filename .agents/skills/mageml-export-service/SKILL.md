@@ -10,6 +10,17 @@ database or the editor: an HTTP API to start runs, schedules and after-run trigg
 data integration syncs, run history and metrics, in one container image. It is the fastest
 way to run a pipeline (3 million rows: 0.24 s in Rust or Polars, 0.68 s in pandas).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Deploy, watch, scale and roll back the service | `mageml-operate-service` |
+| The pipelines inside it | `mageml-build-pipeline`, `mageml-stream-pipeline`, `mageml-data-integration` |
+| A model the service scores with | `mageml-model-inference`, `mageml-roll-out-model` |
+| Start pipelines over HTTP on the server instead | `mageml-triggers` |
+| Airflow calls the service | `mageml-airflow` |
+| Checks of the service in CI | `mageml-ci-cd` |
+
 ## Create, check, try
 
 ```bash
@@ -83,6 +94,17 @@ run once.
 
 Deploying, watching, scaling and rolling back: `mageml-operate-service`. Streams in a
 service: `mageml-stream-pipeline`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Nothing would stop it | `mage service check <service>` reports no blocker, and lists the variables and packages it needs |
+| It runs here | `mage service run <service>` starts, and `mage service call <service> --var ...` returns the run's result |
+| The image builds and answers | The exported folder builds with Docker, and the container's `/healthz` answers |
+| The API is protected | `MAGE_SERVICE_TOKEN` is set from a secret; a call without it is refused |
+| Its state survives a restart | `/var/lib/mage-service` is on a volume |
+| Schedules run once | `MAGE_SERVICE_SCHEDULES=on` only where the MageML server doesn't also schedule the same pipelines |
 
 ## Gotchas
 

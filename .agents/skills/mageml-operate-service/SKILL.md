@@ -9,6 +9,17 @@ An exported service (`mageml-export-service`) is a container that runs pipelines
 MageML. Operating it is: deploy what the repository holds, see what runs, read its runs
 and logs, and roll back when a deploy goes wrong.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Create and export the service | `mageml-export-service` |
+| A stream inside the service lags or stopped | `mageml-operate-stream` |
+| Roll a new model out step by step | `mageml-roll-out-model` |
+| Alerts on the service | `mageml-monitor-and-alert` |
+| A run inside the service failed | `mageml-debug-run` |
+| Kubernetes Jobs for single heavy blocks | `mageml-heavy-compute` |
+
 ## Environments
 
 ```yaml
@@ -61,6 +72,17 @@ mage service rollback shop-live --env prod    # the previous deployment again
 | Metrics | `/metrics` for Prometheus |
 | Traces | `OTEL_EXPORTER_OTLP_ENDPOINT` (OTLP over HTTP, port 4318) |
 | Schedules | At least one instance always up; serverless platforms need minimum instances 1 |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| What runs is a commit | `mage service status` shows the environment at the repository's commit, not behind it |
+| The deploy checked itself | `mage service deploy <service> --env <env>` ran its tests and waited for `/healthz` |
+| It is healthy now | `mage service runs <service> --env <env> --status failed` shows no new failures since the deploy |
+| Rollback works | `mage service rollback <service> --env <env>` was tried once outside production |
+| Logs are reachable | `mage service logs <service> --env <env> --run <run_id>` prints a run's lines |
+| The platform fits | The image's architecture matches the hosts, and the platform keeps the container running between requests |
 
 ## Gotchas
 
