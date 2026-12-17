@@ -102,7 +102,7 @@ NOT_YET_WRITTEN = {
     'mageml-data-apps', 'mageml-datasets', 'mageml-dbt',
     'mageml-document-pipeline', 'mageml-feature-store',
     'mageml-free-disk-space', 'mageml-heavy-compute', 'mageml-human-review',
-    'mageml-migrate', 'mageml-monitor-and-alert', 'mageml-mysql',
+    'mageml-monitor-and-alert', 'mageml-mysql',
     'mageml-operate-service',
     'mageml-polyglot-pipeline', 'mageml-promote-pipeline',
     'mageml-release-model', 'mageml-reports', 'mageml-retrain-on-drift',
@@ -112,7 +112,7 @@ NOT_YET_WRITTEN = {
 }
 SKILL_NAME = re.compile(r'`(mageml-[a-z0-9-]+)`')
 # Packages named like skills: the engine's wheel and the Airflow provider.
-PACKAGES = {'mageml-engine', 'mageml-airflow'}
+PACKAGES = {'mageml-engine', 'mageml-airflow', 'mageml-singer-python'}
 
 
 class SkillNamesTest(unittest.TestCase):

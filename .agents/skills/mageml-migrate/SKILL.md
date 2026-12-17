@@ -1,0 +1,70 @@
+---
+name: mageml-migrate
+description: Migrates pipelines across MageML versions, library majors and languages, proving outputs unchanged. Use when upgrading MageML or a library, moving off Mage, or rewriting a block in another language.
+---
+
+# Migrate pipelines
+
+Every migration follows one loop: record what the pipeline produces now, change one thing,
+compare. A golden run is the record; `mage golden compare` is the comparison.
+
+```bash
+mage run <project> <pipeline> --var day=2026-01-31
+mage golden record <project> <pipeline>        # before the change
+# ... upgrade MageML, a library, or rewrite a block ...
+mage run <project> <pipeline> --var day=2026-01-31
+mage golden compare <project> <pipeline>       # exit 1 names the block whose output changed
+```
+
+## MageML versions
+
+1. Read the upgrade notes of every release between yours and the target:
+   [references/mageml-versions.md](references/mageml-versions.md).
+2. Back up the metadata database and the data folder's secrets key (`mageml-run-server`).
+3. Upgrade in the project's environment, pinned:
+   `uv lock --upgrade-package mage-ml && uv sync` (or `uv add "mage-ml==<version>"`), with
+   `mageml-engine` when the project uses services or integrations.
+4. Start the server: it migrates the database, in one transaction, from any release since
+   0.1.0. `mage doctor`, then the golden comparison per pipeline.
+5. Update the agent skills: `mage agents install <project>`; `mage agents check` says
+   when they are stale.
+
+From Mage (the `mage-ai` package, 0.9.x): MageML is based on Mage 0.9.79, on Python 3.12,
+pandas 3, Polars 2, NumPy 2 and SQLAlchemy 2. Install `mage-ml` in a new environment and
+start it on a copy of the project and of its database first; follow the library steps
+below for the blocks.
+
+## Library majors
+
+| Upgrade | What changes for blocks | How |
+| --- | --- | --- |
+| pandas 2 to 3 | Text is `str`, copy-on-write, `object` checks fail | [references/libraries.md](references/libraries.md); `mageml-pandas` |
+| Polars 1 to 2 | Nanosecond datetimes outside 1677 to 2262 wrap; what Polars 1 deprecated may be gone | Run with `-W error::DeprecationWarning` on Polars 1 first; `mageml-polars` |
+| DuckDB 1 to 2 | Relation methods and result fetching | `mageml-duckdb` (its `versions.md` maps every changed call) |
+| A library only some blocks need at an old major | Keep those blocks on it | A Python worker with its own lock (`mageml-python-workers`) |
+
+Upgrade a library for the blocks that need it first, in a worker, while the rest stays:
+the worker's lock pins the old major, and frames cross as Arrow.
+
+## Languages
+
+| From, to | Why | Notes |
+| --- | --- | --- |
+| pandas to SQL | The data is in a database | Push filters and joins down (`mageml-sql-blocks`) |
+| pandas to Polars | Speed and memory | Lazy scans; same results with explicit sorts (`mageml-polars`) |
+| Python to Rust | A hot step, measured | Rust blocks are Polars; consecutive Rust blocks compile into one program (`mageml-rust-blocks`) |
+| Python to R | A model or package only R has | R blocks get Arrow frames; three types change (`mageml-data-types`) |
+
+Rewrite one block at a time, keep its name and output columns, and compare: the golden
+check says whether the new block's output equals the old one's. Measure speed before and
+after (`mageml-optimize-pipeline`); a rewrite that is not faster isn't worth keeping.
+
+## Gotchas
+
+- **Several changes at once can't be told apart**: upgrade MageML, then libraries, then
+  languages, comparing after each.
+- **Golden files must come from the same input**: record and compare on the same day's
+  data, or a fixed sample.
+- **Exporters write during these runs**: point them at a test target while migrating.
+- **Older databases**: a database from any MageML release since 0.1.0 migrates on start;
+  keep the backup until the new version has run for a while.
