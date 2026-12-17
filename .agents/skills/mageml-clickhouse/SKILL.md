@@ -7,6 +7,17 @@ description: Uses ClickHouse from SQL, Python and Rust blocks, as a sync destina
 
 Guide: [ClickHouse](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/databases/ClickHouse.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Profiles and secrets for any database | `mageml-connect-data` |
+| Rerun-safe writes in general | `mageml-export-data` |
+| Capture changes from PostgreSQL or MySQL | `mageml-cdc` |
+| A stream into ClickHouse | `mageml-stream-pipeline` |
+| Sync other systems into ClickHouse | `mageml-data-integration` |
+| Types that change between ClickHouse and frames | `mageml-data-types` |
+
 ## Connect
 
 ```yaml
@@ -59,6 +70,16 @@ arrays, maps and tuples as they are; UUIDs, IPs, enums and wider integers as exa
 The **Ingestion** page (and syncs) copy PostgreSQL or MySQL into ClickHouse and follow
 every change, a `ReplacingMergeTree` per table, deletes applied, decimals exact
 (`mageml-cdc`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The profile connects | A `SELECT 1` loader passes |
+| The table was created on purpose | Its engine, `ORDER BY` and partition key are in a `CREATE TABLE` you wrote, not inferred |
+| A rerun doesn't double | A `ReplacingMergeTree` with a version column, or the partition is replaced; a count with `FINAL` after two runs equals one run's |
+| Types are what you expect | `DESCRIBE TABLE` shows the column types, and one decimal and one timestamp read back equal the source's |
+| A mirror follows its source | One insert, update and delete in the source appear in the mirror |
 
 ## Gotchas
 

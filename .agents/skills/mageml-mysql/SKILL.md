@@ -7,6 +7,17 @@ description: Uses MySQL and MariaDB in every block language, with TLS, exact loa
 
 Guide: [MySQL](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/databases/MySQL.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Profiles, secrets and TLS for any database | `mageml-connect-data` |
+| Write policies and upserts | `mageml-export-data` |
+| Log-based capture across databases | `mageml-cdc` |
+| Sync MySQL tables into a destination | `mageml-data-integration` |
+| Types that change between MySQL and frames | `mageml-data-types` |
+| A ClickHouse mirror of MySQL | `mageml-clickhouse` |
+
 ## Connect
 
 ```yaml
@@ -55,6 +66,16 @@ For syncs and streams that follow changes (`mageml-cdc`):
   use `UTC` or a fixed offset.
 - The source reads by file and offset: after a failover to another server, delete the
   stream's state.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The profile connects, checked | A `SELECT 1` loader passes with `MYSQL_SSL_MODE: VERIFY_IDENTITY` outside a private network |
+| Loads are exact | With `exact_types=True`, DECIMAL columns are decimals and integers with NULLs are integers |
+| Upserts have their index | The table has a unique index on the key, and the same rows written twice leave one row per key |
+| Change capture is ready | `SHOW VARIABLES LIKE 'binlog%'` shows `ROW` and `FULL`, and the user has `REPLICATION SLAVE` and `REPLICATION CLIENT` |
+| A pause won't lose the log | `binlog_expire_logs_seconds` is longer than the longest expected pause |
 
 ## Gotchas
 

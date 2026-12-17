@@ -5,6 +5,18 @@ description: Uses PostgreSQL in every block language, in syncs and CDC, streams,
 
 # PostgreSQL in MageML
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Profiles, secrets and TLS for any database | `mageml-connect-data` |
+| Write policies, upserts and replacing a period | `mageml-export-data` |
+| SQL block configuration and templates | `mageml-sql-blocks` |
+| Log-based capture across databases | `mageml-cdc` |
+| Move MageML's metadata to PostgreSQL, or change table schemas | `mageml-migrate-database` |
+| Run the server's own database for a team | `mageml-run-server` |
+| PostGIS geometries | `mageml-geospatial` |
+
 ## Profile
 
 ```yaml
@@ -114,6 +126,17 @@ export MAGE_DATABASE_CONNECTION_URL="postgresql+psycopg2://mage:<password>@db:54
 
 The server creates and migrates the tables. The role needs `CREATE` on the database for its
 schema. It works through PgBouncer in transaction pooling, on PostgreSQL 13 to 18.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The profile connects, checked | A `SELECT 1` loader passes, with `POSTGRES_SSLMODE: verify-full` outside a private network |
+| Loads are exact | With `exact_types=True`, `mage outputs show <project> <pipeline> <block>` lists `numeric` as decimal and integers with NULLs as integers |
+| Writes are rerun-safe | The same period run twice leaves the table's count unchanged |
+| Names survived | The table's columns are the frame's: none over 63 bytes, none renamed with `_` |
+| A slot can't fill the disk | For each slot, `SELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) FROM pg_replication_slots` shows a small lag, and unused slots are dropped |
+| Queries take parameters | No value is formatted into SQL text; `params=` carries them |
 
 ## Gotchas
 

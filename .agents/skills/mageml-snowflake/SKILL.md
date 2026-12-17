@@ -8,6 +8,17 @@ description: Uses Snowflake from SQL and Python blocks, with key-pair sign-in, u
 Guide: [Snowflake](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/databases/Snowflake.md).
 MageML's tests have no Snowflake server; check each step on your account.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Profiles and secrets for any database | `mageml-connect-data` |
+| Write policies and upserts | `mageml-export-data` |
+| SQL block configuration | `mageml-sql-blocks` |
+| dbt on Snowflake | `mageml-dbt` |
+| Sync other systems into Snowflake | `mageml-data-integration` |
+| Types and time zones | `mageml-data-types` |
+
 ## Connect
 
 ```yaml
@@ -56,6 +67,17 @@ on the unique columns. `overwrite_types` sets column types of a new table.
 - **The warehouse runs while blocks query**: size it for the pipeline and let it suspend
   (`AUTO_SUSPEND`); one warehouse per workload keeps costs readable.
 - **Small, frequent exports** each pay a staged load; batch them.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The profile connects | A `SELECT CURRENT_VERSION()` loader passes, signed in with a key pair, not a password in a file |
+| The work stays in Snowflake | Transformations are SQL blocks over upstream tables; no block loads a large table to filter it |
+| Writes are rerun-safe | The same period run twice leaves the table's count unchanged |
+| A replace lost nothing needed | Grants and comments of a table written with `replace` are still there, or the exporter appends after a delete instead |
+| Names are as expected | Queries use the upper-case names Snowflake stored, or the columns were quoted on purpose |
+| It was checked on your account | Each step ran against your Snowflake account: MageML's tests have no Snowflake server |
 
 ## Gotchas
 
