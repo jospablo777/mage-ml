@@ -37,6 +37,13 @@ driver_stats = FeatureView(
 driver_model = FeatureService(name='driver_model', features=[driver_stats])
 '''
 
+
+def definitions(data, trips_type='Int64', ttl_days=3650) -> str:
+    """The repository's definitions; every placeholder has a default, so a caller that
+    changes one thing names only that."""
+    return DEFINITIONS.format(data=data, trips_type=trips_type, ttl_days=ttl_days)
+
+
 SETUP = '''
 import importlib.util
 import sys
@@ -104,8 +111,7 @@ def file_repo(tmp_path, worker, trips_type='Int64', ttl_days=3650):
           path: {repo}/online.db
         entity_key_serialization_version: 3
     '''))
-    (repo / 'definitions.py').write_text(
-        DEFINITIONS.format(data=data, trips_type=trips_type, ttl_days=ttl_days))
+    (repo / 'definitions.py').write_text(definitions(data, trips_type, ttl_days))
     (repo / 'setup_repo.py').write_text(SETUP)
     python = str(environments.ensure(worker, log=lambda _: None))
 
@@ -148,7 +154,7 @@ def test_a_file_registry_reads_signs_compares_and_finds_skew(feast_project, tmp_
 
     # The view changes the type of a feature the model reads.
     (repo / 'definitions.py').write_text(
-        DEFINITIONS.format(data=repo / 'stats.parquet', trips_type='Float64', ttl_days=3650))
+        definitions(repo / 'stats.parquet', trips_type='Float64'))
     act('apply')
     compared = parity.compare(
         trained, parity.signature(parity.registry(project, str(repo), worker.alias),
@@ -320,7 +326,7 @@ def test_the_feature_stores_page_reads_saves_compares_and_checks_skew(feast_proj
         assert resource.model['result']['same']
 
         (repo / 'definitions.py').write_text(
-            DEFINITIONS.format(data=repo / 'stats.parquet', trips_type='Float64'))
+            definitions(repo / 'stats.parquet', trips_type='Float64'))
         act('apply')
         [service] = page().model['services']
         assert service['compared']['differences'] == [
