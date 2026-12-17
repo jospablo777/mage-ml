@@ -10,15 +10,48 @@ problem, picks the pattern, and shows the MageML feature that implements it, so 
 is built from MageML's own pieces instead of custom code.
 
 The pattern names and catalog follow *Data Engineering Design Patterns* by Bartosz Konieczny
-(O'Reilly). Copyright 2025 Bartosz Konieczny, 978-1-098-16581-9. The descriptions here are a
-short summary in our words and the MageML mappings are MageML's; read the book for each
-pattern's full discussion, examples and trade-offs.
+(O'Reilly). Copyright 2025 Bartosz Konieczny, 978-1-098-16581-9. The descriptions here, and the
+"Decisions and traps" of each reference, summarize in our words what the book discusses per
+pattern; the MageML mappings are MageML's. Read the book for each pattern's full discussion
+and examples.
+
+## From what you hear to the pattern
+
+| What the person says | Pattern | Reference |
+| --- | --- | --- |
+| "The rerun doubled the rows" | Data Overwrite, Merger | [idempotency](references/idempotency.md) |
+| "The retry wrote half, then all of it again" | Transactional Writer with an overwrite or a key | [idempotency](references/idempotency.md) |
+| "After the backfill the table looked wrong for hours" | Stateful Merger; backfill in order | [idempotency](references/idempotency.md) |
+| "Readers saw an empty table during the load" | Proxy, Transactional Writer | [idempotency](references/idempotency.md) |
+| "The load takes longer every day" | Incremental Loader, Horizontal Partitioner | [ingestion](references/ingestion.md), [storage](references/storage.md) |
+| "Rows deleted at the source are still here" | Change Data Capture, or soft deletes | [ingestion](references/ingestion.md) |
+| "The job started before the data was complete" | Readiness Marker | [ingestion](references/ingestion.md) |
+| "The file arrives at any time of day" | External Trigger | [ingestion](references/ingestion.md) |
+| "One bad record stops everything" | Dead-Letter | [errors](references/errors.md) |
+| "The same event arrives twice" | Windowed Deduplicator, Keyed Idempotency | [errors](references/errors.md), [idempotency](references/idempotency.md) |
+| "Yesterday's numbers changed", "events arrive days late" | Late Data Detector, then an Integrator | [errors](references/errors.md) |
+| "Where did 30% of the rows go?" | Filter Interceptor | [errors](references/errors.md) |
+| "It failed at hour three and started over" | Checkpointer | [errors](references/errors.md) |
+| "Add the customer's region to each order" | Static Joiner (versions if reruns must match) | [data-value](references/data-value.md) |
+| "Group clicks into visits" | Incremental or Stateful Sessionizer | [data-value](references/data-value.md) |
+| "This runs only on month end", "run B after A" | Exclusive Choice, Isolated Sequencer | [data-flow](references/data-flow.md) |
+| "Two runs at once corrupt it" | Single Runner | [data-flow](references/data-flow.md) |
+| "Delete this person's data", "analysts must not see emails" | Vertical Partitioner, Fine-Grained Accessor, Pseudo-Anonymizer | [security](references/security.md) |
+| "Queries scan everything" | Horizontal Partitioner, Sorter, Bucket, Metadata Enhancer | [storage](references/storage.md) |
+| "The dashboard query takes minutes" | Dataset Materializer, Denormalizer | [storage](references/storage.md) |
+| "Bad data reached the dashboard" | Audit-Write-Audit-Publish, Constraints Enforcer | [quality](references/quality.md) |
+| "A renamed column broke three teams" | Schema Compatibility Enforcer, Schema Migrator | [quality](references/quality.md) |
+| "Nobody noticed the feed stopped", "today has half the rows" | Flow Interruption Detector, Skew Detector | [observability](references/observability.md) |
+| "Which reports use this table?" | Dataset Tracker, Fine-Grained Tracker | [observability](references/observability.md) |
 
 ## Steps
 
 1. **Name the problem** in one sentence: "a daily load must not duplicate rows when rerun",
    "late events must land in the right day", "a bad record must not stop the stream".
-2. **Open the reference for its area** and pick the pattern whose problem matches:
+2. **Open the reference for its area** and pick the pattern whose problem matches. Each
+   reference has a table (pattern, problem, the MageML feature, what to watch for) and a
+   "Decisions and traps" section: the choices the patterns force and what goes wrong on a
+   rerun or a backfill.
 
    | The problem is about | Reference |
    | --- | --- |
@@ -35,8 +68,16 @@ pattern's full discussion, examples and trade-offs.
 3. **Implement it with the MageML feature the reference names**, following that feature's
    skill. Prefer the built-in feature (an upsert, a partition, a data contract, a dead-letter
    sink) over code that redoes it in a block.
-4. **Prove it**: rerun the pipeline and check the pattern's promise holds (no duplicates after
-   a rerun, the late record in the right partition, the bad record in quarantine).
+4. **Prove it by forcing the case**: the pattern's promise is checked by making the thing it
+   guards against happen.
+
+   | The promise | Force it | It holds when |
+   | --- | --- | --- |
+   | Reruns don't duplicate | `mage run` the same period twice | The destination's row count and distinct keys are the same after both |
+   | Late rows land in their period | Add a row dated in a closed period, run again | It is in that period's output; periods that depend on it are marked stale |
+   | A bad record doesn't stop the run | Put one broken record in the input | The run completes, the record is in the quarantine or dead letters with its reason, counts add up |
+   | Readers never see a half load | Kill the run mid-write | The table readers use still holds the previous version |
+   | The feed stopping is noticed | Run with an empty input | The monitor or freshness check fires |
 
 ## Principles that apply to every pipeline
 
@@ -53,3 +94,14 @@ pattern's full discussion, examples and trade-offs.
 - **Each block shows its step** in its own code, so a reader can follow the pipeline.
 
 Designing a whole pipeline from requirements: `mageml-design-pipeline`.
+
+## Gotchas
+
+- **A pattern solves one problem and creates the next.** Setting bad records aside makes
+  results partial; merging makes backfills order-dependent; precomputing makes staleness.
+  Read the pattern's traps before choosing it, and tell consumers what changes for them.
+- **Patterns combine.** A rerun-safe incremental load is three: a bounded window
+  (Incremental Loader), a partition replaced whole (Data Overwrite), one transaction
+  (Transactional Writer). Name each when you explain the design.
+- **Don't build what MageML has.** A hand-written state table for late partitions, a retry
+  loop, a dedup of your own: check the reference's "In MageML" column first.

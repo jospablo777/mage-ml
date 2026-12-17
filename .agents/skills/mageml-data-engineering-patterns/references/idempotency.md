@@ -18,3 +18,41 @@ one run would. Retries, backfills and reruns after a fix all depend on it.
 
 In MageML, check idempotency by running a pipeline twice for the same partition or variables
 and comparing the destination: row counts and keys must be the same.
+
+## Decisions and traps
+
+- **The unit you replace is the unit you can rerun.** A run that replaces a weekly table
+  can't fix one day without redoing the week; a per-customer fix is impossible when the unit
+  is a day. Choose the partition (`partitions:` with `key: day`, `hour`, or a value) as the
+  smallest thing you will ever need to rerun, and keep within the database's limit on
+  partitions and tables.
+- **Replace a partition, not the table.** Replacing everything is right for small tables and
+  gets slower every day on large ones. Old versions take space until vacuumed.
+- **A merge needs a key that never changes.** Without one, a rerun inserts a second copy
+  instead of updating. Build the key from the record's own immutable fields.
+- **Backfilling a merged table shows the future to the past.** An upserted table holds the
+  latest state. Rerunning last Tuesday's run starts from today's table: rows that later
+  runs wrote are already there, so until the backfill catches up consumers see a mix no
+  normal run ever produced. Two ways out: restore the table to its version from before the
+  rerun (table formats with time travel: record each run's version), or keep the raw
+  changes with the run they came from, delete from the rerun's time on, and rebuild the
+  table by keeping the latest row per key. Either way, backfill in order, oldest first.
+- **A transaction makes a write whole, not single.** All-or-nothing protects readers from
+  half a write; a retry after the commit, or a backfill, runs the same write again. Pair
+  it: delete the run's period and insert it in one transaction, or upsert by key.
+- **A key decides "same record"; the store decides what happens next.** A key-value store
+  overwrites, a relational table needs an upsert, a log keeps both until compaction: readers
+  of a topic see duplicates with the same key for a while and must take the latest.
+- **Keys must not depend on the run.** A session id from the wall clock, a random id, or the
+  first row a restarted job happens to see gives a new key on every retry.
+- **Publish through a name that can be switched.** Write each version to its own table,
+  point a view or the registered dataset at it, and take write rights off published
+  versions. Readers never see a half-written table, and the last version is the rollback.
+
+Prove idempotency instead of arguing it: run twice for the same period and compare.
+
+```sql
+SELECT day, count(*) AS n, count(DISTINCT order_id) AS keys
+FROM analytics.orders_daily WHERE day = DATE '2026-01-31' GROUP BY day;
+-- the same n and keys after the first run and after the second
+```
