@@ -12,6 +12,17 @@ stores the result as a table there, and passes that table to the next blocks.
 Use SQL when the data is already in the database: the work runs where the data is and only
 the result moves. Use Python for APIs, files, models and logic SQL expresses badly.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| One database's dialect, profile and quirks | `mageml-postgres`, `mageml-duckdb`, `mageml-mysql`, `mageml-snowflake`, `mageml-clickhouse` |
+| Which transformation to write (dedup, joins, windows, incremental) | `mageml-transform-data` |
+| dbt models | `mageml-dbt` |
+| A connection or credentials | `mageml-connect-data` |
+| Typed, checked variables before they reach SQL | `mageml-variables` |
+| Rules on a SQL block's output | `mageml-data-quality` |
+
 ## Configuration
 
 In the pipeline's `metadata.yaml`, under the block:
@@ -91,6 +102,16 @@ data contract (`mageml-data-quality`). Run the block alone, then the pipeline:
 mage run <project> <pipeline> --block-uuid <block>
 mage run <project> <pipeline>
 ```
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The block runs | `mage run <project> <pipeline> --block-uuid <block>` passes |
+| Its table holds this run's rows | The policy is `replace`, or the table has a key or date that makes appended rows unique; a second run leaves the count unchanged |
+| The output is what the next block expects | `mage outputs show <project> <pipeline> <block>` lists the columns and types |
+| Variables can't inject SQL | Each variable in the query is typed in the pipeline's `variables` (`mageml-variables`) |
+| Something checks the result | A `@test` in the next Python block, or a contract on this block |
 
 ## Gotchas
 

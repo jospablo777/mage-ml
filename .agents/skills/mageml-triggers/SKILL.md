@@ -16,6 +16,19 @@ without a running server, triggered runs stay `initial`.
 
 `event` triggers are deprecated; don't create new ones.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Rerun past dates, or one period per run | `mageml-backfills-and-partitions` |
+| Wait for a file or a table, branch, or fan out inside a pipeline | `mageml-control-flow` |
+| Declare and type the variables a run takes | `mageml-variables` |
+| Retries, timeouts and how many runs at once | `mageml-configure-pipeline` |
+| Alert when a run fails or is late | `mageml-monitor-and-alert` |
+| Start runs from Airflow | `mageml-airflow` |
+| Run on a schedule without the server | `mageml-export-service` |
+| The scheduler itself doesn't start runs | `mageml-troubleshoot` |
+
 ## Keep triggers in code
 
 `pipelines/<pipeline>/triggers.yaml` is the source of truth; the scheduler syncs it into the
@@ -90,6 +103,16 @@ triggers and their typed variables, for the calling team.
 mage triggers run <project> <trigger> --pipeline <pipeline> --var day=2026-01-31
 mage runs wait <project> <run_id>
 ```
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The trigger exists and is on | `mage triggers list <project>` shows it `active` with the next run's time, in UTC |
+| It is in code | `pipelines/<pipeline>/triggers.yaml` holds it, and the file is committed |
+| A triggered run works, not only `mage run` | `mage triggers run <project> <trigger> --pipeline <pipeline>` then `mage runs wait <project> <run_id>` exits 0 |
+| Wrong variables are refused | A run started with a bad or missing required variable fails before any block runs, naming the variable |
+| The scheduler will run it | `mage status <project>` shows the scheduler alive |
 
 ## Gotchas
 

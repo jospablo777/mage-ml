@@ -9,6 +9,18 @@ A transformer takes its upstream outputs and returns a table. Put each step wher
 is and in the language that does it best, and keep its logic in the block: a reader should
 see what the step does without opening a helper.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| The library's own rules and traps | `mageml-pandas`, `mageml-polars`, `mageml-sql-blocks`, `mageml-r-blocks`, `mageml-rust-blocks` |
+| The table's grain, keys, facts and dimensions | `mageml-data-modeling` |
+| Which pattern fits (late data, slowly changing rows, sessions) | `mageml-data-engineering-patterns` |
+| A value changes type or precision between steps | `mageml-data-types` |
+| Write the result to a destination | `mageml-export-data` |
+| Geometry, coordinate systems, spatial joins | `mageml-geospatial` |
+| The transform is slow | `mageml-optimize-pipeline` |
+
 ## Where a step runs
 
 | The data is | Do the step in | Because |
@@ -107,6 +119,16 @@ periods: `mageml-backfills-and-partitions`.
 - Data contracts on the output for rules downstream depends on (`mageml-data-quality`).
 - `mage outputs show <project> <pipeline> <block>` to look at the result
   (`mageml-analyze-data`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The grain is what was asked | A `@test` proves the key is unique (one row per order, per customer and day) |
+| No rows were lost or multiplied | A `@test` compares the output's row count, or a total, with the input's |
+| Joins found their match | A `@test` counts nulls in the joined columns |
+| The result looks right | `mage outputs show <project> <pipeline> <block>`: the rows, columns and types are the ones asked for |
+| The logic is in the block | A reader sees the rule in the block's code, not in a helper it calls |
 
 ## Gotchas
 

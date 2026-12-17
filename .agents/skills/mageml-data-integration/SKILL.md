@@ -17,6 +17,17 @@ A connector with its own libraries has an extra of `mage-integrations`
 source's and destination's keys: `docs/data-integrations/sources/<name>` and
 `.../destinations/<name>`, or the database's skill (`mageml-postgres`, ...).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Transform data, not only copy it | `mageml-build-pipeline` |
+| Follow a database's changes within seconds | `mageml-stream-pipeline`, `mageml-cdc` |
+| Set up log-based capture on the source database | `mageml-cdc`, then the database's skill |
+| Call an HTTP API from a block, with its own logic | `mageml-apis` |
+| Write a block's result to one table | `mageml-export-data` |
+| Prove the copy is exact and complete | `mageml-data-correctness` |
+
 ## The files
 
 | File | Holds |
@@ -113,8 +124,22 @@ Upsert with `unique_constraints` and `unique_conflict_method: UPDATE` so reruns 
 duplicate rows. Log-based setup per database: its skill (`mageml-postgres`, ...). Continuous
 CDC into a stream instead of scheduled syncs: `mageml-stream-pipeline`. Amplitude as a source or a destination: `mageml-amplitude`.
 
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The run completed | `mage runs wait <project> <run_id>` exits 0 |
+| Every row arrived | The destination's count per stream equals the source's, and a sample of keys has the same values |
+| A second run adds nothing it shouldn't | After a second run with no source changes, the destination's count is unchanged |
+| A change reaches the destination | A row updated in the source has its new values after the next run; with `LOG_BASED`, a deleted row is gone or marked |
+| It runs on a schedule | `mage triggers list <project>` shows an active trigger with a next run |
+
 ## Gotchas
 
+- **`INCREMENTAL` skips a row that is written late with an old bookmark value**: a long
+  transaction commits after a later run has passed its `updated_at`, or a job sets the
+  column by hand. The bookmark must be the time the row was written, set by the database.
+  Where that can't be guaranteed, use `LOG_BASED` or a periodic `FULL_TABLE` reconcile.
 - **Select every column**, not just the stream: a stream with unselected columns is written
   without them, and a key column left out fails the destination ("column id named in key
   does not exist").

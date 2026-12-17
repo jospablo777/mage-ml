@@ -8,6 +8,17 @@ description: Finds why a run failed, hung, was slow or gave wrong data, then fix
 Read the evidence before changing code: which block failed, its error, and what changed
 since the last good run. Then fix the cause and rerun only what failed.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| MageML itself is broken (server, editor, scheduler, database) | `mageml-troubleshoot` |
+| Several things are broken and you need the order to fix them | `mageml-triage-project` |
+| The run works but is slow or uses too much memory | `mageml-optimize-pipeline` |
+| The destination already holds wrong rows | `mageml-repair-data` |
+| A stream lags, repeats or drops messages | `mageml-operate-stream` |
+| An exported service's run failed | `mageml-operate-service` |
+
 ## Steps
 
 1. **Find the run.** The failed runs of a pipeline, newest first, and its 30-day picture:
@@ -66,7 +77,15 @@ since the last good run. Then fix the cause and rerun only what failed.
    mage run <project> <pipeline>
    ```
 
-Done when the rerun completes and the block's tests pass.
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The cause is known, not guessed | You can name the first failed block and quote its error line |
+| The fix holds | The rerun completes: `mage runs show <project> <run_id>` shows every block `completed`, or `mage run` exits 0 |
+| The data is right | The block's tests pass, and `mage outputs show` of the fixed block has the expected rows |
+| It can't come back unseen | A `@test` or a contract now fails on the input that caused it |
+| The destination is whole | Rows a failed or repeated run left behind are checked (`mageml-repair-data`) |
 
 ## Read the error by its kind
 

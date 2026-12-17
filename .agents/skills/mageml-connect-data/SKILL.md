@@ -11,6 +11,17 @@ a named set of keys (`POSTGRES_HOST`, `SNOWFLAKE_ACCOUNT`, ...). Python blocks o
 profile. Each database's keys and options: its skill (`mageml-postgres`, `mageml-snowflake`,
 `mageml-object-storage`, ...).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| One database's profile keys, options and quirks | `mageml-postgres`, `mageml-duckdb`, `mageml-mysql`, `mageml-snowflake`, `mageml-clickhouse` |
+| Buckets and files on S3, GCS, Azure or IBM COS | `mageml-object-storage` |
+| An HTTP API, not a database | `mageml-apis` |
+| Write results to a destination | `mageml-export-data` |
+| Who may read a secret, rotation, the server's own exposure | `mageml-secure-project` |
+| The server can't reach its own metadata database | `mageml-troubleshoot` |
+
 ## Write a profile
 
 ```yaml
@@ -94,6 +105,16 @@ Before building on a profile, prove it with the smallest block: a loader that ru
 `SELECT 1` through the profile, run alone with `mage run <project> <pipeline> --block-uuid
 <block>`. Read the first error line: authentication, host unreachable, certificate, or
 database missing each have one fix.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The profile connects | A loader that runs `SELECT 1` through it passes with `mage run <project> <pipeline> --block-uuid <block>` |
+| No secret is in a file | `git grep -n -i -E "password|token|secret" -- io_config.yaml` shows only `mage_secret_var`, `env_var` or a cloud secret call |
+| The secret exists where the block runs | `mage secrets list <project>` names it, run against the same data folder as the server |
+| The connection is checked | The profile sets the database's verifying TLS mode for anything outside a private network |
+| Dev and prod differ by profile | The block takes the profile's name from a variable, not from code |
 
 ## Gotchas
 

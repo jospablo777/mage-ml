@@ -14,6 +14,18 @@ description: Tests pipelines with one @test per check, golden runs, change previ
 | Fusion | Fused and block-by-block runs agree | `mage verify-fusion` |
 | Pipeline code | Logic with I/O mocked | pytest in the project's `tests/` |
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Rules on data that drop, quarantine or stop bad rows | `mageml-data-quality` |
+| Prove a copy is exact and complete across retries and types | `mageml-data-correctness` |
+| Force each failure and check its guard | `mageml-robustness` |
+| Run the checks in a pull request without a server | `mageml-ci-cd` |
+| Review a whole pipeline against a checklist | `mageml-review-pipeline` |
+| Tests of R or Rust blocks | `mageml-r-blocks`, `mageml-rust-blocks` |
+| A model's quality, not the data's | `mageml-evaluate-model` |
+
 ## Block tests
 
 ```python
@@ -78,8 +90,20 @@ is reached. Under `unittest`, MageML uses a temporary `test.db` for run metadata
 `.mage/dev_data/<name>/`, defined in `data_samples/<name>.yaml`, with identifying columns
 masked by keyed hashes so tables still join.
 
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every data block is tested | `mage run <project> <pipeline>` prints a tests count for each block, and `all passed` |
+| Each test checks one rule | One assertion per `@test`, named after the rule, with a message that gives counts and examples |
+| A test can fail | Each new test was seen failing once, on bad input or before the fix |
+| A refactor changed nothing | `mage golden compare <project> <pipeline>` exits 0 |
+| A change's effect is known | `mage preview <project> <pipeline>` shows the rows and columns that change, and they are the intended ones |
+
 ## Gotchas
 
+- **A test that never failed proves nothing.** Break the input once (a duplicate key, a
+  null) and watch the test fail before trusting it.
 - **SQL blocks have no tests**: test their output in the next Python block, or with a
   contract.
 - **Don't loosen a test to make a run pass**; find out whether the data or the rule is wrong.

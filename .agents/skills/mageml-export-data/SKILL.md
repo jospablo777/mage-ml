@@ -9,6 +9,17 @@ An exporter is right when two runs leave the destination as one run does, and a 
 halfway leaves the previous data in place. Pick the destination, then a write with both
 properties.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Read data, or set up a profile and its credentials | `mageml-connect-data` |
+| Copy whole tables or APIs into a destination and keep them current | `mageml-data-integration` |
+| A value changes on its way into the destination | `mageml-data-types` |
+| Fix rows already written wrong | `mageml-repair-data` |
+| Prove the destination holds exactly what the source gave | `mageml-data-correctness` |
+| Change a destination table's columns without breaking readers | `mageml-migrate-database` |
+
 ## Pick the destination
 
 | Results go to | Write with | More |
@@ -49,6 +60,13 @@ Profiles and credentials for every destination: `mageml-connect-data`.
 | One period per run (a day, a partition) | Delete the period and append it, in one transaction |
 | Rows with a key that change | Upsert on the key |
 | Events with an id | Upsert with `IGNORE`, or a sync with a primary key |
+
+- **The unit you replace is the unit you can rerun.** Replace a day and a fix reruns one
+  day; replace the table and every fix is a full reload.
+- **An upsert never deletes.** A row removed at the source stays in the destination. When
+  rows can disappear, replace the period, or carry a deleted flag and filter on it.
+- **Upserts of several periods go oldest first.** Run out of order, an older period
+  overwrites newer values (`mageml-backfills-and-partitions`).
 
 **Replace the run's day** (Python, PostgreSQL). The client leaves `execute()` in an open
 transaction; `export()` commits it with the rows, so a failed export keeps the old day:
@@ -146,8 +164,20 @@ Then count the destination per period, before and after the second run, and comp
 the exporter's input (`mage outputs show <project> <pipeline> <upstream-block>`).
 Duplicates after a rerun mean an `append` without a delete or a key.
 
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| A rerun changes nothing | The destination's count for the period is the same after the second `mage run` |
+| Nothing is lost | That count equals the exporter's input rows (`mage outputs show`) |
+| A failure keeps the old data | The delete and the write are one transaction (one `with` block, `write_after`, `dbWithTransaction`) |
+| The policy is deliberate | The exporter names `if_exists` or `export_write_policy`; no default is relied on |
+| Names survived | The destination's columns are the frame's (no `_day` for `day`) |
+
 ## Gotchas
 
+- **A transaction makes a write whole, not safe to repeat.** A retried `append` inside a
+  transaction still doubles the rows; only a replace or a key prevents that.
 - **Python `export()` replaces by default.** A template copied without changing
   `if_exists` empties the table on every run; write the policy every time.
 - **`execute()` alone was discarded** when the `with` block closed, in MageML 0.9.2 and
