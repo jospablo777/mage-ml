@@ -742,12 +742,22 @@ jobs:
           pip install "uv==${{ env.UV_VERSION }}"
       # mage-ml[integrations] needs the engine, which uv would build from the workspace
       # source; the steps that need it build it with cargo and set MAGE_ENGINE_PATH.
+      # uv picks its interpreter by its own order (managed Pythons first), not the one
+      # setup-python put on PATH: without UV_PYTHON a "(Python 3.14)" job could run on 3.12.
       - name: Install dependencies
         env:
           GH_TOKEN: ${{ github.token }}
+          UV_PYTHON: ${{ github.event_name == 'schedule' && '3.14' || inputs.integration_python || '3.12' }}
         run: |
           uv sync --locked --group dev --extra postgres --extra mlflow --extra duckdb --extra s3 --extra mysql --extra mongodb --extra pinot --extra clickhouse --extra trino --extra pointblank --extra streaming --extra ibm-mq --extra db2 --extra mssql --extra geo --extra azure --extra k8s --extra integrations-all --extra singer-python --no-install-package mageml-engine --no-install-package column-atlas-native --no-install-package mageml-cli
           scripts/ci/install_native_wheels.sh .venv/bin/python
+      - name: The environment runs the chosen Python
+        env:
+          WANTED: ${{ github.event_name == 'schedule' && '3.14' || inputs.integration_python || '3.12' }}
+        run: |
+          version=$(.venv/bin/python -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+          echo "Python $version (wanted $WANTED)"
+          [ "$version" = "$WANTED" ]
       # R 4.6 and rv for the groups with R blocks, which run with the rv environment in
       # integration_tests/r_env. make installs its packages from rv.lock.
       # A stalled download held these two steps 58 and 15+ minutes on one runner (they take

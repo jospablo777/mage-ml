@@ -575,6 +575,21 @@ class IntegrationPythonTest(unittest.TestCase):
         self.assertIn('inputs.integration_python', version)
         self.assertIn('3.14', job['name'])
 
+    def test_the_environment_is_built_and_checked_on_that_python(self):
+        # uv picks its interpreter by its own order (managed Pythons first), not the one
+        # setup-python put on PATH: a "(Python 3.14)" job could have run on 3.12.
+        steps = self.workflow['jobs']['integration']['steps']
+        names = [step.get('name') for step in steps]
+        python = next(step for step in steps
+                      if 'actions/setup-python' in (step.get('uses') or ''))['with']['python-version']
+        sync = steps[names.index('Install dependencies')]
+        self.assertEqual(sync['env']['UV_PYTHON'], python)
+        check = steps[names.index('The environment runs the chosen Python')]
+        self.assertEqual(check['env']['WANTED'], python)
+        self.assertIn('.venv/bin/python', check['run'])
+        self.assertLess(names.index('Install dependencies'),
+                        names.index('The environment runs the chosen Python'))
+
     def test_pushes_keep_312_elsewhere(self):
         for name, job in self.workflow['jobs'].items():
             if name in ('integration', 'test_backend'):
