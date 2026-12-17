@@ -70,7 +70,7 @@ stateDiagram-v2
 | [`mage runs cancel`](#mage-runs-cancel) | Cancel a run that has not finished, as the UI's Cancel does: its jobs stop. |
 | [`mage runs list`](#mage-runs-list) | List a project's pipeline runs, newest first: pipeline, trigger, status, execution date, duration and the state of their blocks. |
 | [`mage runs retry`](#mage-runs-retry) | Run a run's blocks again, as the UI's Retry does: those that did not complete, or a block and those after it with --from-block. The server's scheduler runs them. |
-| [`mage runs show`](#mage-runs-show) | Show a run: its trigger, status, times and each block run with its duration. |
+| [`mage runs show`](#mage-runs-show) | Show a run: its trigger, status, times, each block run with its duration, and the error each failed block of a mage run raised. |
 | [`mage runs wait`](#mage-runs-wait) | Wait for a run to end, with its blocks' progress, and exit 0 when it completed, 1 when it failed or was cancelled: for scripts and CI after mage triggers run. |
 | [`mage secrets delete`](#mage-secrets-delete) | Delete a secret. Blocks that read it fail until it is set again. |
 | [`mage secrets list`](#mage-secrets-list) | List the project's secrets by name, with when each was set. Values are not shown. |
@@ -860,7 +860,7 @@ Run 2 completed: nothing to retry. --from-block runs a block and those after it 
 
 ## mage runs show
 
-Show a run: its trigger, status, times and each block run with its duration.
+Show a run: its trigger, status, times, each block run with its duration, and the error each failed block of a mage run raised.
 
 ```text
 mage runs show [OPTIONS] PROJECT_PATH RUN_ID

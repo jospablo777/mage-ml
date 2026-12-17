@@ -884,6 +884,7 @@ mod tests {
                 last_failed_at: Some("2026-12-08T04:59:00Z".into()),
                 run_id: 12,
                 last_error: Some("KeyError: 'store'".into()),
+                command_line: false,
             }],
             triggers: Vec::new(),
         }

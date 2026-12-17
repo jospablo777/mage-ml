@@ -86,6 +86,17 @@ class CliRunsTest(DBTestCase):
         statuses = {b.block_uuid.split('_')[-1]: b.status for b in run.block_runs}
         self.assertEqual(statuses['check'], BlockRun.BlockRunStatus.FAILED)
 
+    def test_a_failed_block_keeps_its_error(self):
+        self.flow(fail=True)
+        self.run_cli()
+        errors = {b.block_uuid.split('_')[-1]: (b.metrics or {}).get('error')
+                  for b in self.recorded().block_runs}
+        self.assertIsNone(errors['load'])
+        self.assertIn("raise ValueError('the check failed')", errors['check'])
+        self.assertIn('ValueError: the check failed\n', errors['check'])
+        # Only the block's own frames, not MageML's.
+        self.assertNotIn('mage_ai', errors['check'], errors['check'])
+
     def test_the_scheduler_does_not_run_a_recorded_run_again(self):
         from mage_ai.orchestration.pipeline_scheduler_original import schedule_all
 

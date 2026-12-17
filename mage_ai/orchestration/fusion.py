@@ -538,6 +538,21 @@ def _conditions_pass(block, global_vars: Dict, execution_partition: Optional[str
     return True
 
 
+def error_text(error: BaseException, limit: int = 4000) -> str:
+    """A failed block's error as a block run keeps it: the frames of the user's code (not
+    MageML's own), then the error and its notes."""
+    import traceback
+
+    import mage_ai
+
+    package = os.path.dirname(os.path.abspath(mage_ai.__file__)) + os.sep
+    frames = traceback.extract_tb(error.__traceback__)
+    own = [f for f in frames if not os.path.abspath(f.filename).startswith(package)]
+    lines = ['Traceback (most recent call last):\n'] + traceback.format_list(
+        own or frames[-3:]) + traceback.format_exception_only(error)
+    return ''.join(lines).rstrip()[-limit:]
+
+
 def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tests: bool,
                           update_status: bool, execution_partition: Optional[str] = None,
                           tracking: Optional[Dict] = None,
@@ -605,7 +620,10 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
                     row.update(seconds=time.monotonic() - started,
                                tests=getattr(block, 'test_summary', None),
                                completed_at=datetime.now(timezone.utc))
-        except BaseException:
+        except BaseException as error:
+            # Kept with the run's record: mage runs show prints it after the terminal's
+            # output is gone (I-1055).
+            row.update(error=error_text(error), completed_at=datetime.now(timezone.utc))
             statuses[uuid] = BlockRun.BlockRunStatus.FAILED
             for later in stage[index + 1:]:
                 statuses[later] = BlockRun.BlockRunStatus.UPSTREAM_FAILED

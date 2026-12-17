@@ -65,6 +65,10 @@ class RunsFixture(DBTestCase):
             BlockRun.id).all()
         for index, block_run in enumerate(failed_runs):
             block_run.update(status='failed' if index == 0 else 'upstream_failed', attempt=2)
+        # The error a block run of mage run keeps (I-1055).
+        failed_runs[0].update(metrics=dict(error=(
+            'Traceback (most recent call last):\n  File "load.py", line 3, in load\n'
+            "    raise KeyError('store')\nKeyError: 'store' ü")))
         # The run's logs: two blocks and the scheduler, one block log rotated.
         self.logs_root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.logs_root, True)
@@ -117,6 +121,13 @@ class RunsCliTest(RunsFixture):
         show = self.cli('runs', 'show', self.repo_path, str(self.failed.id)).output
         self.assertIn('Trigger:    nightly ü', show)
         self.assertIn('BLOCK', show)
+        self.assertIn(f"\nError of {self.blocks[0]}:\n  Traceback (most recent call last):\n",
+                      show)
+        self.assertTrue(show.endswith("  KeyError: 'store' ü\n"), show)
+        shown = json.loads(self.cli('runs', 'show', self.repo_path, str(self.failed.id),
+                                    '--json').output)
+        self.assertEqual([b['error'] is not None for b in shown['block_runs']],
+                         [True] + [False] * (len(self.blocks) - 1))
         missing = self.cli('runs', 'show', self.repo_path, '999999')
         self.assertEqual(missing.exit_code, 4)
         self.assertEqual(self.cli('runs', 'list', self.repo_path, '--status', 'x').exit_code, 2)
@@ -171,6 +182,7 @@ class RunsCliTest(RunsFixture):
             ['runs', 'list', project, '--trigger', str(self.schedule.id), '--json'],
             ['runs', 'show', project, str(self.done.id)],
             ['runs', 'show', project, str(self.failed.id), '--json'],
+            ['runs', 'show', project, str(self.failed.id)],
             ['runs', 'show', project, '999999'],
             ['logs', project, str(self.done.id)],
             ['logs', project, str(self.done.id), '--json'],

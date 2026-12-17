@@ -43,8 +43,15 @@ since the last good run. Then fix the cause and rerun only what failed.
      mage logs <project> <run_id> --block <block>
      ```
 
-   - A `mage run` run printed to the terminal and keeps no log lines. Rerun the failed block
-     alone, on the outputs its upstream blocks stored, and read the traceback:
+   - A `mage run` run printed its log to the terminal and keeps no log lines; its record
+     keeps each failed block's error (the block's own frames and the exception):
+
+     ```bash
+     mage runs show <project> <run_id>
+     ```
+
+     For the whole log, rerun the failed block alone, on the outputs its upstream blocks
+     stored:
 
      ```bash
      mage run <project> <pipeline> --block-uuid <block>

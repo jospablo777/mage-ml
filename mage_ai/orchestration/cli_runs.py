@@ -87,6 +87,8 @@ def record(
             status = BlockRun.BlockRunStatus(row['status'])
         elif row.get('failed'):
             status = BlockRun.BlockRunStatus.FAILED
+            if row.get('error'):
+                metrics['error'] = row['error']
         else:
             status = BlockRun.BlockRunStatus.COMPLETED
             try:

@@ -204,6 +204,8 @@ def describe_block_runs(block_runs: List) -> List[Dict]:
         duration_seconds=None if _seconds(b.started_at, b.completed_at) is None
         else int(_seconds(b.started_at, b.completed_at)),
         attempt=b.attempt or 0,
+        # What a failed block raised, kept for runs of mage run (I-1055).
+        error=(b.metrics or {}).get('error') if isinstance(b.metrics, dict) else None,
     ) for b in sorted(block_runs, key=lambda b: b.id)]
 
 
@@ -229,12 +231,18 @@ def show_text(row: Dict, blocks: List[Dict]) -> str:
     widths = [max(len(h), *(len(line[i]) for line in lines)) for i, h in enumerate(headers)]
     table = ['  '.join(h.ljust(w) for h, w in zip(headers, widths)).rstrip()]
     table += ['  '.join(c.ljust(w) for c, w in zip(line, widths)).rstrip() for line in lines]
-    return out + '\n' + '\n'.join(table) + '\n'
+    out += '\n' + '\n'.join(table) + '\n'
+    for b in blocks:
+        if b.get('error'):
+            indented = ''.join(f'  {line}\n' for line in b['error'].splitlines())
+            out += f'\nError of {b["block"]}:\n{indented}'
+    return out
 
 
 @runs_app.command('show')
 def show_run(project_path: str = PROJECT, run_id: int = RUN, as_json: bool = JSON_OUTPUT):
-    """Show a run: its trigger, status, times and each block run with its duration."""
+    """Show a run: its trigger, status, times, each block run with its duration, and the
+    error each failed block of a mage run raised."""
     project_path = _setup(project_path, 'runs show')
     from mage_ai.orchestration.db.models.schedules import BlockRun
 

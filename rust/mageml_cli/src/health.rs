@@ -59,6 +59,9 @@ pub struct FailingBlock {
     pub last_failed_at: Option<String>,
     pub run_id: i64,
     pub last_error: Option<String>,
+    /// Whether `mage run` recorded the run (no log lines; `mage runs show` has its error).
+    #[serde(skip)]
+    pub command_line: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -277,6 +280,7 @@ fn failing_blocks(
                 last_failed_at: when.map(iso),
                 run_id,
                 last_error: None,
+                command_line: false,
             });
             entry.failures_30d += 1;
             if run_id > entry.run_id {
@@ -287,7 +291,9 @@ fn failing_blocks(
     }
     let mut blocks: Vec<FailingBlock> = found.into_values().collect();
     for block in &mut blocks {
-        block.last_error = runs::last_error(connection, project, block.run_id, &block.block);
+        let failure = runs::last_failure(connection, project, block.run_id, &block.block);
+        block.last_error = failure.error;
+        block.command_line = failure.command_line;
     }
     blocks.sort_by(|a, b| {
         b.failures_30d
@@ -545,7 +551,16 @@ pub fn next_steps(health: &Health, project: &str) -> Vec<String> {
     let mut steps = Vec::new();
     match health.state.as_str() {
         "failing" | "degraded" => {
-            if let Some(block) = health.failing_blocks.first() {
+            if let Some(block) = health.failing_blocks.first().filter(|b| b.command_line) {
+                // mage run printed its logs to a terminal; the record keeps the error.
+                steps.push(format!(
+                    "See the error of run {run}: mage runs show {project} {run}",
+                    run = block.run_id
+                ));
+                steps.push(format!(
+                    "After a fix, run it again: mage run {project} {pipeline}"
+                ));
+            } else if let Some(block) = health.failing_blocks.first() {
                 steps.push(format!(
                     "See the errors of run {run}: mage logs {project} {run} --level error",
                     run = block.run_id

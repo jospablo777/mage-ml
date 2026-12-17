@@ -109,6 +109,22 @@ class HealthTest(DBTestCase):
         self.assertIn("KeyError: 'store'", text.stdout)
         self.assertIn('+++x', text.stdout)
 
+    def test_a_failed_mage_run_shows_its_kept_error_and_how_to_see_it(self):
+        # mage run prints to a terminal: no log lines, the block run keeps the error (I-1054).
+        failed = self.run_of('failed', 1)
+        failed.update(metrics=dict(command_line=dict(host='h', pid=1)))
+        block_run = (BlockRun.query.filter(BlockRun.pipeline_run_id == failed.id)
+                     .order_by(BlockRun.id).first())
+        block_run.update(status='failed', completed_at=failed.completed_at, metrics=dict(
+            error='Traceback (most recent call last):\n  File "load.py", line 3, in load\n'
+                  "    raise KeyError('store')\nKeyError: 'store'\nBlock load failed."))
+        health = json.loads(self.health('--json').stdout)
+        self.assertEqual(health['failing_blocks'][0]['last_error'], "KeyError: 'store'")
+        text = self.health('--once').stdout
+        self.assertIn(f'mage runs show {self.repo_path} {failed.id}', text)
+        self.assertIn(f'mage run {self.repo_path} {self.pipeline.uuid}', text)
+        self.assertNotIn('mage logs', text)
+
     def test_recovered_is_degraded_and_quiet_is_healthy(self):
         self.run_of('failed', 30)
         self.run_of('completed', 1)

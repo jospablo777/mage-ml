@@ -3265,9 +3265,9 @@
    "path": "runs show",
    "page": "projects-and-runs",
    "hidden": false,
-   "purpose": "Show a run: its trigger, status, times and each block run with its duration.",
+   "purpose": "Show a run: its trigger, status, times, each block run with its duration, and the error each failed block of a mage run raised.",
    "paragraphs": [
-    "Show a run: its trigger, status, times and each block run with its duration."
+    "Show a run: its trigger, status, times, each block run with its duration, and the error each failed block of a mage run raised."
    ],
    "usage": "mage runs show [OPTIONS] PROJECT_PATH RUN_ID",
    "params": [

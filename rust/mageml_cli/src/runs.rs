@@ -3,6 +3,7 @@
 //! retry change runs through the API's code, in the Python CLI.
 
 use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -48,6 +49,8 @@ pub struct BlockRun {
     pub completed_at: Option<String>,
     pub duration_seconds: Option<i64>,
     pub attempt: i64,
+    /// What a failed block raised, kept for runs of `mage run` (I-1055).
+    pub error: Option<String>,
 }
 
 fn iso(time: Option<DateTime<Utc>>) -> Option<String> {
@@ -332,9 +335,10 @@ fn block_runs(connection: &mut Connection, run_id: i64) -> Result<Vec<BlockRun>,
     let t = |column: &str| text_column(connection, column, true);
     let c = |column: &str| text_column(connection, column, false);
     let sql = format!(
-        "SELECT {id}, block_uuid, {status}, {started}, {completed}, {attempt} FROM block_run \
-         WHERE {run} = ? ORDER BY id",
+        "SELECT {id}, block_uuid, {status}, {started}, {completed}, {attempt}, {metrics} \
+         FROM block_run WHERE {run} = ? ORDER BY id",
         id = c("id"),
+        metrics = c("metrics"),
         status = c("status"),
         started = t("started_at"),
         completed = t("completed_at"),
@@ -358,6 +362,9 @@ fn block_runs(connection: &mut Connection, run_id: i64) -> Result<Vec<BlockRun>,
                 completed_at: iso(completed),
                 duration_seconds: seconds(started, completed),
                 attempt: get(5).and_then(|v| v.parse().ok()).unwrap_or(0),
+                error: get(6)
+                    .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+                    .and_then(|m| m.get("error")?.as_str().map(str::to_string)),
             }
         })
         .collect())
@@ -517,6 +524,15 @@ pub fn show_text(row: &Run, blocks: &[BlockRun]) -> String {
     }
     out.push('\n');
     out.push_str(&table(&headers, lines, 1));
+    for block in blocks {
+        if let Some(error) = &block.error {
+            let name = block.block.as_deref().unwrap_or_default();
+            let _ = write!(out, "\nError of {name}:\n");
+            for line in error.lines() {
+                let _ = writeln!(out, "  {line}");
+            }
+        }
+    }
     out
 }
 
@@ -546,12 +562,21 @@ pub fn show(args: &Args) -> Result<String, Outcome> {
         })
     } else {
         if row.run.status == "failed" {
-            crate::style::hint(&format!(
-                "Its errors: mage logs {project} {id} --level error. After a fix: mage runs \
-                 retry {project} {id}.",
-                project = args.positional(0),
-                id = row.run.id
-            ));
+            // A run of mage run has no log lines; its error is printed below (I-1055).
+            let kept = blocks.iter().any(|b| b.error.is_some());
+            crate::style::hint(&match (command_line(&row), kept) {
+                (true, true) => format!(
+                    "Its error is below. After a fix: mage run {project} {pipeline}.",
+                    project = args.positional(0),
+                    pipeline = row.run.pipeline.as_deref().unwrap_or_default(),
+                ),
+                _ => format!(
+                    "Its errors: mage logs {project} {id} --level error. After a fix: mage \
+                     runs retry {project} {id}.",
+                    project = args.positional(0),
+                    id = row.run.id
+                ),
+            });
         }
         show_text(&row.run, &blocks)
     })
@@ -860,29 +885,67 @@ fn run_status(connection: &mut Connection, id: i64) -> Option<String> {
         .map(|s| s.to_lowercase())
 }
 
-/// The first line of the last ERROR (or CRITICAL) message in a block's log of a run, for
-/// `mage health`; None when there is none or the logs are not local.
-pub fn last_error(
+/// How a block's failure in a run reads for `mage health`.
+pub struct Failure {
+    /// Whether `mage run` recorded the run: its error is in the block run, not in logs.
+    pub command_line: bool,
+    /// The error's line: for `mage run`, the exception line of the error its block run
+    /// keeps (I-1054); otherwise the first line of the last ERROR (or CRITICAL) message in
+    /// the block's log. None when there is none or the logs are not local.
+    pub error: Option<String>,
+}
+
+pub fn last_failure(
     connection: &mut Connection,
     project: &Project,
     run_id: i64,
     block: &str,
-) -> Option<String> {
-    let row = find_run_quiet(connection, project, run_id)?;
-    let folder = log_folder(project, &row).ok()?;
-    let entries = read_logs(&folder);
-    let entry = entries.iter().rev().find(|e| {
-        e.block.as_deref() == Some(block) && matches!(e.level.as_str(), "ERROR" | "CRITICAL")
-    })?;
-    let first: String = entry
-        .message
-        .lines()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or_default()
-        .chars()
-        .take(300)
-        .collect();
-    Some(first)
+) -> Failure {
+    let Some(row) = find_run_quiet(connection, project, run_id) else {
+        return Failure {
+            command_line: false,
+            error: None,
+        };
+    };
+    if command_line(&row) {
+        let error = block_runs(connection, run_id)
+            .ok()
+            .into_iter()
+            .flatten()
+            .find(|b| b.block.as_deref() == Some(block))
+            .and_then(|b| b.error)
+            .and_then(|e| {
+                e.lines()
+                    .find(|l| {
+                        !l.is_empty() && !l.starts_with([' ', '\t']) && !l.starts_with("Traceback")
+                    })
+                    .map(|l| l.chars().take(300).collect())
+            });
+        return Failure {
+            command_line: true,
+            error,
+        };
+    }
+    let error = log_folder(project, &row).ok().and_then(|folder| {
+        let entries = read_logs(&folder);
+        let entry = entries.iter().rev().find(|e| {
+            e.block.as_deref() == Some(block) && matches!(e.level.as_str(), "ERROR" | "CRITICAL")
+        })?;
+        Some(
+            entry
+                .message
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or_default()
+                .chars()
+                .take(300)
+                .collect(),
+        )
+    });
+    Failure {
+        command_line: false,
+        error,
+    }
 }
 
 fn find_run_quiet(connection: &mut Connection, project: &Project, id: i64) -> Option<RunRow> {
@@ -890,6 +953,14 @@ fn find_run_quiet(connection: &mut Connection, project: &Project, id: i64) -> Op
         .ok()?
         .into_iter()
         .next()
+}
+
+/// Whether `mage run` recorded the run (its metrics name the command line).
+fn command_line(row: &RunRow) -> bool {
+    row.metrics
+        .as_deref()
+        .and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok())
+        .is_some_and(|m| m.get("command_line").is_some())
 }
 
 /// What a run without log lines says, as `no_lines()` in `mage_ai/cli/runs.py`.

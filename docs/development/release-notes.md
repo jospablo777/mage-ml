@@ -28,6 +28,10 @@ new engine.
 
 ### Fixes
 
+- A failed `mage run` keeps each failed block's error (its own frames and the exception)
+  in the run's record: `mage runs show` prints it and has it in `--json` as `error`, after
+  the terminal's output is gone. `mage health` shows that error for runs of `mage run` and
+  points to `mage runs show`, not to `mage logs`, which has no lines for them.
 - Blocks get a logger in `mage run` too (`kwargs['logger']` was None there), and loggers
   take logging's `%` arguments (`logger.info('%d rows', n)` raised TypeError in triggered
   runs).
