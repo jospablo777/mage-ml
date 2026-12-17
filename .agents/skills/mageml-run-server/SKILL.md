@@ -35,7 +35,7 @@ without it, stored secrets can't be read.
 ## Who can sign in
 
 ```bash
-REQUIRE_USER_AUTHENTICATION=1
+REQUIRE_USER_AUTHENTICATION=1               # the default: sign-in is on
 DEFAULT_OWNER_EMAIL=<owner email>          # the first owner; otherwise admin@admin.com
 DEFAULT_OWNER_PASSWORD=<from a secret store>   # otherwise admin
 JWT_SECRET=<random, from a secret store>   # signs session cookies; the default is public
@@ -95,8 +95,8 @@ Running Docker and Kubernetes deployments: the deployment docs (`using-helm`,
 
 ## Gotchas
 
-- **`--host 0.0.0.0` without sign-in** gives anyone on the network the editor and the
-  terminal.
+- **`--host 0.0.0.0` with sign-in turned off** (`REQUIRE_USER_AUTHENTICATION=0`) gives anyone
+  on the network the editor and the terminal.
 - **SQLite is for one machine**: for a shared server, replicas or a network file system, use
   PostgreSQL.
 - **A second scheduler without the lease** (`MAGE_SCHEDULER_LEASE=off`, no `REDIS_URL`) runs
