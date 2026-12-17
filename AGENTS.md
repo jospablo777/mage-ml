@@ -79,6 +79,7 @@ install <project>` puts them in a user's project.
 | `mageml-sql-blocks` | Writes SQL blocks for PostgreSQL, DuckDB, Snowflake, BigQuery and other databases. |
 | `mageml-stream-pipeline` | Builds and runs streaming pipelines that process each message within seconds, from a source to sinks. |
 | `mageml-test-pipeline` | Tests pipelines with one @test per check, golden runs, change previews and pytest. |
+| `mageml-track-experiments` | Tracks and compares training runs with MLflow, linked by MageML to the pipeline runs that made them. |
 | `mageml-train-model` | Trains models in pipelines with leak-free splits, MLflow runs linked to MageML runs, and registered versions. |
 | `mageml-transform-data` | Writes transformations (dedup, joins, windows, reshapes, casts, incremental) in the right place and language. |
 | `mageml-triage-project` | Finds what is broken in a project right now and in what order to fix it, from the terminal. |
