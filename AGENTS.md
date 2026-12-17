@@ -86,6 +86,7 @@ install <project>` puts them in a user's project.
 | `mageml-r-packages` | Adds, pins and syncs the R packages R blocks use, with rv and rv.lock. |
 | `mageml-release-model` | Promotes and rolls back model versions, in the MLflow registry and in services that embed them. |
 | `mageml-repair-data` | Repairs bad or missing data in a destination by rerunning blocks, periods, partitions and dead letters. |
+| `mageml-reports` | Renders notebooks, Python or Quarto files to HTML on a schedule or after runs, read by role and emailed. |
 | `mageml-retrain-on-drift` | Starts a retraining pipeline when a monitor sees an output drift, with what failed passed as variables. |
 | `mageml-reuse-blocks` | Reuses one step across pipelines with shared blocks, replicas, templates and global data products. |
 | `mageml-review-pipeline` | Reviews or audits a pipeline or pull request with a checklist, each check with its evidence command. |

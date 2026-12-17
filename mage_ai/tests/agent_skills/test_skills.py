@@ -99,7 +99,6 @@ class SkillFormatTest(unittest.TestCase):
 # the skills ship in a release (the plan's stage 6).
 NOT_YET_WRITTEN = {
     'mageml-data-apps',
-    'mageml-reports',
     'mageml-share-data',
     'mageml-spark',
 }
