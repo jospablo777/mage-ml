@@ -18,6 +18,15 @@ with a later MageML; until then the documentation page is the guide.
 | Mixing languages in one pipeline | `mageml-polyglot-pipeline` | [polyglot-pipeline](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/polyglot-pipeline.md) |
 | Typed run variables | `mageml-variables` | [typed-run-variables](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/typed-run-variables.md) |
 | Retries, timeouts, concurrency, block resources | `mageml-configure-pipeline` | [resources](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/resources.md) |
+| Installing MageML, a new project | `mageml-setup-project` | [setup](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/setup.md) |
+| A project's folders and files | `mageml-project-layout` | [project-files](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/project-files.md) |
+| Designing a pipeline, data engineering patterns | `mageml-design-pipeline`, `mageml-data-engineering-patterns` | [pipeline-to-production](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/pipeline-to-production.md) |
+| Pipeline shapes and their costs | `mageml-pipeline-topologies` | [pipeline-shapes](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/pipeline-shapes.md) |
+| Table models: grain, facts, dimensions, history | `mageml-data-modeling` | [data-loading](https://github.com/jospablo777/mage-ml/blob/main/docs-md/design/data-loading.md) |
+| Transformations: dedup, joins, windows, incremental | `mageml-transform-data` | [retail-python](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/retail-python.md) |
+| pandas 3 blocks | `mageml-pandas` | [python-workers](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/python-workers.md) |
+| Converting scripts, notebooks and DAGs | `mageml-convert-code` | [importing-pipelines](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/importing-pipelines.md) |
+| Sample data, the playground, stream examples | `mageml-examples` | [playground](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/playground.md) |
 
 ## Environments
 
@@ -41,6 +50,13 @@ with a later MageML; until then the documentation page is the guide.
 | Amplitude: read, sync, stream, send | `mageml-amplitude` | [overview](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/amplitude/overview.md) |
 | APIs: REST, GraphQL, gRPC; MLflow and Feast servers (every endpoint) | `mageml-apis` | [load-api-data](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/load-api-data.md) |
 | Feast features | `mageml-feature-store` | [feast-features](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/feast-features.md) |
+| Exact types and values across languages and retries | `mageml-data-types`, `mageml-data-correctness` | [postgres-data-integrity](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/postgres-data-integrity.md) |
+| MySQL, Snowflake, ClickHouse | `mageml-mysql`, `mageml-snowflake`, `mageml-clickhouse` | [MySQL](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/databases/MySQL.md) |
+| Kafka and compatible brokers | `mageml-kafka` | [kafka-rust-destination](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/kafka-rust-destination.md) |
+| Change data capture | `mageml-cdc` | [postgres-log-based](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/postgres-log-based.md) |
+| Data lakes: partitioned Parquet, Delta, Iceberg | `mageml-data-lake` | [delta-rust-destination](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/delta-rust-destination.md) |
+| Schema changes, moving data between databases | `mageml-migrate-database` | [data-contracts](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/data-contracts.md) |
+| Repairing bad or missing data | `mageml-repair-data` | [overview](https://github.com/jospablo777/mage-ml/blob/main/docs-md/orchestration/backfills/overview.md) |
 
 ## Quality
 
@@ -87,6 +103,8 @@ with a later MageML; until then the documentation page is the guide.
 | Training, experiments, release rules | `mageml-train-model`, `mageml-evaluate-model`, `mageml-track-experiments` | [experiments](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/experiments.md) |
 | Model releases, rollouts, retraining on drift | `mageml-release-model`, `mageml-roll-out-model`, `mageml-retrain-on-drift` | [model-releases](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/model-releases.md) |
 | Model inference in pipelines and services | `mageml-model-inference` | [model-inference](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/model-inference.md) |
+| Designing an ML system | `mageml-design-ml-system` | [model-inference](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/model-inference.md) |
+| Model monitoring: drift, performance | `mageml-monitor-model` | [ml-monitoring](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/ml-monitoring.md) |
 
 ## Ship
 
@@ -105,6 +123,11 @@ with a later MageML; until then the documentation page is the guide.
 | Sign-in, roles, audit log | `mageml-secure-project` | [overview](https://github.com/jospablo777/mage-ml/blob/main/docs-md/production/authentication/overview.md) |
 | Alerts and external monitoring | `mageml-monitor-and-alert` | [alerting-slack](https://github.com/jospablo777/mage-ml/blob/main/docs-md/observability/alerting/alerting-slack.md) |
 | Disk use and cleaning | `mageml-free-disk-space` | [free-disk-space](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/developer-ux/free-disk-space.md) |
+| Fixing MageML itself, mage doctor | `mageml-troubleshoot` | [troubleshooting](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/troubleshooting.md) |
+| Upgrades between MageML versions and library majors | `mageml-migrate` | [updating-mage](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/updating-mage.md) |
+| Backups, upkeep, cleanup | `mageml-backup-and-restore`, `mageml-maintain-project` | [updating-mage](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/updating-mage.md) |
+| MageML on macOS and Linux | `mageml-run-on-macos`, `mageml-run-on-linux` | [setup](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/setup.md) |
+| Running streams: lag, repeats, dead letters | `mageml-operate-stream` | [introduction](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/streaming/introduction.md) |
 
 ## UI
 

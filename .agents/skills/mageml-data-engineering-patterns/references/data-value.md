@@ -5,7 +5,7 @@ chapter 5. Summaries in our words; MageML mappings are MageML's.
 
 | Pattern | The problem | In MageML | Watch out for |
 | --- | --- | --- | --- |
-| Static Joiner | Enrich records with a dataset that changes rarely (a dimension) | A transformer joining with a loaded dimension (Polars, SQL `JOIN`); streams: a `lookup:` transformer against PostgreSQL with a cache, or broadcast values | The dimension can change while you read; keep versions (slowly changing dimensions) when results must be reproducible; temporal joins pick the version as of the event |
+| Static Joiner | Enrich records with a dataset that changes rarely (a dimension) | A transformer joining with a loaded dimension (Polars, SQL `JOIN`); streams: a `lookup:` transformer against PostgreSQL with a cache, or broadcast values | The dimension can change while you read; keep versions (slowly changing dimensions, `mageml-data-modeling`) when results must be reproducible; temporal joins pick the version as of the event |
 | Dynamic Joiner | Join two moving datasets, such as two streams | Batch: join two upstream blocks; streams: temporal joins between a change stream kept as versions and an event stream | Memory and exactness trade off; late records on either side |
 | Wrapper | Keep the original record and add context beside it | Return the record inside an envelope (`{'payload': ..., 'loaded_at': ..., 'source': ...}`); CDC changes arrive with `_mage_*` fields | The entity's attributes split between payload and envelope; size grows |
 | Metadata Decorator | Add technical context without touching the record | Message headers or table columns reserved for metadata (`_mage_operation`, `_mage_commit_time`); run ids from `kwargs` | The storage must support the metadata layer you choose |

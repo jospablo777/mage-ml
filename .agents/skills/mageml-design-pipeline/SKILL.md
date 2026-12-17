@@ -73,7 +73,8 @@ join and language switch is a boundary where data is stored or converted.
 - For incremental loads, store the bookmark where a rerun can't skip or repeat rows (the
   integration's state, or the partition's dates).
 
-The patterns behind these choices: `mageml-data-engineering-patterns`.
+The patterns behind these choices: `mageml-data-engineering-patterns`. The tables' grain, keys
+and history: `mageml-data-modeling`.
 
 ## 6. Plan for bad data and failures
 
