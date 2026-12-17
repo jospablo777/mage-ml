@@ -1623,16 +1623,40 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
                     claimed_by=_claimant(),
                 )
 
+        with_block_runs = kwargs.get('pipeline_uuid') is not None and create_block_runs
+        if claim is None and with_block_runs:
+            return self._create_with_block_runs(kwargs)
         if claim is None:
             pipeline_run = super().create(**kwargs)
         else:
             pipeline_run = self._create_claimed(claim, kwargs)
             if pipeline_run is None:
                 return None
-        pipeline_uuid = kwargs.get('pipeline_uuid')
-        if pipeline_uuid is not None and create_block_runs:
+        if with_block_runs:
             pipeline_run.create_block_runs()
 
+        return pipeline_run
+
+    @classmethod
+    def _create_with_block_runs(cls, kwargs: Dict) -> 'PipelineRun':
+        """
+        The run and its block runs in one commit. The run was committed first: the
+        scheduler process read it before its block runs, created a second set, and both
+        ran; in the soak test a run's exporter wrote its rows four times and the run
+        failed (L-215). A run whose block runs fail to be created is kept without them,
+        as before, and the scheduler fails it with the error when it starts it.
+        """
+        kwargs.pop('commit', None)
+        session = db_connection.session
+        pipeline_run = cls(**kwargs)
+        try:
+            pipeline_run.save(commit=False)
+            session.flush()
+            pipeline_run.create_block_runs()
+        except Exception:
+            session.rollback()
+            super().create(**kwargs)
+            raise
         return pipeline_run
 
     @classmethod

@@ -123,6 +123,11 @@ returns or writes.
 
 ### Fixes
 
+- A run started by the API is written with its block runs, in one transaction. The run was
+  written first; a scheduler pass that read it in between made a second set of block runs,
+  both ran, and in the 72-hour soak test one run's exporter wrote its 1,000 rows four times,
+  then the run failed. Without Redis, the server and the scheduler took no lock against
+  each other here. Creating a run also takes one commit less (L-215).
 - The audit log's download has every event the filters match: it asked for 10,000 once and a
   longer log was cut without a word (L-110).
 - A server whose metadata database refuses its login stops at the start with the reason; it
