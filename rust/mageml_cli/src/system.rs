@@ -216,7 +216,7 @@ fn project_key(project: &Project) -> String {
         .and_then(|text| yaml_rust2::YamlLoader::load_from_str(&text).ok())
         .and_then(|docs| docs.first().cloned())
         .and_then(|doc| doc["project_uuid"].as_str().map(str::to_string));
-    uuid.unwrap_or_else(|| project.real_path.display().to_string())
+    uuid.unwrap_or_else(|| project.path.display().to_string())
 }
 
 fn scheduler(connection: &mut Connection, project: &Project) -> Item {

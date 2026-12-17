@@ -927,7 +927,7 @@ mod tests {
     fn the_overview_lists_each_pipeline_with_its_state() {
         let project = Project {
             path: std::path::PathBuf::from("/tmp/shop"),
-            real_path: std::path::PathBuf::from("/tmp/shop"),
+            given: std::path::PathBuf::from("/tmp/shop"),
             database: crate::project::Database::Sqlite("/tmp/x.db".into()),
         };
         let rows = vec![
@@ -1005,7 +1005,7 @@ mod tests {
         std::fs::write(folder.join("health.ans"), ansi(terminal.backend().buffer())).unwrap();
         let project = Project {
             path: std::path::PathBuf::from("/tmp/shop"),
-            real_path: std::path::PathBuf::from("/tmp/shop"),
+            given: std::path::PathBuf::from("/tmp/shop"),
             database: crate::project::Database::Sqlite("/tmp/x.db".into()),
         };
         let mut healthy = sample();

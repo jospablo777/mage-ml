@@ -13,10 +13,12 @@ pub enum Database {
 
 #[derive(Debug)]
 pub struct Project {
-    /// As given, made absolute (the form `MageML` stores in `repo_path`).
+    /// The real folder, links resolved, as `MageML` takes a project's path since 0.9.3
+    /// (L-048: a project opened through a link is its real folder; macOS /var is
+    /// /private/var).
     pub path: PathBuf,
-    /// With links resolved (macOS /var is /private/var).
-    pub real_path: PathBuf,
+    /// As given, made absolute: rows stored before 0.9.3 may carry this form.
+    pub given: PathBuf,
     pub database: Database,
 }
 
@@ -192,11 +194,11 @@ impl Project {
         if path.join("settings.yaml").is_file() {
             return Err(ProjectError::NeedsPython("the project platform".into()));
         }
-        let real_path = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        let database = database(&path)?;
+        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let database = database(&real)?;
         Ok(Project {
-            path,
-            real_path,
+            path: real,
+            given: path,
             database,
         })
     }
@@ -204,9 +206,9 @@ impl Project {
     /// The forms of the project's path its rows carry (`repo_path_forms`).
     pub fn path_forms(&self) -> Vec<String> {
         let mut forms = vec![self.path.to_string_lossy().to_string()];
-        let real = self.real_path.to_string_lossy().to_string();
-        if !forms.contains(&real) {
-            forms.push(real);
+        let given = self.given.to_string_lossy().to_string();
+        if !forms.contains(&given) {
+            forms.push(given);
         }
         forms
     }
