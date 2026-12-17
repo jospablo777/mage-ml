@@ -8,6 +8,16 @@ description: Installs R and rv and creates or repairs a project's R environment.
 R blocks need R (4.6 by default), rv (the package manager) and the project's R environment
 in `<project>/r`. Packages themselves: `mageml-r-packages`.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Add, pin, upgrade or remove an R package | `mageml-r-packages` |
+| Write the R block itself | `mageml-r-blocks` |
+| A whole fresh machine: uv, R, Rust, Docker | `mageml-setup-machine` |
+| R on a Mac or a Linux server, their specifics | `mageml-run-on-macos`, `mageml-run-on-linux` |
+| `mage doctor` reports something other than R | `mageml-troubleshoot` |
+
 ## Steps
 
 1. **Check what is there.** It prints the install command for whatever is missing:
@@ -57,6 +67,15 @@ Done when `mage r status` says R blocks can run.
 | `MAGE_RSCRIPT` | `Rscript` on `PATH`, then rig's | The Rscript that runs R blocks |
 | `MAGE_RV` | `rv` on `PATH` | The rv executable |
 | `MAGE_R_SYNC` | `check` | `check` stops R blocks when the library doesn't match `rv.lock`; `auto` runs `rv sync` first |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| R and rv are found | `mage r setup <project>` reports nothing missing |
+| The environment matches its lock | `mage r status <project>` shows the R version of `r/rproject.toml` and a library in step with `rv.lock` |
+| An R block runs | `mage run <project> <pipeline> --block-uuid <r block>` exits 0 |
+| Another machine can rebuild it | `r/rproject.toml` and `r/rv.lock` are committed; `r/rv/library` is not |
 
 ## Gotchas
 

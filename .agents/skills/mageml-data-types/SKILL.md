@@ -9,6 +9,17 @@ Types change at boundaries: loading from a database, crossing between languages,
 a database or a file. Each boundary has a setting that keeps them exact; the defaults favor
 compatibility with older pipelines, not exactness.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| pandas 3 or Polars 2 behavior | `mageml-pandas`, `mageml-polars` |
+| Prove counts and totals match the source | `mageml-data-correctness` |
+| One database's type mapping | The database's skill (`mageml-postgres`, `mageml-duckdb`, `mageml-mysql`, `mageml-snowflake`, `mageml-clickhouse`) |
+| Values that cross between Python, R and Rust | `mageml-polyglot-pipeline` |
+| State the types as a rule on a block's output | `mageml-data-quality` (contracts) |
+| Garbled text | [references/encodings.md](references/encodings.md) |
+
 ## Loading from a database (Python)
 
 Checked here with PostgreSQL (`numeric(10,2)`, `bigint`, a NULL `int`, `timestamptz`, `date`,
@@ -94,3 +105,28 @@ def test_amounts_are_exact_decimals(output, *args) -> None:
 ```
 
 Totals reconciled with the source (`mageml-data-correctness`) catch what a type check misses.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Money is exact | A `@test` finds only `Decimal` values in amount columns (the test above) |
+| Large integers kept every digit | One id above 2^53 read back from the destination equals the source's, digit for digit |
+| Missing integers stayed integers | The column's dtype is `Int64` or an Arrow integer, not `float64` |
+| Times kept their zone | One timestamp read back equals the source's instant, and its dtype has a time zone |
+| The destination's types are chosen | The table was created with explicit types, or `overwrite_types` names them |
+
+## Gotchas
+
+- **Totals differ by cents.** Cause: decimals went through `float64`. Fix:
+  `exact_types=True` on the load, `exact_numbers: true` on the SQL block.
+- **An id's last digits changed** (`9007199254740993` became `...992`). Cause: the
+  column had a NULL and became `float64`. Fix: `exact_types=True`, or `Int64`.
+- **A column is missing in the destination.** Cause: `day`, `date`, `name`, `value` or
+  `status` was written as `_day`, ... Fix: `allow_reserved_words=True`.
+- **Epoch numbers are 1,000 times too small.** Cause: pandas 3 parses times as
+  microseconds, and `astype('int64')` returns the stored unit. Fix: `mageml-pandas`.
+- **A time moved by hours.** Cause: a timestamp without a zone was read as local time by
+  one system and as UTC by another. Fix: zoned timestamps, stored in UTC.
+- **Types look right and the data is still wrong.** A type check doesn't count rows:
+  reconcile totals with the source (`mageml-data-correctness`).

@@ -14,6 +14,17 @@ instead of reloading tables. MageML reads it two ways:
 | A stream with a change source (`postgres`, `mysql`, `mongodb`) | Changes should arrive within seconds, or feed other sinks | `mageml-stream-pipeline` |
 | **Ingestion** page | Copy PostgreSQL or MySQL into PostgreSQL or ClickHouse and keep it in step, from the UI | `mageml-guide-ui` |
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| The sync that uses `LOG_BASED` | `mageml-data-integration` |
+| The stream that reads changes | `mageml-stream-pipeline` |
+| PostgreSQL slots and publications in depth | `mageml-postgres` |
+| MySQL and MariaDB binlog settings | `mageml-mysql` |
+| A ClickHouse mirror | `mageml-clickhouse` |
+| A change stream that lags or stopped | `mageml-operate-stream` |
+
 ## What each source needs
 
 | Source | Server settings | Rights and objects |
@@ -43,6 +54,16 @@ Guides with a run each: PostgreSQL, MySQL, SQL Server, MongoDB and DynamoDB log-
 Insert, update and delete one row each in the source, run the sync (or watch the stream),
 and look for the three changes in the destination. Then compare counts per table
 (`mageml-data-correctness`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The source is ready | The server settings and rights of the table above are in place, checked with the source's own queries |
+| All three kinds of change arrive | One insert, one update and one delete in the source appear in the destination |
+| It continues after a stop | Stopped and started again, it reads from its saved position: no gap, no second copy |
+| The log won't fill the disk | An alert watches the slot's lag or the log's size, and unused slots are dropped |
+| Counts match | Per table, the destination's count equals the source's (`mageml-data-correctness`) |
 
 ## Gotchas
 

@@ -13,6 +13,16 @@ The project's R environment is an rv project in `<project>/r`:
 | `r/rv.lock` | The exact versions installed | yes |
 | `r/rv/library` | The installed packages | no (git-ignored) |
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| R or rv is missing, or the environment won't build | `mageml-r-environment` |
+| Use the package in a block | `mageml-r-blocks` |
+| Python packages | `mageml-python-environments` |
+| Rust crates | `mageml-rust-environment` |
+| Packages for a report or a Shiny app | `mageml-reports`, `mageml-data-apps` |
+
 ## Add a package
 
 Either through MageML (from anywhere) or with rv in the `r` folder:
@@ -51,6 +61,15 @@ mage r sync <project>
 Until then, R blocks stop with "The R library ... is not synced with rv.lock". In a
 deployment where installing on start is fine, `MAGE_R_SYNC=auto` syncs before the first R
 block.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The package is installed and locked | `r/rproject.toml` names it and `r/rv.lock` has its version; both are committed |
+| The library matches the lock | `mage r status <project>` reports the library in step, and `mage r sync <project>` changes nothing |
+| The block loads it | `mage run <project> <pipeline> --block-uuid <block>` passes with `library(<package>)` |
+| An upgrade changed no result | After `rv upgrade`, the pipeline's tests pass and `mage golden compare <project> <pipeline>` exits 0 |
 
 ## Gotchas
 

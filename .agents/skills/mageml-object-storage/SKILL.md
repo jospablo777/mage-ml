@@ -9,6 +9,18 @@ A bucket is not a filesystem: listing costs a request per 1,000 keys, there are 
 folders, and an object is replaced whole. Lay files out so each run reads and writes its
 own prefix, and read many files with a scanner that skips what the query doesn't need.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| The profile, its credentials and TLS | `mageml-connect-data` |
+| Tables on files: partitions, Delta, Iceberg | `mageml-data-lake` |
+| Write a block's result, safe to rerun | `mageml-export-data` |
+| SQL over the files | `mageml-duckdb` |
+| IBM Cloud Object Storage specifics | `mageml-ibm-cloud` |
+| Copy every new file into a destination | `mageml-data-integration` |
+| MageML's own outputs in a bucket | `mageml-run-server` |
+
 ## Connect
 
 One `io_config.yaml` profile per store; credentials from secrets (`mageml-connect-data`):
@@ -124,6 +136,16 @@ rows), not in a local file: then a restored or rerun destination and its record 
 mage run <project> <pipeline> --var day=2026-01-31
 mage outputs show <project> <pipeline> load_orders
 ```
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The profile reaches the bucket | A loader that reads one known object passes with `mage run <project> <pipeline> --block-uuid <block>` |
+| A run owns its prefix | The run writes under its period (`day=<day>/`), and a rerun leaves the same objects, not more |
+| Reads skip what they don't need | The block scans (`scan_parquet`, `read_parquet` with a glob and a filter) and does not load whole objects to filter them |
+| No key is in a file | Credentials come from a secret, an environment variable or the machine's role |
+| The data is what was written | `mage outputs show <project> <pipeline> <block>` of a block that reads it back has the same rows and types |
 
 ## Gotchas
 

@@ -9,6 +9,16 @@ Rust blocks need a C toolchain, Rust (through rustup) and the project's Cargo wo
 `<project>/rust`. MageML's Docker image has all of it, prebuilt. Writing blocks:
 `mageml-rust-blocks`.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Write the Rust block itself | `mageml-rust-blocks` |
+| A whole fresh machine: uv, R, Rust, Docker | `mageml-setup-machine` |
+| The build folder fills the disk | `mageml-free-disk-space` |
+| Rust blocks inside an exported service | `mageml-export-service` |
+| Builds in CI | `mageml-ci-cd` |
+
 ## Steps
 
 1. **C toolchain**: macOS `xcode-select --install`; Debian and Ubuntu
@@ -62,6 +72,16 @@ A first build takes about 1.3 GB. Deleting the target folder is safe; the next b
 compiles Polars again. `mage storage show` reports its size.
 
 In CI, cache the target folder between runs keyed on `rust/Cargo.lock`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The toolchain is found | `mage rust status <project>` reports cargo, the C toolchain and the workspace |
+| Every block builds | `mage rust build <project>` exits 0 |
+| A second build is fast | Run again without changes, it finishes in seconds: the cache is used |
+| Another machine can rebuild it | `rust/Cargo.toml`, `rust/Cargo.lock` and `rust/rust-toolchain.toml` are committed; `rust/.mage/` is not |
+| The server finds cargo | A triggered run of a Rust block passes, not only `mage run` from your shell |
 
 ## Gotchas
 

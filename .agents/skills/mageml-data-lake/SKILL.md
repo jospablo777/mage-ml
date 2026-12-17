@@ -16,6 +16,17 @@ Three levels, each adding guarantees:
 Choose Delta or Iceberg when tables are updated (merges, deletes), read while written, or
 need history; plain Parquet when each period is written once.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Read and write single files in a bucket | `mageml-object-storage` |
+| The Delta and Iceberg stream sinks | `mageml-stream-pipeline`, `mageml-kafka` |
+| Tables on a Spark cluster | `mageml-spark` |
+| Share a Delta table with outsiders | `mageml-share-data` |
+| Query the files with SQL or Polars | `mageml-duckdb`, `mageml-polars` |
+| Grain, keys and history of the tables | `mageml-data-modeling` |
+
 ## Delta in batch
 
 ```python
@@ -60,6 +71,16 @@ can write each message exactly once from Kafka. Batch writes to Iceberg go throu
 Block outputs can live in object storage too: `remote_variables_dir: s3://bucket/prefix`
 (or `gs://`) in the project's `metadata.yaml`, beside `variables_dir`. That stores MageML's
 copies; your lake tables are written by exporters.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The level fits the need | Plain Parquet where each period is written once; Delta or Iceberg where rows are updated or read while written |
+| A rerun replaces its period | After running one period twice, a count of that period is unchanged |
+| Readers skip partitions | A query filtered on the partition column reads only its folders (`.explain()` in Polars, `EXPLAIN` in DuckDB) |
+| Files are a sane size | A listing of one partition shows files of about 100 MB to 1 GB, not thousands of small ones |
+| Upkeep is scheduled | Compaction and the removal of old versions run as a pipeline with a trigger |
 
 ## Gotchas
 

@@ -9,6 +9,18 @@ An API call fails in ways a database read doesn't: rate limits, pages, tokens th
 answers that change between calls. A block that calls one needs timeouts, retries that wait
 as the server says, every page read once, and credentials from secrets.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Amplitude | `mageml-amplitude` |
+| Feast features and MLflow runs from blocks | `mageml-feature-store`, `mageml-track-experiments` |
+| Another system starts a pipeline over HTTP | `mageml-triggers` |
+| A pipeline that answers HTTP requests | `mageml-export-service` |
+| Copy an API into a destination with no code | `mageml-data-integration` |
+| Where the token is stored | `mageml-connect-data` |
+| Retries and timeouts as pipeline settings | `mageml-configure-pipeline` |
+
 ## Pick the tool
 
 | Need | Use |
@@ -168,6 +180,17 @@ mage outputs show <project> <pipeline> load_orders
 
 Count rows against the API's own total (`X-Total-Count`, a `total` field) for the day,
 and run the day twice: the outputs must match.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every page was read once | The loader's row count equals the API's total for the window, and the key has no duplicates |
+| Calls are bounded | Every request has a `timeout=`, and retries cover only 429, 5xx and dropped connections |
+| A rerun gives the same window | The window comes from a run variable (`--var day=`), not from the clock |
+| The raw answer is kept | The pages of the run are under `raw/<source>/day=<day>/` before parsing |
+| The token is a secret | No key or token is in the block or in `io_config.yaml` as text |
+| A send can't double | Each `POST` carries an idempotency key the API honors, or the send is not retried |
 
 ## Gotchas
 
