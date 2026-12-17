@@ -101,6 +101,7 @@ install <project>` puts them in a user's project.
 | `mageml-sanitize-data` | Keeps personal data out of sight and out of development, with column tags, masking by role and masked samples. |
 | `mageml-secure-project` | Secures a MageML project and server with sign-in, roles, secrets, exposure limits and an audit log. |
 | `mageml-setup-project` | Installs MageML with uv, creates a project and starts the server. |
+| `mageml-share-data` | Shares datasets with outsiders through Delta Sharing, with a token per recipient and tagged columns left out. |
 | `mageml-snowflake` | Uses Snowflake from SQL and Python blocks, with key-pair sign-in, upstream tables, exports and upserts. |
 | `mageml-sql-blocks` | Writes SQL blocks for PostgreSQL, DuckDB, Snowflake, BigQuery and other databases. |
 | `mageml-stream-pipeline` | Builds and runs streaming pipelines that process each message within seconds, from a source to sinks. |
