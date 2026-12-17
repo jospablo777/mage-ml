@@ -15,6 +15,17 @@ Code is in Git. What Git doesn't hold must be backed up, together, from the same
 | Files pipelines own | DuckDB files, `.mage/` (promotions, release logs) | Whatever only they hold |
 | Destinations | Your warehouse and storage | Their own backups, not MageML's |
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Code, which Git holds | `mageml-version-control` |
+| Repair wrong rows in a destination | `mageml-repair-data` |
+| Move the metadata database to another engine | `mageml-migrate-database` |
+| Before an upgrade | `mageml-migrate`, `mageml-maintain-project` |
+| An exported service's own history | `mageml-operate-service` |
+| Free space the backups or outputs take | `mageml-free-disk-space` |
+
 ## Back up
 
 ```bash
@@ -48,6 +59,17 @@ folder and database, start with `DISABLE_AUTO_BROWSER_OPEN=1`, `MAGE_DATA_DIR` a
 `MAGE_DATABASE_CONNECTION_URL` pointing at the copies, and run the checks above. Turn
 triggers off first (`mage triggers off`) so the drill doesn't run pipelines against
 production.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The database and the key are backed up together | One backup holds the metadata database and `secrets/`, from the same moment |
+| The backup can be read | It was restored once to a scratch server (the drill), not only written |
+| Secrets survive a restore | On the restored server, `mage secrets list <project>` names them and a block that uses one connects |
+| Triggers survive | `mage triggers list <project>` on the restored server shows them |
+| It runs by itself | The backup is scheduled, and an alert fires when it fails or is older than a day |
+| The code matches | The project is checked out at the commit of the backup's moment |
 
 ## Gotchas
 

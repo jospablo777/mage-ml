@@ -8,6 +8,17 @@ description: Keeps a MageML project healthy over months, with upgrades, cleanup,
 A project gathers outputs, logs, environments and triggers nobody uses. A short routine
 keeps it lean and current.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| An incident, not routine | `mageml-triage-project`, `mageml-troubleshoot` |
+| The disk is full now | `mageml-free-disk-space` |
+| Upgrade across MageML or library versions | `mageml-migrate` |
+| Backups | `mageml-backup-and-restore` |
+| Rotate credentials and review access | `mageml-secure-project` |
+| Slow pipelines | `mageml-optimize-pipeline` |
+
 ## Monthly routine
 
 ```bash
@@ -38,6 +49,17 @@ mage tui <project>                             # every pipeline's state at a gla
    blocks; `mage r status` for R.
 3. A golden comparison for each important pipeline (`mageml-migrate`).
 4. `mage agents install <project>` for the new skills.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Nothing must be fixed | `mage doctor` exits 0 |
+| The release is current, or the gap is known | `mage upgrade-check` was read |
+| Old outputs and logs are bounded | `mage storage show --project <project>` was read, and retention is set so they don't grow without limit |
+| Skills match MageML | `mage agents check <project>` exits 0 |
+| Dead pipelines are decided | Each pipeline with no run in months has an owner's answer: keep or delete |
+| Secrets were rotated on schedule | The rotation date of each credential is recorded |
 
 ## Gotchas
 

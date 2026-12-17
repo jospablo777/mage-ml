@@ -9,6 +9,17 @@ MageML publishes wheels for Linux x86_64 and arm64 with glibc 2.28 or newer (Deb
 Ubuntu 20.04, RHEL 8 and later). Musl distributions (Alpine) have no wheels; use a glibc
 image.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Install MageML and create a project | `mageml-setup-project`, `mageml-setup-machine` |
+| The server for a team: database, proxy, sign-in | `mageml-run-server` |
+| Lock it down | `mageml-secure-project` |
+| The disk fills | `mageml-free-disk-space` |
+| R or Rust on the machine | `mageml-r-environment`, `mageml-rust-environment` |
+| It doesn't start | `mageml-troubleshoot` |
+
 ## Install
 
 ```bash
@@ -65,6 +76,16 @@ WantedBy=multi-user.target
   object storage need no system packages.
 - An ODBC route to SQL Server (`mage-ml[mssql-odbc]`) needs unixODBC and a driver; FreeTDS's
   (`sudo apt install tdsodbc unixodbc`) works.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| It runs as a service | `systemctl status <unit>` shows it active, and it comes back after a reboot |
+| It runs as its own user | The unit's `User=` owns the project and the data folder and nothing else |
+| Secrets are not in the unit | They are in an `EnvironmentFile` only root and the service user can read |
+| It finds its tools | Under systemd, `mage doctor <project>` finds uv, R and cargo: a triggered run of each block language passes |
+| Limits protect the machine | The unit or container sets memory and CPU limits, and the project's `resources` budget fits inside them |
 
 ## Gotchas
 

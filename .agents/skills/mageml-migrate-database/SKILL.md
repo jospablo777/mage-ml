@@ -5,6 +5,17 @@ description: Changes table schemas without breaking pipelines, and moves data or
 
 # Change schemas and move databases
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Upgrade MageML or a library | `mageml-migrate` |
+| Copy tables between systems on a schedule | `mageml-data-integration` |
+| Back up before moving anything | `mageml-backup-and-restore` |
+| Contracts that catch breaking changes | `mageml-data-quality` |
+| Write to the changed table | `mageml-export-data` |
+| Types that differ between the two databases | `mageml-data-types` |
+
 ## Change a table that pipelines use: expand, backfill, contract
 
 Never rename or drop in one step what readers use. Three steps, each deployed and checked:
@@ -49,6 +60,16 @@ path is a fresh start:
 5. Keep the SQLite file for run history.
 
 Copying the tables with an outside tool is untested; try it on copies first.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| No reader broke | Each step (expand, backfill, contract) left every pipeline that reads the table passing |
+| Breaking changes were declared | `mage contract-compat <project> <contract> --base origin/main` exits 0, or the major version was raised |
+| The backfill is complete | A count shows no row with the new column unset before the old one is removed |
+| Moved data is equal | Counts and totals per table match between the old and the new database |
+| The old is kept until proven | The old column, table or database stays until the new one ran in production for a period |
 
 ## Gotchas
 

@@ -5,6 +5,17 @@ description: Finds what fills the disk on a MageML machine and frees it safely, 
 
 # Free disk space
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Routine upkeep before the disk fills | `mageml-maintain-project` |
+| Outputs and logs in object storage instead | `mageml-run-server` |
+| The Rust build cache's settings | `mageml-rust-environment` |
+| A slot that keeps the database's log | `mageml-postgres`, `mageml-cdc` |
+| A full disk already broke something | `mageml-troubleshoot` |
+| Back up before deleting state | `mageml-backup-and-restore` |
+
 ## Measure first
 
 ```bash
@@ -55,6 +66,16 @@ mage storage clean --area rust_builds --all         # also shared Rust dependenc
 
 Remote block outputs (`remote_variables_dir: s3://...`) move outputs off the machine; set a
 lifecycle rule on the bucket (`mageml-object-storage`). Routine upkeep: `mageml-maintain-project`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| You know what takes the room | `mage storage show --project <project> --items` was read before anything was deleted |
+| Only safe things went | Each clean ran with `--dry-run` first, and nothing a run or a rollback needs was removed |
+| Space is back | `df -h` shows the free space, with the number before and after |
+| MageML still works | `mage doctor <project>` reports no problem, and a pipeline run passes |
+| It won't fill again | Retention for outputs and logs is set, and something alerts before the disk is full |
 
 ## Gotchas
 

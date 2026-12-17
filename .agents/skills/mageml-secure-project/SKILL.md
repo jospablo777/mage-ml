@@ -8,6 +8,18 @@ description: Secures a MageML project and server with sign-in, roles, secrets, e
 Most exposure comes from four places: a server others can reach, accounts with more rights
 than they need, credentials in files, and personal data in outputs. Check each.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Personal data: tags, masks, masked samples | `mageml-sanitize-data` |
+| Profiles and where each secret is stored | `mageml-connect-data` |
+| The server's proxy, database and sign-in setup | `mageml-run-server` |
+| What is committed and what is ignored | `mageml-version-control` |
+| Back up the secrets key | `mageml-backup-and-restore` |
+| Rotate secrets as routine | `mageml-maintain-project` |
+| Tokens for shared data | `mageml-share-data` |
+
 ## Who can reach it
 
 | Check | Setting |
@@ -66,6 +78,17 @@ days (`MAGE_AUDIT_LOG_RETENTION_DAYS`). Reads are not recorded.
 
 Exported services need `MAGE_SERVICE_TOKEN` when reachable from other hosts, and
 `MAGE_SERVICE_READ_TOKEN` for read-only clients (`mageml-operate-service`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| It answers only where intended | From an outside machine the port is closed or reached only through the proxy |
+| Sign-in is on, and the default owner is changed | `REQUIRE_USER_AUTHENTICATION` is not `0`, and `admin@admin.com` with `admin` can't sign in |
+| Sessions can't be forged | `JWT_SECRET` is set from a secret store |
+| Roles are the least needed | The user list has few owners and admins, and each editor needs to edit |
+| No credential is in a file | `git grep -n -i -E "password|token|secret|api_key"` shows only `mage_secret_var`, `env_var` or cloud secret calls |
+| Actions are recorded | The audit log shows who changed what, and someone can read it |
 
 ## Gotchas
 

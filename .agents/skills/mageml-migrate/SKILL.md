@@ -16,6 +16,17 @@ mage run <project> <pipeline> --var day=2026-01-31
 mage golden compare <project> <pipeline>       # exit 1 names the block whose output changed
 ```
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Change table schemas, or move the metadata database | `mageml-migrate-database` |
+| Turn a script, notebook or DAG into a pipeline | `mageml-convert-code` |
+| What pandas 3 and Polars 2 changed | `mageml-pandas`, `mageml-polars` |
+| DuckDB versions and file formats | `mageml-duckdb` |
+| Back up before upgrading | `mageml-backup-and-restore` |
+| Keep a library's old major for some blocks | `mageml-python-workers` |
+
 ## MageML versions
 
 1. Read the upgrade notes of every release between yours and the target:
@@ -58,6 +69,16 @@ the worker's lock pins the old major, and frames cross as Arrow.
 Rewrite one block at a time, keep its name and output columns, and compare: the golden
 check says whether the new block's output equals the old one's. Measure speed before and
 after (`mageml-optimize-pipeline`); a rewrite that is not faster isn't worth keeping.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The before was recorded | `mage golden record <project> <pipeline>` ran before the change, on a fixed day |
+| The after is equal | `mage golden compare <project> <pipeline>` exits 0 after it, on the same day |
+| Differences are explained | Each block the compare names has its cause found and was fixed, or accepted in writing |
+| It was done in steps | One version or one language at a time, each compared |
+| The way back exists | A backup and the old lock files allow returning to the previous state |
 
 ## Gotchas
 

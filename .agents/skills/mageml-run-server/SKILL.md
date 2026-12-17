@@ -9,6 +9,19 @@ description: Runs the MageML server for a team, with its database, data folder, 
 defaults fit. For a team, decide five things: who can reach it, where its state lives,
 who can sign in, how it sits behind a proxy, and how it is watched and upgraded.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A first install on your own machine | `mageml-setup-project` |
+| systemd, users and limits on Linux; a Mac's specifics | `mageml-run-on-linux`, `mageml-run-on-macos` |
+| Sign-in, roles, exposure and the audit log | `mageml-secure-project` |
+| Back up and restore its state | `mageml-backup-and-restore` |
+| The server won't start, or pages fail behind the proxy | `mageml-troubleshoot` |
+| How its parts fit together | `mageml-architecture` |
+| Run pipelines without a server at all | `mageml-export-service` |
+| Move its metadata to PostgreSQL | `mageml-migrate-database` |
+
 ## Start it
 
 ```bash
@@ -92,6 +105,17 @@ and `Connection` headers, and allow long-lived connections (nginx: `proxy_read_t
 
 Running Docker and Kubernetes deployments: the deployment docs (`using-helm`,
 `using-terraform`) and `mageml-export-service` for pipelines that run without the server.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| It answers where intended, and only there | `mage status <project>` shows the server; from another machine it is reachable through the proxy and not directly |
+| Its state is on durable storage | `mage config <project>` shows the data folder and a PostgreSQL metadata database, neither on a network drive for SQLite |
+| Sign-in is on and the default password is gone | `admin@admin.com` with `admin` can't sign in |
+| The scheduler runs, once | `mage status <project>` shows one scheduler with a recent heartbeat |
+| It is watched | Something checks `/api/status` and alerts when it fails |
+| An upgrade was rehearsed | The upgrade steps ran on a copy first, after a backup |
 
 ## Gotchas
 

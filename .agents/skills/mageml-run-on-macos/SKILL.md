@@ -8,6 +8,17 @@ description: Runs MageML on a Mac, with Apple silicon installs, R and Rust, slee
 MageML publishes wheels for macOS on Apple silicon (macOS 12 or newer). Most work runs as
 on Linux; the differences below are the ones that bite.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Install MageML and create a project | `mageml-setup-project`, `mageml-setup-machine` |
+| R or Rust on the Mac | `mageml-r-environment`, `mageml-rust-environment` |
+| The disk fills | `mageml-free-disk-space` |
+| A server for a team | `mageml-run-server`, on Linux |
+| It doesn't start | `mageml-troubleshoot` |
+| Build a service image for other machines | `mageml-export-service`, `mageml-operate-service` |
+
 ## Install
 
 ```bash
@@ -53,6 +64,16 @@ in a run's logs is often sleep: `pmset -g log | grep -i sleep` shows when.
   don't override it with `extra_hosts`).
 - **Gatekeeper** blocks a binary downloaded with a browser (it carries the quarantine
   flag); installs through uv, Homebrew or `curl` don't carry it.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| MageML runs | `mage doctor <project>` reports no problem, and a pipeline run passes |
+| A long run survives sleep | It ran under `caffeinate -i`, or the Mac is set not to sleep, and its duration has no gap |
+| Containers have room | Docker Desktop's memory is above what the test services need together |
+| Images match their hosts | Services built here for amd64 hosts set `platforms: [linux/amd64]` |
+| The disk has room for builds | `mage storage show --project <project>` was read before a large Rust build |
 
 ## Gotchas
 
