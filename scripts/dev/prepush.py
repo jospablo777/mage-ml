@@ -168,13 +168,34 @@ def docs_links() -> bool:
 
 
 def services_of(folder: str) -> str:
-    """The compose services a test folder needs, as far as its name says: the service of
-    the same name (`?` when none has it: look in the CI workflow's groups), and toxiproxy
-    for its network cuts."""
+    """The compose services a test folder needs: the service of the same name, or else the
+    services of the CI group that runs the folder (it printed `?` there), and toxiproxy for
+    its network cuts. `?` only when neither names it."""
+    import yaml
+
     compose = (ROOT / 'integration_tests' / 'compose.yaml').read_text(encoding='utf-8')
     names = set(re.findall(r'^  ([a-z0-9][a-z0-9_-]*):\s*$', compose, re.MULTILINE))
-    wanted = [folder.replace('_', '-') if folder.replace('_', '-') in names else '?']
-    if (ROOT / 'integration_tests' / folder / 'test_network_cut.py').exists():
+    wanted = []
+    if folder.replace('_', '-') in names:
+        wanted.append(folder.replace('_', '-'))
+    else:
+        workflow = yaml.safe_load(
+            (ROOT / '.github' / 'workflows' / 'build_and_test.yml').read_text(encoding='utf-8'))
+        for job in (workflow.get('jobs') or {}).values():
+            for group in (((job or {}).get('strategy') or {}).get('matrix') or {}).get(
+                    'include') or []:
+                if f'integration_tests/{folder}' in str(group.get('tests') or '').split():
+                    wanted += [n for n in str(group.get('services') or '').split()
+                               if n not in wanted]
+        # A group runs many folders: keep the services this folder's tests name.
+        code = ' '.join(
+            path.read_text(encoding='utf-8', errors='replace').lower()
+            for path in (ROOT / 'integration_tests' / folder).rglob('*.py')
+        )
+        named = [n for n in wanted if n.replace('-', '_') in code or n in code]
+        wanted = named or wanted or ['?']
+    if (ROOT / 'integration_tests' / folder / 'test_network_cut.py').exists() and \
+            'toxiproxy' not in wanted:
         wanted.append('toxiproxy')
     return ' '.join(wanted)
 
