@@ -54,6 +54,9 @@ since the last good run. Then fix the cause and rerun only what failed.
    mage reproduce <project> <pipeline> <run_id>
    ```
 
+   Reading `run-diff` and `reproduce` results, and their limits:
+   [references/reproduce.md](references/reproduce.md).
+
 6. **Fix the cause**, then rerun what failed. For a triggered run (the server must be
    running), retry it in place; for a `mage run`, run the pipeline again:
 
