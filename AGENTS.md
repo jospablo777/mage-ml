@@ -51,6 +51,7 @@ install <project>` puts them in a user's project.
 | `mageml-model-inference` | Scores data with trained models in Python, R or Rust blocks, in batch pipelines or behind HTTP. |
 | `mageml-monitor-and-alert` | Alerts people when pipelines fail, run late or produce stale data, through Slack, email and other channels. |
 | `mageml-object-storage` | Reads and writes files on S3, GCS, Azure Blob, IBM COS, MinIO and R2 from Python, R, Rust and DuckDB. |
+| `mageml-operate-service` | Deploys, watches, scales and rolls back exported pipeline services on Docker or Kubernetes. |
 | `mageml-optimize-pipeline` | Makes a slow or memory-heavy pipeline faster, measuring before and after. |
 | `mageml-pandas` | Writes pandas blocks for pandas 3 in MageML, with pandas 2 in a worker when a library needs it. |
 | `mageml-pipeline-topologies` | Names the seven pipeline shapes and what each costs, from MageML's shape study. |
