@@ -63,6 +63,7 @@ with a later MageML; until then the documentation page is the guide.
 | Feature | Skill | Docs |
 | --- | --- | --- |
 | @test checks, golden runs, change previews | `mageml-test-pipeline` | [change-previews](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/change-previews.md) |
+| Code standards: blocks, types, errors, logs, linters | `mageml-engineering-practices` | [logging](https://github.com/jospablo777/mage-ml/blob/main/docs-md/observability/logging.md) |
 | Reviews and audits: a checklist with evidence commands, anti-patterns | `mageml-review-pipeline` | [cli](https://github.com/jospablo777/mage-ml/blob/main/docs-md/cli/index.md) |
 | Robustness: a guard per failure mode, approval steps, tests that force each failure | `mageml-robustness` | [approval-steps](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/approval-steps.md) |
 | Data contracts and quarantine | `mageml-data-quality` | [data-contracts](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/data-contracts.md) |

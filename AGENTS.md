@@ -47,6 +47,7 @@ install <project>` puts them in a user's project.
 | `mageml-design-pipeline` | Designs a pipeline from its requirements before any file is written. |
 | `mageml-document-pipeline` | Writes a pipeline's README from facts the project already holds, in Markdown or Quarto, with images. |
 | `mageml-duckdb` | Uses DuckDB in SQL, Python, R and Rust blocks, over its files and Parquet, CSV or S3. |
+| `mageml-engineering-practices` | Applies software engineering to pipeline code with clear blocks, types, errors, logs, linters and tests. |
 | `mageml-evaluate-model` | Decides whether a model is good enough with metrics, intervals and release rules that gate its promotion. |
 | `mageml-examples` | Tries a MageML feature on sample data, with the retail dataset, stream examples and local mocks. |
 | `mageml-export-data` | Writes block results to tables, files, object storage, Delta tables, streams and syncs, safe to rerun. |
