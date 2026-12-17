@@ -82,6 +82,7 @@ with a later MageML; until then the documentation page is the guide.
 | Approval steps | `mageml-human-review` | [approval-steps](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/approval-steps.md) |
 | Run records, reproduce, run-diff | `mageml-debug-run` | [run-records](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/run-records.md) |
 | Run timeline, compilation, block fusion | `mageml-optimize-pipeline` | [compilation](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/compilation.md) |
+| Spark over Spark Connect: batch blocks, streams on Structured Streaming | `mageml-spark` | [spark-streams](https://github.com/jospablo777/mage-ml/blob/main/docs-md/production/spark-streams.md) |
 | Heavy blocks on Kubernetes or Ray | `mageml-heavy-compute` | [heavy-block-on-kubernetes](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/heavy-block-on-kubernetes.md) |
 
 ## Look

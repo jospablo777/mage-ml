@@ -103,6 +103,7 @@ install <project>` puts them in a user's project.
 | `mageml-setup-project` | Installs MageML with uv, creates a project and starts the server. |
 | `mageml-share-data` | Shares datasets with outsiders through Delta Sharing, with a token per recipient and tagged columns left out. |
 | `mageml-snowflake` | Uses Snowflake from SQL and Python blocks, with key-pair sign-in, upstream tables, exports and upserts. |
+| `mageml-spark` | Uses a Spark cluster from MageML over Spark Connect, for batch blocks and for streams on Structured Streaming. |
 | `mageml-sql-blocks` | Writes SQL blocks for PostgreSQL, DuckDB, Snowflake, BigQuery and other databases. |
 | `mageml-stream-pipeline` | Builds and runs streaming pipelines that process each message within seconds, from a source to sinks. |
 | `mageml-test-pipeline` | Tests pipelines with one @test per check, golden runs, change previews and pytest. |

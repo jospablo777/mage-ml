@@ -97,9 +97,7 @@ class SkillFormatTest(unittest.TestCase):
 
 # Skills of the catalog that others already name, not written yet; it must be empty before
 # the skills ship in a release (the plan's stage 6).
-NOT_YET_WRITTEN = {
-    'mageml-spark',
-}
+NOT_YET_WRITTEN = set()
 SKILL_NAME = re.compile(r'`(mageml-[a-z0-9-]+)`')
 # Packages named like skills: the engine's wheel and the Airflow provider.
 PACKAGES = {'mageml-engine', 'mageml-airflow', 'mageml-singer-python'}
