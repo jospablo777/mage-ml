@@ -10,6 +10,16 @@ The procedure is `docs/development/releasing.md`. This skill is the order and th
 `publish` on, approving it and marking it latest happen only on the maintainer's explicit go
 for that version.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A bug found while preparing | `mageml-dev-fix-bug` |
+| CI is red | `mageml-dev-fix-ci` |
+| Users upgrading to the release | `mageml-migrate`, `mageml-maintain-project` |
+| Skills that describe what changed | `mageml-dev-write-skill` |
+| A changed command's docs | `mageml-dev-change-cli` |
+
 ## 1. Versions
 
 - `pyproject.toml`: mage-ml's version. Other packages (`mageml-engine`,
@@ -56,6 +66,16 @@ benchmark numbers against the last release, the qualification reports, and the C
 The maintainer then tags, runs Release with `publish` off and reads its qualification
 reports, then with `publish` on, approves it, installs from the index to confirm, and marks
 it latest.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Versions agree | The tag, `pyproject.toml` and the install pages name the same version, and no package's sources changed under a published version |
+| The notes are written | `docs/development/releases/vX.Y.Z.md` says what changed for users and how to upgrade |
+| Claims are measured | Each number in the notes comes from a measurement against the previous release |
+| The checks pass | The local checks of step 3 and CI on the release commit are green |
+| The maintainer decides | Nothing was tagged, published or approved without their explicit go for this version |
 
 ## Gotchas
 

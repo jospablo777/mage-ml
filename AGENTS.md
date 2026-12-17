@@ -11,9 +11,11 @@ repository is MageML itself: the Python package (`mage_ai/`), the Rust engine
 Step-by-step guides for working with MageML are in `.agents/skills/`, one folder per skill in
 the open Agent Skills format (agentskills.io). Before a task that uses MageML (building or
 running a pipeline, a block, a connector, a service), open `.agents/skills/<skill>/SKILL.md`
-for the skill that matches it and follow it. Read a skill's `references/` only when its
-SKILL.md says to. Open at most three skills for a task: one for the work, one for the
-language or system, one for checking it. The same skills ship with MageML: `mage agents
+for the skill that matches it and follow it. Every skill has the same three sections: **Use
+another skill when** (leave at once if the task is there), **Done when** (the evidence the
+work must show) and **Gotchas**. Read a skill's `references/` only when its SKILL.md says
+to. Open at most three skills for a task: one for the work, one for the language or system,
+one for checking it. The same skills ship with MageML: `mage agents
 install <project>` puts them in a user's project.
 
 <!-- skills:start (written by scripts/agents/write_agents_md.py) -->

@@ -9,6 +9,16 @@ CI is `.github/workflows/build_and_test.yml`. Its rules and every failure it has
 the cause and the rule that prevents it, are in `docs/development/ci.md`: read its
 "Failures and their causes" tables first. Most failures are there already.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| The failure is a real bug in MageML | `mageml-dev-fix-bug` |
+| CI of a project that uses MageML | `mageml-ci-cd` |
+| A release workflow | `mageml-dev-release` |
+| A command's generated files are stale | `mageml-dev-change-cli` |
+| A skill test fails | `mageml-dev-write-skill` |
+
 ## 1. Find the first error
 
 ```bash
@@ -51,6 +61,16 @@ A CI failure is a bug like any other: the fix comes with a test that fails witho
 (`mageml-dev-fix-bug`). Don't retry a flaky test until it passes, raise a timeout, or add a
 skip: find what it waits for. A new kind of failure goes into `docs/development/ci.md`'s
 tables with its cause and rule.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The first error was found | The failing job, step and first error line are quoted |
+| It was reproduced or explained | The failure happened locally under CI's conditions, or the log shows why it can't |
+| The cause is fixed, with a test | A test fails without the fix; a retry or a longer timeout alone is not a fix |
+| The run is green | A new run of the workflow passes every job, with no test skipped |
+| It is recorded | `docs/development/ci.md` has the failure, its cause and the rule that prevents it |
 
 ## Gotchas
 

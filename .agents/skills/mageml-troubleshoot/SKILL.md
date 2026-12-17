@@ -65,6 +65,15 @@ folder means another history. `status` checks port 6789 unless told otherwise.
 | Runs or triggers "disappeared" | Another database or data folder: `mage config` |
 | Can't reach a database on the host from MageML in Docker | Use `host.docker.internal` as the host |
 
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The problem is gone | The action that failed now works: the page loads, the block runs, the run starts |
+| MageML is sound | `mage doctor <project>` reports no problem and `mage status <project>` shows the scheduler's heartbeat |
+| The cause is known | You can say what was wrong and which setting or file fixed it |
+| It stays fixed after a restart | The fix is in a file or the deployment's environment, not only in this shell |
+
 ## Gotchas
 
 - `mage run` runs in your terminal, records the run, and starts no scheduler; scheduled and
@@ -78,15 +87,6 @@ folder means another history. `status` checks port 6789 unless told otherwise.
   aggregate in the database, or pass `limit=`.
 - SQL blocks append by default, and their output is their whole table (`mageml-sql-blocks`).
 - `export()` prefixes reserved-word columns with `_` unless `allow_reserved_words=True`.
-
-## Done when
-
-| Claim | Evidence |
-| --- | --- |
-| The problem is gone | The action that failed now works: the page loads, the block runs, the run starts |
-| MageML is sound | `mage doctor <project>` reports no problem and `mage status <project>` shows the scheduler's heartbeat |
-| The cause is known | You can say what was wrong and which setting or file fixed it |
-| It stays fixed after a restart | The fix is in a file or the deployment's environment, not only in this shell |
 
 ## Report a MageML problem
 

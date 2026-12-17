@@ -30,10 +30,27 @@ The section is what an agent reads first. It holds, in this order:
 
 | Part | What it tells the agent |
 | --- | --- |
-| How to work on a MageML task | Find the skill, follow its steps, prove the result with its output, report with evidence |
+| How to work on a MageML task | Find the skill, check it is the right one, follow its steps, read its gotchas, prove the result with the evidence the skill asks for, report with that evidence |
 | Start here | The skill to open first for the most common tasks: build, debug, optimize, connect, schedule, test, review |
 | All skills, by area | Every skill under its area, in the order work goes: understand, design and build, write blocks, environments, data, systems, streams, tests, running, ML, operations, sharing |
 | Rules | What makes a pipeline right: logic in the block, tests on every block, reruns that don't duplicate, no secrets in files |
+
+### What every skill holds
+
+Each skill is one `SKILL.md` an agent can follow literally. The steps differ by task; three
+sections are in every skill, under the same headings, so an agent finds them without reading
+the whole file:
+
+| Section | Where | What it is for |
+| --- | --- | --- |
+| Use another skill when | First | A table of neighboring tasks and the skill for each. An agent that opened the wrong skill leaves at once |
+| Done when | Before the gotchas | A table of claims and the evidence for each: a command and what it prints, a count, a file. The work is finished when the evidence exists, not when a command exits 0 |
+| Gotchas | Last | What goes wrong, each with its symptom, cause and fix |
+
+Between them are the steps, with exact commands, the output success prints, and files that
+can be copied whole. Examples in the skills run in MageML's tests, and tables that state how
+a library version behaves (pandas 3, Polars 2) are checked against the installed version, so
+a skill that goes stale fails a test.
 
 Some agent tools read another folder or instructions file. Repeat the options for each one;
 the skills are copied to every folder:

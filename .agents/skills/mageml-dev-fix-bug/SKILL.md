@@ -5,6 +5,17 @@ description: Fixes a bug in MageML itself with a test that fails without the fix
 
 # Fix a bug in MageML
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| The bug is in a project's pipeline, not in MageML | `mageml-debug-run` |
+| MageML misbehaves and the cause is a setting | `mageml-troubleshoot` |
+| CI is red | `mageml-dev-fix-ci` |
+| The fix changes a `mage` command | `mageml-dev-change-cli` |
+| The fix changes what a skill says | `mageml-dev-write-skill` |
+| How MageML's parts fit together | `mageml-architecture` |
+
 ## 1. Reproduce it from the outside first
 
 Run what the user ran: the `mage` command, the API call, the pipeline. Use a scratch
@@ -70,3 +81,27 @@ grep -rn "<old flag or message>" docs .agents/skills mage_ai/cli
 
 One fix per commit: what was wrong, how it showed, what changed. No attribution lines for
 tools or assistants. CI must stay green: `mageml-dev-fix-ci` when it isn't.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The bug was reproduced first | The steps and the wrong output are written down, from a scratch project |
+| A test fails without the fix | The new test was run on the unfixed code and failed for the bug's reason |
+| It passes with the fix | The test and the area's tests pass |
+| The cause was fixed | The change is where the wrong value is made, and it is small |
+| What describes the behavior is current | Docs, `docs-md/` and the skills that mention it are updated in the same commit |
+| The area's checks pass | The table of step 4 for the area, then `scripts/dev/prepush.py` |
+
+## Gotchas
+
+- **A test that passes without the fix proves nothing.** Stash the fix
+  (`git stash push <file>`), run the test, see it fail, then `git stash pop`.
+- **Scratch runs from the repository root use the development database.** Set
+  `MAGE_DATA_DIR` and `MAGE_DATABASE_CONNECTION_URL` to a temporary folder first.
+- **`mage start` opens a browser.** Start scratch servers with
+  `DISABLE_AUTO_BROWSER_OPEN=1`.
+- **A fix in a package with an unchanged version doesn't ship**: bump the package's
+  version when its sources change (`mageml-dev-release`).
+- **A flaky test is a bug too**: find the race or the leftover state; don't retry it
+  or skip it.

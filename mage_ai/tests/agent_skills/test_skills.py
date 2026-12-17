@@ -132,6 +132,67 @@ class SkillNamesTest(unittest.TestCase):
                          'remove written skills from NOT_YET_WRITTEN')
 
 
+def sections(text: str):
+    """The body's second-level headings outside code blocks, each with its text."""
+    found, title, lines, in_code = [], None, [], False
+    for line in text.split('\n'):
+        if line.lstrip().startswith('```'):
+            in_code = not in_code
+        if not in_code and line.startswith('## '):
+            if title is not None:
+                found.append((title, '\n'.join(lines)))
+            title, lines = line[3:].strip(), []
+        elif title is not None:
+            lines.append(line)
+    if title is not None:
+        found.append((title, '\n'.join(lines)))
+    return found
+
+
+def table_rows(text: str):
+    """The rows of the first table in a section, without its header and separator."""
+    rows = [line for line in text.split('\n') if line.startswith('|')]
+    return [row for row in rows[2:] if row.strip('| -')]
+
+
+class SkillStructureTest(unittest.TestCase):
+    """
+    Every skill has the same three anchors under the same headings, so an agent finds them
+    without reading the whole file: where to go instead, what proves the work is done, and
+    what goes wrong (mageml-dev-write-skill, step 3).
+    """
+
+    def test_every_skill_routes_first_and_ends_with_a_finish_line_and_gotchas(self):
+        for path in skill_folders():
+            found = sections((path / 'SKILL.md').read_text(encoding='utf-8'))
+            titles = [title for title, _ in found]
+            with self.subTest(skill=path.name):
+                self.assertEqual(titles[0], 'Use another skill when',
+                                 'the first section says which skill to use instead')
+                for title in ('Done when', 'Gotchas'):
+                    self.assertEqual(titles.count(title), 1, f'one "## {title}" section')
+                self.assertLess(titles.index('Done when'), titles.index('Gotchas'),
+                                'the finish line comes before the gotchas')
+
+    def test_routing_names_skills_and_the_finish_line_names_evidence(self):
+        for path in skill_folders():
+            found = dict(sections((path / 'SKILL.md').read_text(encoding='utf-8')))
+            with self.subTest(skill=path.name):
+                routes = table_rows(found['Use another skill when'])
+                self.assertGreaterEqual(len(routes), 3, 'at least three neighboring tasks')
+                for row in routes:
+                    self.assertRegex(row, r'`mageml-[a-z0-9-]+`|\]\(references/',
+                                     f'a route names a skill or a reference: {row}')
+                    self.assertNotIn(f'`{path.name}`', row, 'a skill does not route to itself')
+                claims = table_rows(found['Done when'])
+                self.assertGreaterEqual(len(claims), 3, 'at least three claims with evidence')
+                for row in claims:
+                    cells = [cell.strip() for cell in row.strip('|').split(' | ')]
+                    self.assertGreaterEqual(len(cells), 2, row)
+                    self.assertGreater(len(cells[-1]), 20, f'evidence, not a word: {row}')
+                self.assertRegex(found['Gotchas'], r'(?m)^- ', 'gotchas are a list')
+
+
 class SkillCodeTest(unittest.TestCase):
     def test_every_python_example_compiles(self):
         import textwrap

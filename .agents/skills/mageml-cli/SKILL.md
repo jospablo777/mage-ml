@@ -7,6 +7,18 @@ description: Finds the mage command for a task and reads project state as text o
 
 `mage` has about 120 commands. Don't guess their names or options: the CLI documents itself.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| What the objects are | `mageml-concepts` |
+| Build and run a pipeline | `mageml-build-pipeline` |
+| A run failed | `mageml-debug-run` |
+| What is broken across the project | `mageml-triage-project` |
+| Gate a pull request on exit codes | `mageml-ci-cd` |
+| Do it in the UI instead | `mageml-guide-ui` |
+| Add or change a command | `mageml-dev-change-cli` (in MageML's repository) |
+
 ## Find the command
 
 ```bash
@@ -71,6 +83,16 @@ These read commands answer in milliseconds, without starting MageML's Python.
 | Store a secret | `mage secrets set <project> <name>` | `mageml-connect-data` |
 | Schedule and backfill | `mage triggers create`, `mage backfills create` | `mageml-triggers`, `mageml-backfills-and-partitions` |
 | Watch everything in the terminal | `mage tui <project>` | |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The command exists as you wrote it | `mage help <command>` showed its usage and options before you ran it |
+| It ran against the project you meant | `mage config <project>` names the data folder and database |
+| It is the project's MageML | `uv run mage --version` is the version the project pins |
+| A script reads it safely | The script uses `--json` and the exit code, not the table's text |
+| The result was checked | A read command afterwards shows the change (`mage triggers list`, `mage runs show`) |
 
 ## Gotchas
 

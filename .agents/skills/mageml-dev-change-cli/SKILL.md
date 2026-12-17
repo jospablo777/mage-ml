@@ -10,6 +10,16 @@ end (`rust/mageml_cli`, the `NATIVE` list), everything else to the Python CLI (t
 `mage_ai/cli/`). Help, completions and the docs' CLI pages are generated from the commands,
 so a change touches several files.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Use the `mage` command in a project | `mageml-cli` |
+| A bug in a command | `mageml-dev-fix-bug` |
+| CI fails after the change | `mageml-dev-fix-ci` |
+| A skill that names the command | `mageml-dev-write-skill` |
+| A release that ships the command | `mageml-dev-release` |
+
 ## 1. Write the command
 
 - Put it in the module of its area (`mage_ai/cli/<area>.py`), registered on `app` or a
@@ -50,6 +60,17 @@ uv run --no-sync python -m pytest mage_ai/tests/cli -q
 - Skills that mention the command must still be right: `mage_ai/tests/agent_skills` fails on
   a `mage` command or option that doesn't exist (`mageml-dev-write-skill`).
 - Then `uv run --no-sync python scripts/dev/prepush.py`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The command works from the outside | In a fresh project (`mage init demo`), the command prints what its help says, and exits with the documented code |
+| It is in the reference | `mage help <command>` shows it with an example, and the generated docs page exists |
+| The generated files are current | `scripts/cli/write_commands_json.py` and `scripts/docs/cli_reference.py` ran, and their output is committed |
+| Scripts can read it | `--json` prints documented keys, covered by a test |
+| Nothing that names it broke | `uv run --no-sync python -m pytest mage_ai/tests/agent_skills mage_ai/tests/cli -q` passes |
+| The pre-push check passes | `uv run --no-sync python scripts/dev/prepush.py` exits 0 |
 
 ## Gotchas
 

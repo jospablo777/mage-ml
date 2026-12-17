@@ -9,13 +9,17 @@ install`), which replaces it on update; write your own instructions outside it.
 1. **Find the skill.** Skills are step-by-step guides, one per task, in
    `{{skills_dir}}/<skill>/SKILL.md`. Pick one from "Start here" below or from the lists after
    it, and read it before you write or run anything.
-2. **Follow its steps in order**, with the commands, file names and keys it gives. Never
+2. **Check it is the right one.** Every skill starts with **Use another skill when**: if
+   your task is in that table, open the skill it names instead.
+3. **Follow its steps in order**, with the commands, file names and keys it gives. Never
    invent a `mage` command, a YAML key or a function: `mage help <command>` shows what exists.
-3. **Prove the result.** Run it, then read what it produced (`mage outputs show {{project}}
-   <pipeline> <block>`), not only the exit code. The task is done when the skill's check
-   passes.
-4. **Report with evidence**: the files you changed, the commands you ran and what they
-   printed, and what you did not check.
+4. **Read its Gotchas before you run anything that writes**: they are the mistakes others
+   made, each with its symptom and fix.
+5. **Prove the result.** Every skill has a **Done when** table of claims and the evidence
+   for each. Produce that evidence: run it, then read what it produced (`mage outputs show
+   {{project}} <pipeline> <block>`), not only the exit code.
+6. **Report with evidence**: the files you changed, the commands you ran and what they
+   printed, each **Done when** claim with its evidence, and what you did not check.
 
 Open at most three skills for a task: one for the work (build, debug, optimize), one for the
 language or system it touches, one for checking it (tests, data quality). Read a skill's

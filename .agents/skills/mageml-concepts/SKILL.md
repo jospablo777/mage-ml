@@ -9,6 +9,18 @@ MageML runs data and ML pipelines whose steps (blocks) are files in Python, SQL,
 This skill defines its objects, the words that mean different things in different places, and
 points to the skill for each feature ([references/features.md](references/features.md)).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| How MageML works inside: server, scheduler, engine, stores | `mageml-architecture` |
+| What each file and folder of a project is | `mageml-project-layout` |
+| Which `mage` command does something | `mageml-cli` |
+| Where something is in the web UI | `mageml-guide-ui` |
+| Try a feature on sample data | `mageml-examples` |
+| Install MageML and create a project | `mageml-setup-project` |
+| Any feature by name | [references/features.md](references/features.md) gives its skill |
+
 ## Objects
 
 | Object | What it is | Where it lives |
@@ -56,3 +68,27 @@ Commands that change nothing (`mage pipelines list`, `mage runs list`, `mage tri
 Every feature, with the skill that teaches it and its documentation page:
 [references/features.md](references/features.md). Most features can be used three ways: a
 file you write, a `mage` command, and a page of the UI; the skill shows each one that exists.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| You used the right word | Your answer says which meaning you mean: which environment, which partition, which worker |
+| You opened the task's skill | The feature map gave the skill, and you opened its SKILL.md before acting |
+| You opened few skills | At most three: one for the work, one for the language or system, one for checking it |
+| You read the project's state | A read-only command (`mage pipelines list`, `mage runs list`) showed what exists before you changed anything |
+
+## Gotchas
+
+- **"Environment" without saying which** has five meanings here. Ask, or say which one
+  you mean, before changing anything.
+- **A "test" is a `@test` function in a block**, run with the block. pytest tests are the
+  project's own, outside runs.
+- **The pipeline type `python` is called Standard in the UI**, and batch in the docs: one
+  thing, three names.
+- **A block file is not inside a pipeline's folder.** Several pipelines can list one
+  file; changing it changes them all (`mageml-reuse-blocks`).
+- **`mage run` is not a triggered run**: no scheduler, no retries, no approvals. What
+  each way of running does: `mageml-architecture`.
+- **A profile is a section of `io_config.yaml`**, not a user's profile, and a secret is
+  not a variable.

@@ -10,6 +10,16 @@ database rows as the CLI. Give the path as the person sees it, page then panel, 
 what they should see when it worked. Every feature also has a CLI or file path, in the
 skill named in each row.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Do it from the terminal | `mageml-cli` |
+| A page doesn't load, or fails behind a proxy | `mageml-troubleshoot`, `mageml-run-server` |
+| Who may see which page | `mageml-secure-project` |
+| Look at data in ColumnAtlas | `mageml-analyze-data` |
+| The feature behind a page, built from files | The skill in that page's row below, such as `mageml-build-pipeline` or `mageml-triggers` |
+
 ## The left navigation
 
 | Entry | What it is for | Skill |
@@ -75,6 +85,15 @@ skill named in each row.
   database; saved to `triggers.yaml` it goes through Git (`mageml-triggers`).
 - **Read before editing**: the editor and an agent editing files at once overwrite each
   other; ask the person to save and close the block first.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Each step can be followed | It names the page, the panel and the button as they read on screen |
+| Success is visible | You said what the person should see, and they confirmed they see it |
+| What needs review is in a file | A trigger, variable or setting made in the UI was saved to its file and committed |
+| Nobody overwrote anybody | The person saved and closed the block before files were edited outside the editor |
 
 ## Gotchas
 

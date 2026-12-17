@@ -30,6 +30,18 @@ description: Explains how MageML works inside, with its server, scheduler, run e
 | Data folder | Outputs as Parquet, logs, run records | `MAGE_DATA_DIR/<project>`, or `remote_variables_dir` in object storage |
 | The project | Code and settings, all files | Git (`mageml-project-layout`) |
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Run the server for a team | `mageml-run-server` |
+| Retries, timeouts, concurrency and resources | `mageml-configure-pipeline` |
+| A run on Kubernetes, Ray or a cloud task | `mageml-heavy-compute` |
+| Pipelines that run without the server | `mageml-export-service` |
+| A part is broken | `mageml-troubleshoot` |
+| Why a run is slow | `mageml-optimize-pipeline` |
+| The objects and their names | `mageml-concepts` |
+
 ## One run, three ways
 
 The same pipeline runs differently depending on what starts it. Most "works here, fails
@@ -68,6 +80,15 @@ Test what production does with a trigger run once (`mage triggers run`), not onl
   machine, a shared volume, or `remote_variables_dir` in object storage.
 - **The database**: SQLite for one machine; PostgreSQL for a team, several processes or
   machines (`mageml-run-server`, `mageml-migrate-database`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| You can say where the code ran | For the run in question you name the process: the editor's kernel, the `mage run` command, or the engine's workers |
+| The mode explains the symptom | The row of "One run, three ways" that differs between the two runs is named |
+| Production was tested as production | One triggered run (`mage triggers run`) passed, not only `mage run` or the editor |
+| A placement names its stores | Each process that runs blocks sees the same metadata database and the same outputs |
 
 ## Gotchas
 
