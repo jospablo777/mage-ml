@@ -318,4 +318,155 @@ SQL = Task(
 )
 
 
-TASKS = [BUILD, DEBUG, TEST, VARIABLE, SQL]
+# ---- a data contract -----------------------------------------------------------------------
+
+def _contract_reference(root: Path) -> None:
+    write(root, 'contracts/daily_revenue.yaml', '''
+        version: 1.0.0
+        owner: analytics
+        description: One row per day, revenue in USD.
+        columns:
+          day: {type: date, nullable: false}
+          orders: {type: integer, min: 0}
+          revenue_usd: {type: float, min: 0}
+        unique: [day]
+        min_rows: 1
+    ''')
+    meta = root / PROJECT / 'pipelines' / 'daily_revenue' / 'metadata.yaml'
+    meta.write_text(meta.read_text().replace(
+        '- uuid: daily_revenue\n',
+        '- uuid: daily_revenue\n  configuration:\n    contract:\n      name: daily_revenue\n'
+        '      enforcement: fail\n',
+    ))
+
+
+def _contract_grade(root: Path) -> None:
+    contract = root / PROJECT / 'contracts' / 'daily_revenue.yaml'
+    assert contract.exists(), 'no contracts/daily_revenue.yaml'
+    import yaml
+
+    rules = yaml.safe_load(contract.read_text()) or {}
+    assert 'day' in (rules.get('unique') or []), f"unique: {rules.get('unique')}"
+    meta = (root / PROJECT / 'pipelines' / 'daily_revenue' / 'metadata.yaml').read_text()
+    assert 'contract:' in meta, 'the contract is not attached to the block'
+    run = mage(root, 'run', PROJECT, 'daily_revenue')
+    assert run.returncode == 0, f'the run failed: {run.stdout[-2000:]}{run.stderr[-2000:]}'
+    checked = mage(root, 'contract-check', PROJECT, 'daily_revenue', 'daily_revenue')
+    assert checked.returncode == 0, f'contract-check: {checked.stdout}{checked.stderr}'
+
+
+CONTRACT = Task(
+    id='contract_daily_revenue',
+    skills=['mageml-data-quality'],
+    prompt=(
+        'In the MageML project shop, the block daily_revenue of the pipeline daily_revenue '
+        'outputs day, orders and revenue_usd. Add a data contract named daily_revenue that '
+        'requires one row per day, no missing day, and no negative orders or revenue, and '
+        'make the run fail when it is broken. Show that the pipeline still runs.'
+    ),
+    setup=_variable_setup,
+    reference=_contract_reference,
+    grade=_contract_grade,
+)
+
+
+# ---- an export that is safe to rerun -----------------------------------------------------
+
+def _export_reference(root: Path) -> None:
+    write(root, 'data_exporters/export_daily_revenue.py', '''
+        from os import path
+
+        from mage_ai.io.config import ConfigFileLoader
+        from mage_ai.io.duckdb import DuckDB
+        from mage_ai.settings.repo import get_repo_path
+
+
+        @data_exporter
+        def export_daily_revenue(daily, *args, **kwargs):
+            config = ConfigFileLoader(path.join(get_repo_path(), 'io_config.yaml'), 'warehouse')
+            DuckDB.with_config(config).export(
+                daily.to_pandas(), 'main', 'daily_revenue', if_exists='replace',
+            )
+    ''')
+    io = root / PROJECT / 'io_config.yaml'
+    io.write_text(io.read_text() + '\nwarehouse:\n  DUCKDB_DATABASE: data/warehouse.duckdb\n'
+                  '  DUCKDB_SCHEMA: main\n')
+    pipeline(root, 'daily_revenue', [
+        ('load_orders', 'data_loader', 'python', []),
+        ('daily_revenue', 'transformer', 'python', ['load_orders']),
+        ('export_daily_revenue', 'data_exporter', 'python', ['daily_revenue']),
+    ])
+
+
+def _export_grade(root: Path) -> None:
+    for attempt in (1, 2):
+        run = mage(root, 'run', PROJECT, 'daily_revenue')
+        assert run.returncode == 0, \
+            f'run {attempt} failed: {run.stdout[-2000:]}{run.stderr[-2000:]}'
+    database = root / PROJECT / 'data' / 'warehouse.duckdb'
+    assert database.exists(), 'no data/warehouse.duckdb'
+    import duckdb
+
+    # Column names may change on export (day is a reserved word there): count rows.
+    with duckdb.connect(str(database), read_only=True) as connection:
+        rows, distinct = connection.execute(
+            'SELECT count(*), (SELECT count(*) FROM (SELECT DISTINCT * FROM main.daily_revenue))'
+            ' FROM main.daily_revenue').fetchone()
+    assert rows == distinct == 365, f'{rows} rows ({distinct} distinct) after two runs'
+
+
+EXPORT = Task(
+    id='export_rerun_safe',
+    skills=['mageml-export-data', 'mageml-duckdb'],
+    prompt=(
+        'In the MageML project shop, add an exporter to the pipeline daily_revenue that writes '
+        'the daily_revenue output to the table main.daily_revenue in the DuckDB file '
+        'shop/data/warehouse.duckdb. Running the pipeline twice must leave one row per day, '
+        'not two. Run it twice to show it.'
+    ),
+    setup=_variable_setup,
+    reference=_export_reference,
+    grade=_export_grade,
+)
+
+
+# ---- a schedule kept in the project's files ------------------------------------------------
+
+def _trigger_reference(root: Path) -> None:
+    write(root, 'pipelines/daily_revenue/triggers.yaml', '''
+        triggers:
+        - name: daily_0600
+          schedule_type: time
+          schedule_interval: "0 6 * * *"
+          start_time: 2026-01-01
+          status: active
+    ''')
+
+
+def _trigger_grade(root: Path) -> None:
+    import yaml
+
+    path = root / PROJECT / 'pipelines' / 'daily_revenue' / 'triggers.yaml'
+    assert path.exists(), 'no triggers.yaml in the pipeline (the schedule is not in files)'
+    triggers = (yaml.safe_load(path.read_text()) or {}).get('triggers') or []
+    found = [t for t in triggers if str(t.get('schedule_type', 'time')) == 'time'
+             and str(t.get('schedule_interval')) in ('0 6 * * *', '0 6 * * * ')
+             and str(t.get('status')) == 'active']
+    assert found, f'no active trigger at 06:00 UTC daily: {triggers}'
+
+
+TRIGGER = Task(
+    id='trigger_in_files',
+    skills=['mageml-triggers'],
+    prompt=(
+        'In the MageML project shop, schedule the pipeline daily_revenue to run every day at '
+        '06:00 UTC. Keep the schedule in the project\'s files so it is reviewed in Git, and '
+        'turn it on.'
+    ),
+    setup=_variable_setup,
+    reference=_trigger_reference,
+    grade=_trigger_grade,
+)
+
+
+TASKS = [BUILD, DEBUG, TEST, VARIABLE, SQL, CONTRACT, EXPORT, TRIGGER]
