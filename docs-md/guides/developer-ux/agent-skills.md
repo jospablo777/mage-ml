@@ -26,6 +26,15 @@ The skills go to `.agents/skills/` at the root of the Git repository around the 
 the project itself), and the section to `AGENTS.md` there. Commit both: everyone who clones
 the repository, and every agent that works in it, gets the same skills.
 
+The section is what an agent reads first. It holds, in this order:
+
+| Part | What it tells the agent |
+| --- | --- |
+| How to work on a MageML task | Find the skill, follow its steps, prove the result with its output, report with evidence |
+| Start here | The skill to open first for the most common tasks: build, debug, optimize, connect, schedule, test, review |
+| All skills, by area | Every skill under its area, in the order work goes: understand, design and build, write blocks, environments, data, systems, streams, tests, running, ML, operations, sharing |
+| Rules | What makes a pipeline right: logic in the block, tests on every block, reruns that don't duplicate, no secrets in files |
+
 Some agent tools read another folder or instructions file. Repeat the options for each one;
 the skills are copied to every folder:
 
@@ -64,7 +73,8 @@ A skill a newer MageML no longer ships is removed, unless you edited it. Put
 mage agents list
 ```
 
-lists each skill with what it is for. A few to start with:
+lists each skill under its area with what it is for (`--json` for a script). A few to start
+with:
 
 | Skill | For |
 | --- | --- |

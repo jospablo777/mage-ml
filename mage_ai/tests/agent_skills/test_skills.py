@@ -188,6 +188,28 @@ class PackagedSkillsTest(unittest.TestCase):
         for placeholder in ('{{version}}', '{{project}}', '{{skills_dir}}', '{{skills}}'):
             self.assertIn(placeholder, template)
 
+    def test_every_skill_is_in_exactly_one_area(self):
+        # A project's AGENTS.md lists the skills under areas (areas.yaml), in working order:
+        # 100 skills in one alphabetical table left an agent to scan every row. A skill no
+        # area names would fall under "Other"; one named twice would be listed twice.
+        areas = yaml.safe_load(
+            (ROOT / 'mage_ai' / 'agent_skills' / 'areas.yaml').read_text(encoding='utf-8'))
+        named = [name for area in areas for name in area['skills']]
+        shipped = sorted(p.name for p in skill_folders() if not p.name.startswith('mageml-dev-'))
+        self.assertEqual(sorted(named), shipped,
+                         'mage_ai/agent_skills/areas.yaml: every shipped skill once')
+        for area in areas:
+            with self.subTest(area=area.get('title')):
+                self.assertTrue(area.get('title') and area['skills'])
+
+    def test_the_project_template_names_only_shipped_skills(self):
+        # Its "Start here" table sends an agent to a skill by name.
+        template = (ROOT / 'mage_ai' / 'agent_skills' / 'project_agents.md').read_text()
+        shipped = {p.name for p in skill_folders() if not p.name.startswith('mageml-dev-')}
+        named = set(SKILL_NAME.findall(template))
+        self.assertTrue(named, 'the template names the skills to start with')
+        self.assertEqual(sorted(named - shipped), [])
+
     def test_the_repository_agents_md_lists_every_skill(self):
         import importlib.util
 

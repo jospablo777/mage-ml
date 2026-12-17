@@ -31,8 +31,11 @@ const MANIFEST: &str = ".agents/mageml.json";
 /// The section of `AGENTS.md` `MageML` owns; the rest of the file is the user's.
 const START: &str = "<!-- mageml-agents:start -->";
 const END: &str = "<!-- mageml-agents:end -->";
-/// For tests and checkouts: the folder that holds `skills/` and `project_agents.md`.
+/// For tests and checkouts: the folder that holds `skills/`, `project_agents.md` and
+/// `areas.yaml`.
 const BUNDLE_ENV: &str = "MAGE_AGENT_SKILLS";
+/// The heading of the skills no area names, when other skills have areas.
+const OTHER_AREA: &str = "Other";
 /// The `MageML` version a bundle from `MAGE_AGENT_SKILLS` stands for.
 const VERSION_ENV: &str = "MAGE_AGENT_SKILLS_VERSION";
 
@@ -42,6 +45,16 @@ struct Bundle {
     version: String,
     template: String,
     skills: Vec<Skill>,
+    /// The areas the skills are listed under, in order (`areas.yaml`); empty in a bundle
+    /// without the file, which lists its skills in one table.
+    areas: Vec<Area>,
+}
+
+/// A group of skills that serve one kind of work, such as "Design and build pipelines".
+#[derive(Debug, PartialEq)]
+struct Area {
+    title: String,
+    skills: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -134,6 +147,33 @@ fn front_matter(text: &str) -> Option<(String, String)> {
     Some((field("name")?, field("description")?))
 }
 
+/// The areas of an `areas.yaml`: a list of `title` and `skills`. An entry without a title
+/// is left out; names are checked against the skills when they are grouped.
+fn areas(text: &str) -> Vec<Area> {
+    let Ok(docs) = YamlLoader::load_from_str(text) else {
+        return Vec::new();
+    };
+    docs.first()
+        .and_then(|doc| doc.as_vec())
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| {
+                    let skills = entry["skills"]
+                        .as_vec()?
+                        .iter()
+                        .filter_map(|name| name.as_str().map(str::to_string))
+                        .collect();
+                    Some(Area {
+                        title: entry["title"].as_str()?.trim().to_string(),
+                        skills,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Every file under `folder`, by its path from it, without caches and editor litter.
 fn files_under(folder: &Path) -> std::io::Result<BTreeMap<String, Vec<u8>>> {
     fn walk(
@@ -173,10 +213,14 @@ fn files_under(folder: &Path) -> std::io::Result<BTreeMap<String, Vec<u8>>> {
 }
 
 impl Bundle {
-    /// The bundle in `folder`: `skills/<name>/SKILL.md` and `project_agents.md`.
+    /// The bundle in `folder`: `skills/<name>/SKILL.md`, `project_agents.md` and, when it
+    /// is there, `areas.yaml`.
     fn read(folder: &Path, version: String) -> Result<Bundle, String> {
         let template = std::fs::read_to_string(folder.join("project_agents.md"))
             .map_err(|e| format!("{}: {e}", folder.join("project_agents.md").display()))?;
+        let areas = std::fs::read_to_string(folder.join("areas.yaml"))
+            .map(|text| areas(&text))
+            .unwrap_or_default();
         let skills_folder = folder.join("skills");
         let mut names: Vec<PathBuf> = std::fs::read_dir(&skills_folder)
             .map_err(|e| format!("{}: {e}", skills_folder.display()))?
@@ -214,6 +258,7 @@ impl Bundle {
             version,
             template,
             skills,
+            areas,
         })
     }
 
@@ -268,22 +313,76 @@ impl Bundle {
     /// `skills_dirs` (the first is named; the others hold the same files).
     fn section(&self, project: &str, skills_dirs: &[String]) -> String {
         let skills_dir = skills_dirs.first().map_or(SKILLS_DIR, String::as_str);
-        let rows = self.skills.iter().fold(String::new(), |mut rows, skill| {
-            let _ = writeln!(
-                rows,
-                "| `{}` | {} |",
-                skill.name,
-                first_sentence(&skill.description)
-            );
-            rows
-        });
+        let table = |skills: &[&Skill]| {
+            skills.iter().fold(
+                String::from("| Skill | What it does |\n| --- | --- |\n"),
+                |mut rows, skill| {
+                    let _ = writeln!(
+                        rows,
+                        "| `{}` | {} |",
+                        skill.name,
+                        first_sentence(&skill.description)
+                    );
+                    rows
+                },
+            )
+        };
+        let groups = self.grouped();
+        let listed = match groups.as_slice() {
+            // A bundle without areas: one table, as before.
+            [(None, skills)] => table(skills),
+            groups => groups
+                .iter()
+                .fold(String::new(), |mut text, (title, skills)| {
+                    let _ = writeln!(
+                        text,
+                        "#### {}\n\n{}",
+                        title.unwrap_or(OTHER_AREA),
+                        table(skills)
+                    );
+                    text
+                }),
+        };
         let body = self
             .template
             .replace("{{version}}", &self.version)
             .replace("{{project}}", project)
             .replace("{{skills_dir}}", skills_dir)
-            .replace("{{skills}}", rows.trim_end());
+            .replace("{{skills}}", listed.trim_end());
         format!("{START}\n{}\n{END}\n", body.trim())
+    }
+
+    /// The skills under their areas, in the areas' order and each area's own. A skill no
+    /// area names comes last, under no title, so a skill is never left out of a list; a
+    /// name that is no skill is passed over.
+    fn grouped(&self) -> Vec<(Option<&str>, Vec<&Skill>)> {
+        let mut groups: Vec<(Option<&str>, Vec<&Skill>)> = self
+            .areas
+            .iter()
+            .map(|area| {
+                let skills = area
+                    .skills
+                    .iter()
+                    .filter_map(|name| self.skills.iter().find(|skill| &skill.name == name))
+                    .collect();
+                (Some(area.title.as_str()), skills)
+            })
+            .filter(|(_, skills): &(_, Vec<&Skill>)| !skills.is_empty())
+            .collect();
+        let rest: Vec<&Skill> = self
+            .skills
+            .iter()
+            .filter(|skill| {
+                !self
+                    .areas
+                    .iter()
+                    .any(|area| area.skills.contains(&skill.name))
+            })
+            .collect();
+        if !rest.is_empty() {
+            groups.push((None, rest));
+        }
+        groups
     }
 }
 
@@ -492,9 +591,15 @@ pub fn list(args: &Args) -> Result<String, Outcome> {
     let bundle = Bundle::installed()?;
     if args.flag("--json") {
         let skills: Vec<_> = bundle
-            .skills
+            .grouped()
             .iter()
-            .map(|s| serde_json::json!({"name": s.name, "description": s.description}))
+            .flat_map(|(title, skills)| {
+                skills.iter().map(move |s| {
+                    serde_json::json!({
+                        "name": s.name, "description": s.description, "area": title,
+                    })
+                })
+            })
             .collect();
         let value = serde_json::json!({"mageml": bundle.version, "skills": skills});
         return Ok(serde_json::to_string_pretty(&value).expect("skills serialize") + "\n");
@@ -510,13 +615,20 @@ pub fn list(args: &Args) -> Result<String, Outcome> {
         count(bundle.skills.len(), "skill"),
         bundle.version
     );
-    for skill in &bundle.skills {
-        let _ = writeln!(
-            out,
-            "  {}  {}",
-            style::bold(&format!("{:<width$}", skill.name)),
-            first_sentence(&skill.description)
-        );
+    for (title, skills) in bundle.grouped() {
+        if let Some(title) = title {
+            let _ = writeln!(out, "\n{}", style::bold(title));
+        } else if !bundle.areas.is_empty() {
+            let _ = writeln!(out, "\n{}", style::bold(OTHER_AREA));
+        }
+        for skill in skills {
+            let _ = writeln!(
+                out,
+                "  {}  {}",
+                style::bold(&format!("{:<width$}", skill.name)),
+                first_sentence(&skill.description)
+            );
+        }
     }
     out.push_str(&style::dim(
         "mage agents install puts them in a project, with a section of AGENTS.md.\n",
@@ -1220,6 +1332,33 @@ mod tests {
         assert!(section.contains("Project: shop. Skills: .agents/skills"));
         assert!(section.contains("| `alpha` | Does alpha. |"));
         assert!(section.contains("| `beta` | Does beta. |"));
+        assert!(!section.contains("####"), "no areas, one table: {section}");
+    }
+
+    #[test]
+    fn the_section_groups_the_skills_by_area_in_the_areas_order() {
+        // 100 skills in one alphabetical table left an agent to scan every row.
+        let shipped = temp("areas");
+        bundle(&shipped, &[("alpha", "x"), ("beta", "y"), ("gamma", "z")]);
+        std::fs::write(
+            shipped.join("areas.yaml"),
+            "- title: Build\n  skills: [gamma, alpha, no-such-skill]\n- title: Empty\n  skills: []\n",
+        )
+        .unwrap();
+        let b = Bundle::read(&shipped, "9.9".into()).unwrap();
+        let section = b.section("shop", &[".agents/skills".to_string()]);
+        let at = |text: &str| {
+            section
+                .find(text)
+                .unwrap_or_else(|| panic!("{text}: {section}"))
+        };
+        // The area's order, not the alphabet's; a skill no area names is still listed.
+        assert!(at("#### Build") < at("| `gamma` |"));
+        assert!(at("| `gamma` |") < at("| `alpha` |"));
+        assert!(at("| `alpha` |") < at("#### Other"));
+        assert!(at("#### Other") < at("| `beta` |"));
+        assert!(!section.contains("Empty") && !section.contains("no-such-skill"));
+        assert_eq!(section.matches("| Skill | What it does |").count(), 2);
     }
 
     #[test]

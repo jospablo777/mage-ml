@@ -57,7 +57,12 @@ class AgentsCliTest(unittest.TestCase):
         text = (self.work / 'AGENTS.md').read_text()
         self.assertTrue(text.startswith('# Team rules\n\nTabs.\n'))
         self.assertIn('MageML project in `shop`', text)
-        self.assertIn('`.agents/skills/`', text)
+        self.assertIn('`.agents/skills/<skill>/SKILL.md`', text)
+        # Where to start, then every skill under its area, in working order.
+        self.assertIn('### Start here', text)
+        self.assertLess(text.index('#### Design and build pipelines'),
+                        text.index('| `mageml-build-pipeline` | Creates'))
+        self.assertNotIn('#### Other', text, 'a skill is in no area of areas.yaml')
         for name in shipped:
             self.assertIn(f'`{name}`', text)
         self.assertNotRegex(text, r'\{\{\w+\}\}')
@@ -98,8 +103,13 @@ class AgentsCliTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         import json
 
-        names = [s['name'] for s in json.loads(done.stdout)['skills']]
-        self.assertEqual(names, user_skills())
+        skills = json.loads(done.stdout)['skills']
+        names = [s['name'] for s in skills]
+        self.assertEqual(sorted(names), user_skills())
+        # Listed by area, the first skill to open first.
+        self.assertEqual(names[0], 'mageml-concepts')
+        self.assertEqual(skills[0]['area'], 'Understand MageML and set it up')
+        self.assertTrue(all(s['area'] for s in skills), 'a skill is in no area')
 
     def test_a_moved_skills_folder_leaves_no_copy_behind(self):
         # An install to another folder left the first copy, and check said all was current

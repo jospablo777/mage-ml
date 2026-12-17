@@ -1,0 +1,128 @@
+# The areas that group MageML's skills in a project's AGENTS.md and in `mage agents list`,
+# in the order work usually goes, and inside each area from the first skill to open to the
+# most specific. Every skill MageML ships is in exactly one area
+# (mage_ai/tests/agent_skills/test_skills.py).
+- title: Understand MageML and set it up
+  skills:
+    - mageml-concepts
+    - mageml-architecture
+    - mageml-project-layout
+    - mageml-cli
+    - mageml-guide-ui
+    - mageml-examples
+    - mageml-setup-project
+    - mageml-setup-machine
+- title: Design and build pipelines
+  skills:
+    - mageml-design-pipeline
+    - mageml-build-pipeline
+    - mageml-pipeline-topologies
+    - mageml-data-engineering-patterns
+    - mageml-data-modeling
+    - mageml-control-flow
+    - mageml-variables
+    - mageml-configure-pipeline
+    - mageml-reuse-blocks
+    - mageml-convert-code
+    - mageml-document-pipeline
+    - mageml-engineering-practices
+- title: Write blocks, by language and library
+  skills:
+    - mageml-python-blocks
+    - mageml-pandas
+    - mageml-polars
+    - mageml-sql-blocks
+    - mageml-r-blocks
+    - mageml-rust-blocks
+    - mageml-polyglot-pipeline
+    - mageml-transform-data
+    - mageml-dbt
+    - mageml-geospatial
+- title: Environments and packages
+  skills:
+    - mageml-python-environments
+    - mageml-python-workers
+    - mageml-r-environment
+    - mageml-r-packages
+    - mageml-rust-environment
+- title: Connect, load and write data
+  skills:
+    - mageml-connect-data
+    - mageml-export-data
+    - mageml-data-types
+    - mageml-object-storage
+    - mageml-data-lake
+    - mageml-apis
+    - mageml-data-integration
+    - mageml-cdc
+- title: Databases and other systems
+  skills:
+    - mageml-postgres
+    - mageml-duckdb
+    - mageml-mysql
+    - mageml-snowflake
+    - mageml-clickhouse
+    - mageml-kafka
+    - mageml-spark
+    - mageml-amplitude
+    - mageml-ibm-cloud
+    - mageml-airflow
+- title: Streams
+  skills:
+    - mageml-stream-pipeline
+    - mageml-operate-stream
+- title: Test pipelines and check data
+  skills:
+    - mageml-test-pipeline
+    - mageml-data-quality
+    - mageml-data-correctness
+    - mageml-robustness
+    - mageml-review-pipeline
+    - mageml-analyze-data
+    - mageml-sanitize-data
+- title: Run, schedule, debug and speed up
+  skills:
+    - mageml-triggers
+    - mageml-backfills-and-partitions
+    - mageml-human-review
+    - mageml-debug-run
+    - mageml-troubleshoot
+    - mageml-triage-project
+    - mageml-repair-data
+    - mageml-optimize-pipeline
+    - mageml-heavy-compute
+- title: Machine learning
+  skills:
+    - mageml-design-ml-system
+    - mageml-train-model
+    - mageml-track-experiments
+    - mageml-evaluate-model
+    - mageml-release-model
+    - mageml-roll-out-model
+    - mageml-model-inference
+    - mageml-monitor-model
+    - mageml-retrain-on-drift
+    - mageml-feature-store
+- title: Ship and operate
+  skills:
+    - mageml-version-control
+    - mageml-ci-cd
+    - mageml-promote-pipeline
+    - mageml-export-service
+    - mageml-operate-service
+    - mageml-run-server
+    - mageml-run-on-linux
+    - mageml-run-on-macos
+    - mageml-secure-project
+    - mageml-monitor-and-alert
+    - mageml-backup-and-restore
+    - mageml-maintain-project
+    - mageml-migrate
+    - mageml-migrate-database
+    - mageml-free-disk-space
+- title: Publish and share results
+  skills:
+    - mageml-datasets
+    - mageml-reports
+    - mageml-data-apps
+    - mageml-share-data
