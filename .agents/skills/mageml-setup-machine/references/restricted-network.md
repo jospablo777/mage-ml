@@ -11,7 +11,7 @@ with `uv run mage doctor <project>`.
 | rustup | The Rust toolchain | `RUSTUP_DIST_SERVER` for a mirror; or install the toolchain once in the image |
 | DuckDB | Extensions (`httpfs`, `spatial`) on first use | `SET custom_extension_repository = '...'`, or install them while online into the image (`INSTALL spatial`) |
 | Docker | Base images | An internal registry in the Dockerfiles; exported services name their base images in their Dockerfile |
-| MageML | A release check against GitHub at start | `MAGE_UPDATE_CHECK_ENABLED=0` turns it off |
+| MageML | A release check against GitHub when the UI loads, at most every 6 hours | `MAGE_UPDATE_CHECK_ENABLED=0` turns it off |
 
 ## A proxy
 
