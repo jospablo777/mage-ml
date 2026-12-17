@@ -96,6 +96,24 @@ first argument (and the variables as keyword arguments if it takes `**kwargs`). 
   counts in range, expected columns present.
 - Common checks, golden runs and data contracts: `mageml-test-pipeline`.
 
+## Habits from tutorials that fail in production
+
+Most example pipelines on the internet are written to run once. Each habit below works in
+a demo and breaks on the first retry, rerun or bad day:
+
+| The habit | What goes wrong | In a MageML block |
+| --- | --- | --- |
+| `df.to_sql(..., if_exists='append')` | Every retry and rerun adds the rows again | Replace the run's period or upsert by key (`mageml-export-data`) |
+| `for _, row in df.iterrows(): insert(row)` | One round trip per row: hours for what takes seconds | One `export()` of the frame; expressions instead of row loops |
+| `except Exception as e: log(e)` and carry on | The run is green and the data is missing | Let it raise; retries and alerts are pipeline settings (`mageml-robustness`) |
+| A password in a connection string or `config.py` | It is in Git, logs and tracebacks | An `io_config.yaml` profile with a secret (`mageml-connect-data`) |
+| Writing `data.csv` in the working folder for the next step | Two runs overwrite each other; types are lost | Return the frame: the next block receives it, stored as Parquet |
+| `datetime.now()` to decide what to load | A rerun tomorrow loads another day | A run variable or partition for the period (`mageml-variables`) |
+| `SELECT *` into pandas, then filter | Loads what it throws away, and breaks when a column is added | Select the columns and filter in the query |
+| A class wrapping `extract()`, `transform()`, `load()` | The pipeline view shows one opaque step | One block per step, the logic in the block |
+| `print('done')` as the only check | Nothing fails when the result is empty or wrong | `@test` functions on the output |
+| A notebook's global DataFrame used by later cells | Blocks don't share globals | Pass it as an output and an argument |
+
 ## Reading and writing data
 
 Loaders and exporters reach databases and storage through `mage_ai.io` classes and a
@@ -146,12 +164,16 @@ second runs the pipeline with every test. Done when both exit with 0.
 
 ## Gotchas
 
-- **`load()` stops at 10,000,000 rows** without saying so: it wraps the query in a `LIMIT`.
-  For larger results aggregate in the database, read in pieces, or pass `limit=` explicitly.
+- **`load()` cuts the result at 10,000,000 rows** and warns in the log (`load returned more
+  than its limit`). For larger results aggregate in the database, read in pieces, or pass
+  `limit=`. `MAGE_SQL_ROW_LIMIT_POLICY=error` makes a cut result fail the block: set it in
+  production.
 - **`export()` replaces the table by default** (`if_exists='replace'`). Pass
   `if_exists='append'`, or an upsert (see the data exporter reference), when the table
   holds more than this run's rows.
-- **`execution_date` is None under `mage run`.** Take dates from a variable with a default.
+- **`execution_date` under `mage run` and in the editor is the time the run starts**, in
+  UTC, not a period. Take the period from a variable of its own (`kwargs['day']`,
+  `--var day=2026-01-31`), so a rerun of a past day is possible.
 - **A generator is stored as its type name**, not its items. Return `list(...)`.
 - **A DataFrame column of your own objects is pickled**, and SQL blocks can't read a pickled
   frame. Keep columns to plain types when a SQL block comes next.
