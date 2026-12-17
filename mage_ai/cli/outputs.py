@@ -156,6 +156,28 @@ def list_outputs(
     typer.echo(f'mage outputs show <project> {pipeline_uuid} <block> prints one.')
 
 
+def _geometry_as_text(frame, metadata):
+    """
+    A GeoParquet output's geometry columns as WKT, such as POINT (-84.09 9.93): they printed
+    as the WKB bytes stored in the file.
+    """
+    raw = (metadata or {}).get(b'geo')
+    if not raw:
+        return frame
+    try:
+        import shapely
+
+        columns = list((json.loads(raw).get('columns') or {}).keys())
+    except (ImportError, ValueError):
+        return frame
+    for column in [c for c in columns if c in frame.columns]:
+        frame[column] = [
+            shapely.from_wkb(value).wkt if isinstance(value, (bytes, bytearray)) else value
+            for value in frame[column]
+        ]
+    return frame
+
+
 @outputs_app.command('show')
 def show_output(
     project_path: str = PROJECT,
@@ -197,6 +219,8 @@ def show_output(
         frame = None if first is None else pa.Table.from_batches([first]).replace_schema_metadata(
             parquet.schema_arrow.metadata,
         ).to_pandas().head(rows)
+        if frame is not None:
+            frame = _geometry_as_text(frame, parquet.schema_arrow.metadata)
         if as_json:
             found['head'] = [] if frame is None else json.loads(
                 frame.to_json(orient='records', date_format='iso', default_handler=str))

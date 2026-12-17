@@ -83,3 +83,21 @@ class OutputsCommandTest(DBTestCase):
                              '--output', '5')
         self.assertEqual(result.exit_code, 1)
         self.assertIn('has no stored output_5', result.output)
+
+
+class GeometryTextTest(DBTestCase):
+    def test_geometry_columns_print_as_wkt(self):
+        # A GeoDataFrame output printed its geometry as the WKB bytes stored in the file.
+        import geopandas as gpd
+        import pyarrow.parquet as pq
+
+        from mage_ai.cli.outputs import _geometry_as_text
+
+        path = Path(self.repo_path, 'geo_output.parquet')
+        self.addCleanup(path.unlink, missing_ok=True)
+        gpd.GeoDataFrame({'name': ['a']}, geometry=gpd.points_from_xy([-84.5], [9.5]),
+                         crs='EPSG:4326').to_parquet(path)
+        table = pq.read_table(path)
+        frame = _geometry_as_text(table.to_pandas(), table.schema.metadata)
+        self.assertEqual(frame['geometry'].tolist(), ['POINT (-84.5 9.5)'])
+        self.assertEqual(frame['name'].tolist(), ['a'])
