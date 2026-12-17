@@ -5,6 +5,18 @@ description: Shapes tables for analysis with a grain, facts, dimensions, keys an
 
 # Model the tables a pipeline writes
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Write the transformations that build the tables | `mageml-transform-data` |
+| Write the tables to their destination, safe to rerun | `mageml-export-data` |
+| dbt models and snapshots | `mageml-dbt` |
+| Change a table's columns without breaking readers | `mageml-migrate-database` |
+| Files as the storage layer (Parquet, Delta, Iceberg) | `mageml-data-lake` |
+| Tables for training and features | `mageml-design-ml-system`, `mageml-feature-store` |
+| Name the tables people rely on, with owners | `mageml-datasets` |
+
 ## Start from the grain
 
 Write one sentence per table before any code: **one row per what**. "One row per order",
@@ -134,6 +146,16 @@ Or store `customer_key` on the fact when it is loaded, and join on it.
   `signed_up_on` (a date) (`mageml-data-correctness`).
 - Booleans read as questions: `is_current`, `has_discount`.
 - One spelling per idea across tables: `customer_id` everywhere, never `cust_id` in one.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Each table's grain is one sentence | "One row per ..." is in the block's docstring and the pipeline's README |
+| The grain holds in the data | A `@test` or a contract's `unique:` on the key passes |
+| Facts keep their totals | A `@test` compares a sum (revenue, quantity) with the source's |
+| History is kept where it was asked for | For a type 2 dimension, a changed attribute gives a closed version and a new current one, and exactly one row per key is current |
+| Names tell kind, unit and time | Tables use the prefixes, amounts name their unit, timestamps end in `_at` |
 
 ## Gotchas
 

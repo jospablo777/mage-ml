@@ -15,6 +15,16 @@ Pick the reuse that matches what is shared: the code, a pattern of code, or the 
 | The result, computed once, read by many pipelines | A global data product | Readers get the latest output; the source reruns only when stale |
 | Small helper functions | A module in `utils/`, imported by blocks | Every importer |
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A value that differs per run or per pipeline | `mageml-variables` |
+| Packages that helpers in `utils/` need | `mageml-python-environments` |
+| An output people outside the pipeline rely on | `mageml-datasets` |
+| Start one pipeline after another | `mageml-triggers` |
+| Move pipelines between environments or projects | `mageml-promote-pipeline` |
+
 ## Shared blocks
 
 A block file in `transformers/dedupe_orders.py` listed in two pipelines' `metadata.yaml`
@@ -48,6 +58,15 @@ Logic belongs in the block that does it: the pipeline graph, the block's tests a
 then show what happens. `utils/` holds small functions several blocks call (a date parser,
 a client builder); a block whose body only calls `utils.process_orders(df)` hides the
 pipeline and is an anti-pattern (`mageml-review-pipeline`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The kind of reuse matches what is shared | Code shared: a shared block; a pattern: a template; a result: a global data product |
+| Every user of a shared block still works | `grep -ln "<block uuid>" pipelines/*/metadata.yaml` lists them, and `mage run` passes for each |
+| The step still reads in a block | No block was reduced to one call into `utils/` |
+| A shared result is fresh | The global data product's readers get an output newer than its limit |
 
 ## Gotchas
 

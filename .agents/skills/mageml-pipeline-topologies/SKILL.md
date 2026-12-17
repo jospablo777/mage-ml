@@ -12,6 +12,16 @@ shape study ran thousands of generated pipelines in pandas, Polars, R and Rust t
 (sources below). Design the shape first (`mageml-design-pipeline`); this skill says which
 shape and why.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Design the whole pipeline, not only its shape | `mageml-design-pipeline` |
+| Measure a pipeline that exists and fix its largest cost | `mageml-optimize-pipeline` |
+| Mix Python, R, Rust and SQL blocks | `mageml-polyglot-pipeline` |
+| Branches, joins and fan-out as control flow | `mageml-control-flow` |
+| Fusion and resource settings | `mageml-configure-pipeline` |
+
 ## The seven shapes
 
 | Shape | Looks like | What fuses | Use for |
@@ -84,6 +94,26 @@ included. Compare medians of several runs before and after, not one run each
 | A Lattice | Nothing fuses; every edge goes through storage | A Line per layer, or one block per layer |
 | A wide Broadcast of a large table | Each consumer rereads the table | Consumers of the same columns as one block, or a narrower table first |
 | `block_fusion: off` in production | 2 to 4.7 times the run time | The default; `fusion: false` on one block if needed |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The shape is named | `mage pipelines graph <project> <pipeline>` shows it, and you can say which of the seven it is |
+| A reshape changed no result | `mage verify-fusion <project> <pipeline> --yes` passes |
+| A reshape paid off | `mage run-timeline <project> <run_id>` before and after, on the same data, shows the lower time |
+| Languages are grouped | No block of one language sits alone between blocks of another without a reason written down |
+
+## Gotchas
+
+- **A shape that is fast in the editor says nothing**: the editor runs block by block and
+  never fuses. Measure a triggered run or `mage run`.
+- **Under about a million rows the shape hardly matters**: the run's fixed cost dominates.
+  Don't reshape a small pipeline for speed.
+- **A block that declares `resources` runs outside fusion**, so one such block splits a
+  Line into two stages.
+- **Reshaping can change row order**: a join that was a line step may now read from
+  storage. Sort where order matters, then compare outputs.
 
 Sources: the guide
 https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/pipeline-shapes.md

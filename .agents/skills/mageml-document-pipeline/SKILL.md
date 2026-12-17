@@ -10,6 +10,15 @@ it in Git and travels with promotions. Write it from what the project holds, not
 memory, so it matches the pipeline. Guide:
 [documentation](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/documentation.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A report rendered on a schedule for readers | `mageml-reports` |
+| Describe a dataset, its owner and freshness | `mageml-datasets` |
+| Docstrings, names and types in block code | `mageml-engineering-practices` |
+| Review the pipeline, not describe it | `mageml-review-pipeline` |
+
 ## Gather the facts
 
 ```bash
@@ -69,6 +78,15 @@ first.
 
 The UI shows the README under **Documentation** in the pipeline's navigation, with an
 editor and a live preview (`mageml-guide-ui`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every fact comes from the project | Each table, schedule and variable in the README matches `mage pipelines show <project> <pipeline>` |
+| It answers the 3 a.m. questions | It says what the pipeline writes, how to rerun a period safely, what usually breaks and who owns it |
+| The commands work | Each command in the README was run once as written |
+| It shows in the UI | The pipeline's **Documentation** page renders it, images included |
 
 ## Gotchas
 

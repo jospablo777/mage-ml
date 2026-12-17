@@ -9,6 +9,16 @@ Keep the original's output as the reference, split the code into blocks along it
 steps, move parameters, paths and credentials out of the code, and compare the pipeline's
 output with the reference before anything else changes.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A new pipeline, with no original to match | `mageml-design-pipeline`, `mageml-build-pipeline` |
+| Move between MageML versions, library majors or languages | `mageml-migrate` |
+| An Airflow DAG that should keep running MageML pipelines | `mageml-airflow` |
+| A dbt project | `mageml-dbt` |
+| The converted blocks' own rules | `mageml-python-blocks`, `mageml-sql-blocks`, `mageml-r-blocks` |
+
 ## 1. Keep the reference
 
 Run the original once on a fixed input and save what it produces:
@@ -85,6 +95,16 @@ mage golden record <project> <pipeline>    # once equal: later changes compare w
 | Cron and shell scripts | The schedule becomes a trigger; each command a block; exit codes become exceptions |
 | dbt | Keep the dbt project; run it from dbt blocks (`mageml-dbt`) |
 | Notebooks | Cells that load, transform and write become blocks; the rest stays a notebook |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The pipeline gives the original's output | The comparison with the reference passes for the same inputs: same rows, values and types, sorted on the key |
+| A second input agrees too | The comparison passes for another day or file than the first |
+| Nothing is hardcoded | No date, path, connection string or password is left in block code |
+| Side effects are accounted for | Each email, file move or API call of the original is a block, or was dropped on purpose and written down |
+| Later changes are guarded | `mage golden record <project> <pipeline>` was run once equal |
 
 ## Gotchas
 

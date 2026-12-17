@@ -8,6 +8,17 @@ description: Applies software engineering to pipeline code with clear blocks, ty
 A pipeline is code that runs unattended on data nobody checked. Write it so that a failure
 names its cause and a reader learns the step from the block alone.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| One language's block rules | `mageml-python-blocks`, `mageml-r-blocks`, `mageml-rust-blocks`, `mageml-sql-blocks` |
+| What to test and how | `mageml-test-pipeline` |
+| Guards against failures | `mageml-robustness` |
+| Check the code in a pull request | `mageml-ci-cd` |
+| Branches, commits and reviews | `mageml-version-control` |
+| Judge a finished pipeline | `mageml-review-pipeline` |
+
 ## Blocks
 
 - **One step per block**, named as a verb and its object: `load_orders`, `drop_test_orders`,
@@ -106,6 +117,16 @@ personal data (`mageml-sanitize-data`).
 - Pin packages: the pipeline's lock file (`mageml-python-environments`), `rv.lock`,
   `rust/Cargo.lock`.
 - Commit the code and its locks; review changes with `mageml-review-pipeline`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The linters pass | `uvx ruff check <project>` reports nothing; R and Rust blocks pass `lintr` and `cargo clippy` |
+| Each block reads alone | Its docstring states the output's grain and units, and the step's logic is in its file |
+| Errors name their cause | Every `raise` and `assert` says what is wrong, how many rows and a few values |
+| Nothing is swallowed | No bare `except`, no `except Exception: pass`, no empty frame returned on failure |
+| A run repeats | The same variables give the same output twice: sorted, seeded, with pinned packages |
 
 ## Gotchas
 
