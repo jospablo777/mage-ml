@@ -13,6 +13,14 @@ new engine.
   quality, debugging, performance, services and streams, ML training to monitoring,
   operations, security, and the UI. Every command and example ran before it shipped.
   [Agent skills](../guides/developer-ux/agent-skills.md).
+- Every skill has the same three sections: **Use another skill when** (the neighboring
+  tasks and their skills), **Done when** (claims and the evidence for each) and
+  **Gotchas** (symptom, cause, fix). A test checks them in each skill.
+- A project's `AGENTS.md` section groups the skills by area in the order work goes, says
+  how to work on a task, and names the skill to open first for the common ones.
+  `mage agents list` prints the same grouping, and `area` in its JSON.
+- The pandas and Polars skills list what pandas 3 and Polars 2 changed, with what to write
+  instead; tests check each row against the installed versions.
 - `mage agents install` takes `--skills-dir` and `--instructions-file` more than once, for
   agent tools that read other folders or files; a later install cleans folders it no longer
   writes, keeping edited files. `mage agents check` covers every folder and finds stray
@@ -30,6 +38,11 @@ new engine.
   write left half a file where the last good one was. Rust blocks' local `sink` likewise.
 - `FileIO.export` makes the folder of a first write, as R and Rust blocks do; it failed with
   "Cannot save file into a non-existent directory".
+- Rust blocks: a failed local `sink_parquet` could leave its temporary file beside the
+  target. Local writes are staged in a folder that is removed whole.
+- `mage feature-store training-set` says how many entity rows Feast's own join leaves out
+  (the file offline store drops a row whose latest value is older than the view's TTL); the
+  training set keeps them, with NULLs.
 - `with Postgres.with_config(...) as loader:` commits statements run with `execute` when
   the block ends without an error; a DELETE run that way changed nothing. Rust's
   `Postgres::write_after` runs statements and a write in one transaction.
