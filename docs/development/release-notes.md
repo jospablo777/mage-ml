@@ -1,5 +1,14 @@
 # Release notes
 
+## MageML 0.9.4 (unreleased)
+
+### Fixes
+
+- A server without `JWT_SECRET` whose data folder is on a file system without hard links
+  (an SMB share such as Azure Files, a FAT disk) makes its session key there: 0.9.3 failed
+  with "Operation not permitted" when it linked the key into place, and no one could sign
+  in. Setting `JWT_SECRET` was the workaround (L-218).
+
 ## MageML 0.9.3 (2026-12-17)
 
 A patch release from the third round of the Linux test campaign (Ubuntu 24.04, x86_64, the

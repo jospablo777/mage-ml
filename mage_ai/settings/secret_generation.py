@@ -3,6 +3,7 @@ import os
 import secrets
 import string
 import tempfile
+import time
 
 JWT_SECRET_FILE = 'jwt_secret'
 
@@ -30,30 +31,58 @@ def jwt_secret() -> str:
     return os.getenv('JWT_SECRET') or stored_jwt_secret(jwt_secret_path())
 
 
-@functools.lru_cache(maxsize=None)
-def stored_jwt_secret(path: str) -> str:
+def _stored_jwt_secret(path: str) -> str:
     value = _read(path)
     if value:
         return value
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
+    key = generate_jwt_secret()
     # Written whole under another name, then linked into place: two processes starting
     # together both end with the key that was linked first, and none reads half a key.
     descriptor, temporary = tempfile.mkstemp(dir=folder, prefix='.jwt_secret-')
     try:
         with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
-            file.write(generate_jwt_secret())
+            file.write(key)
         try:
             os.link(temporary, path)
         except FileExistsError:
             pass
+        except OSError:
+            # No hard links (an SMB share such as Azure Files, a FAT disk): os.link raised
+            # "Operation not permitted" and no one could sign in (L-218).
+            _write_exclusively(path, key)
     finally:
         os.unlink(temporary)
-    value = _read(path)
+    value = _read_written(path)
     if not value:
         raise RuntimeError(
             f'{path} is empty: remove it so MageML makes a new key, or set JWT_SECRET.')
     return value
+
+
+stored_jwt_secret = functools.lru_cache(maxsize=None)(_stored_jwt_secret)
+
+
+def _write_exclusively(path: str, key: str) -> None:
+    """Creates the key file only if no process has, then writes it: the first to create
+    it wins, as with a link. A process that reads it before the key is in waits for it."""
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return
+    with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
+        file.write(key)
+
+
+def _read_written(path: str, seconds: float = 2.0) -> str:
+    """The key, once in: an empty file is one another process is still writing."""
+    deadline = time.monotonic() + seconds
+    while True:
+        value = _read(path)
+        if value or time.monotonic() >= deadline:
+            return value
+        time.sleep(0.05)
 
 
 def _read(path: str) -> str:
