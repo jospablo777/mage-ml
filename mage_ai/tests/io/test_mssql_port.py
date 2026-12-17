@@ -87,6 +87,30 @@ class MSSQLNativeExportTests(TestCase):
             with self.assertRaisesRegex(RuntimeError, 'sqlalchemy'):
                 client.upload_dataframe_fast(frame, 'dbo', 't')
 
+    def test_a_missing_table_is_created_under_a_lock_an_existing_one_takes_none(self):
+        """L-222: exports that found no table at once each ran CREATE TABLE."""
+        import pandas as pd
+
+        frame = pd.DataFrame({'id': [1]})
+        for exists in (False, True):
+            with self.subTest(exists=exists):
+                client = self.client()
+                native = patch.object(MSSQL, '_MSSQL__native_connection').start()
+                self.addCleanup(patch.stopall)
+                patch.object(MSSQL, 'table_exists', return_value=exists).start()
+                client.upload_dataframe_fast(frame, 'dbo', 't', if_exists='append')
+                _, _, statements = native.return_value.write.call_args[0]
+                locks = [i for i, s in enumerate(statements) if 'sp_getapplock' in s]
+                creates = [i for i, s in enumerate(statements) if 'CREATE TABLE' in s]
+                if exists:
+                    self.assertEqual((locks, creates), ([], []))
+                else:
+                    self.assertEqual(len(locks), 1)
+                    self.assertIn("@LockOwner = N'Transaction'", statements[locks[0]])
+                    self.assertIn("N'mage export dbo.t'", statements[locks[0]])
+                    self.assertLess(locks[0], creates[0])
+                patch.stopall()
+
     def test_the_native_client_writes_the_table_in_one_call(self):
         import pandas as pd
 
@@ -101,7 +125,9 @@ class MSSQLNativeExportTests(TestCase):
         data, table, statements = native.return_value.write.call_args[0]
         self.assertEqual(table, 'dbo.t')
         self.assertIn('DROP TABLE [dbo].[t]', statements)
-        self.assertTrue(any(s.startswith('CREATE TABLE dbo.t') for s in statements))
+        self.assertTrue(any(
+            s.startswith("IF OBJECT_ID(N'[dbo].[t]', N'U') IS NULL CREATE TABLE dbo.t")
+            for s in statements))
         import polars as pl
 
         written = pl.read_ipc_stream(data)

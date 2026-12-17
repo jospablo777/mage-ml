@@ -51,6 +51,19 @@ WHEN MATCHED THEN UPDATE SET
 '''
 
 
+
+def _unicode_literal(text: str) -> str:
+    return "N'" + text.replace("'", "''") + "'"
+
+
+def _object_name(schema_name: str, table_name: str) -> str:
+    """OBJECT_ID's argument for schema.table, each part in brackets."""
+    def bracket(part):
+        return '[' + str(part).replace(']', ']]') + ']'
+
+    return _unicode_literal(f'{bracket(schema_name)}.{bracket(table_name)}')
+
+
 class MSSQL(BaseSQL):
     # pymssql and pyodbc start with autocommit off: see BaseSQL.commit_on_exit (I-1080).
     commit_on_exit = True
@@ -259,6 +272,15 @@ class MSSQL(BaseSQL):
         statements = ['SET QUOTED_IDENTIFIER ON', self.build_create_schema_command(schema_name)]
         if exists and policy == ExportWritePolicy.REPLACE.value:
             statements.append(f'DROP TABLE {full_table_name}')
+        if not exists:
+            # Exports that found no table wait for each other here until the one that creates
+            # it commits, then append to it (L-222). An application lock owned by the
+            # write's transaction, taken only when the table is missing.
+            statements.append(
+                'EXEC sp_getapplock @Resource = '
+                f'{_unicode_literal(f"mage export {schema_name}.{table_name}")}, '
+                "@LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 60000"
+            )
         if not exists or policy == ExportWritePolicy.REPLACE.value:
             dtypes = infer_dtypes(df)
             statements.append(self.build_create_table_command(
@@ -529,16 +551,19 @@ class MSSQL(BaseSQL):
     ) -> str:
         """
         A unique key's text columns are NVARCHAR(450): an index key holds 900 bytes, so a
-        UNIQUE constraint on NVARCHAR(MAX) fails.
+        UNIQUE constraint on NVARCHAR(MAX) fails. Only when the table is not there: exports
+        that found no table at once each ran CREATE TABLE, and every one but the first
+        failed (L-222); SQL Server has no CREATE TABLE IF NOT EXISTS.
         """
         dtypes = {
             name: 'nvarchar(450)' if kind == 'nvarchar(max)' and name in (unique_constraints or [])
             else kind
             for name, kind in dtypes.items()
         }
-        return super().build_create_table_command(
+        create = super().build_create_table_command(
             dtypes, schema_name, table_name, unique_constraints=unique_constraints, **kwargs,
         )
+        return f'IF OBJECT_ID({_object_name(schema_name, table_name)}, N\'U\') IS NULL {create}'
 
     @classmethod
     def with_config(cls, config: BaseConfigLoader) -> 'MSSQL':

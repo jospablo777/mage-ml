@@ -24,7 +24,7 @@ class TestTableMsSQL(DBTestCase):
             unique_constraints=unique_constraints,
             overwrite_types=overwrite_types,
         )
-        self.assertEqual('CREATE TABLE Test.Test ("varchar_time" nvarchar(max),"datetime_time" TIMESTAMP);', query) # noqa
+        self.assertEqual("IF OBJECT_ID(N'[Test].[Test]', N'U') IS NULL CREATE TABLE Test.Test (\"varchar_time\" nvarchar(max),\"datetime_time\" TIMESTAMP);", query) # noqa
 
     def test_columns_keep_their_values(self):
         import decimal
