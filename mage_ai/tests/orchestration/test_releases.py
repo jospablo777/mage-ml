@@ -104,7 +104,9 @@ class RuleTest(TestCase):
 
 
 @unittest.skipIf(mlflow is None, 'MLflow is not installed')
-class ReleaseFlowTest(DBTestCase):
+class ReleaseFixture(DBTestCase):
+    """A pipeline whose block trains and registers a model, and its release policy."""
+
     def setUp(self):
         super().setUp()
         use_temporary_mlflow(self, experiments=['churn'])
@@ -134,6 +136,8 @@ class ReleaseFlowTest(DBTestCase):
             releases._client(), releases.load_policy(self.model, self.repo_path),
         ).version
 
+
+class ReleaseFlowTest(ReleaseFixture):
     def test_automatic_promotion_regression_and_rollback(self):
         self.set_policy()
         first = self.run_pipeline(0.8)
@@ -177,6 +181,40 @@ class ReleaseFlowTest(DBTestCase):
         self.set_policy(fail_block='true')
         failed = self.run_pipeline(0.5)
         self.assertEqual(failed.status, BlockRun.BlockRunStatus.FAILED)
+
+
+class MageRunReleaseTest(ReleaseFixture):
+    """I-1086: mage run registered model versions and never checked them against their
+    release policy; triggered runs did. It checks them now, promoting only by an automatic
+    policy, and fails the block when the policy says a failed check does."""
+
+    def mage_run(self, auc):
+        import contextlib
+        import io
+
+        from mage_ai.data_preparation.executors.pipeline_executor import (
+            PipelineExecutor,
+        )
+
+        printed = io.StringIO()
+        pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
+        with contextlib.redirect_stdout(printed):
+            PipelineExecutor(pipeline).execute(
+                global_vars=dict(auc=auc), record_run=True, update_status=False,
+            )
+        return printed.getvalue()
+
+    def test_mage_run_promotes_by_an_automatic_policy_and_says_so(self):
+        self.set_policy()
+        printed = self.mage_run(0.8)
+        self.assertEqual(str(self.champion()), '1')
+        self.assertIn(self.model, printed)
+        self.assertIn('promoted', printed)
+
+    def test_mage_run_fails_the_block_when_the_policy_says_so(self):
+        self.set_policy(fail_block='true')
+        with self.assertRaisesRegex(RuntimeError, 'release check'):
+            self.mage_run(0.5)
 
 
 class ChampionLookupTest(TestCase):

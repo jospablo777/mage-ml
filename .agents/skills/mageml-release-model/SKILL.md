@@ -31,7 +31,8 @@ mage release-rollback <project> churn_model                # back to the previou
 
 - A triggered training run checks each version it registers; with `approval: automatic` a
   passing one becomes champion at once, with `manual` it waits for **Approve promotion to
-  champion** on the run's page or `release-promote`. `mage run` registers without checking.
+  champion** on the run's page or `release-promote`. `mage run` checks the same way (since
+  0.9.4) and prints each decision.
 - A promotion first checks that the champion is still the one the candidate was compared
   with; otherwise it refuses, and the candidate must be checked again.
 - Every promotion and rollback goes to the release log, `.releases/<model>.jsonl` with the

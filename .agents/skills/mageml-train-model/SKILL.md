@@ -120,9 +120,9 @@ mage run <project> train_churn --var cutoff=2025-10-01
 mage release-status <project> churn_model --version <version>   # what the policy says
 ```
 
-A run that a trigger starts (schedule, API, the UI's Run now) checks each version it
-registers against `releases/<model>.yaml` and, with `approval: automatic`, promotes it.
-`mage run` registers the version but does not check it: check and promote it with
+A run, by a trigger (schedule, API, the UI's Run now) or `mage run` (since 0.9.4), checks
+each version it registers against `releases/<model>.yaml` and, with `approval: automatic`,
+promotes it; `mage run` prints each decision. With `approval: manual`, promote with
 `mage release-promote <project> churn_model <version>`.
 
 ## Tests a training block needs

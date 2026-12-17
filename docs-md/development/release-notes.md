@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- `mage run` checks the model versions a block registers against `releases/<model>.yaml`,
+  as triggered runs do: it prints each decision, promotes only by an automatic policy, and
+  fails the block when the policy's `fail_block` says a failed check does. It registered
+  them without a check before.
 - Run records are kept 30 days (`MAGE_RUN_RECORDS_RETENTION_DAYS`, `0` keeps them forever):
   once a day the manifests past it go, with the code, environments and file contents only
   they used. `mage storage show` lists the records and `mage storage clean --area
@@ -12,6 +16,10 @@
 
 ### Upgrade notes
 
+- `mage run` of a block that registers a model with a release policy now applies it: with
+  `approval: automatic` a passing version becomes champion, and with `fail_block: true` a
+  failing one fails the run. Run training with a `manual` policy to keep promotion a
+  person's step.
 - The first run recorded after the upgrade removes run records older than 30 days: runs
   that old can no longer be compared (`mage run-diff`) or reproduced. Set
   `MAGE_RUN_RECORDS_RETENTION_DAYS` higher, or to `0`, before upgrading to keep them.

@@ -76,9 +76,9 @@ mage release-promote <project> churn_model 7             # check, then move the 
 mage release-rollback <project> churn_model              # the alias back to the previous champion
 ```
 
-A triggered run checks each version it registers and logs the decision with each rule's
-value; `approval: automatic` promotes a passing version at once. `mage run` doesn't check:
-promote with `mage release-promote`. Guide:
+A run, triggered or `mage run` (since 0.9.4), checks each version it registers and logs the
+decision with each rule's value; `approval: automatic` promotes a passing version at once,
+`manual` waits for `mage release-promote`. Guide:
 [model releases](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/model-releases.md).
 
 ## Choose metrics

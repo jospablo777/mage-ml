@@ -538,6 +538,30 @@ def _conditions_pass(block, global_vars: Dict, execution_partition: Optional[str
     return True
 
 
+def _check_releases(pipeline, block_uuid: str, tracking: Dict) -> None:
+    """Prints each release decision for the model versions the block registered in this
+    mage run; raises when a failed check's policy says the block fails."""
+    from mage_ai.orchestration import experiments, releases
+
+    try:
+        found = experiments.runs_tagged(dict(tracking, block_uuid=block_uuid))
+        evaluations = releases.evaluate_block_run(pipeline.repo_path, found, actor='mage run')
+    except Exception as error:
+        print(f'[WARNING] The release check of block {block_uuid} failed: {error}')
+        return
+    failed = []
+    for evaluation in evaluations or []:
+        if 'decision' not in evaluation:
+            continue
+        print(releases.summary(evaluation))
+        if evaluation['decision'] == 'fail' and evaluation.get('fail_block'):
+            failed.append(f'{evaluation["model"]} version {evaluation["version"]}')
+    if failed:
+        raise RuntimeError(
+            f'The block stopped because the release check of {", ".join(failed)} failed; '
+            'the lines above show the checks that did not pass.')
+
+
 def _retry_config(pipeline, block):
     """The block's retry_config: the project's, the pipeline's and the block's."""
     from mage_ai.data_preparation.shared.retry import RetryConfig, resolve_retry_config
@@ -661,6 +685,11 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
             for later in stage[index + 1:]:
                 statuses[later] = BlockRun.BlockRunStatus.UPSTREAM_FAILED
             raise
+        if tracking:
+            # As a triggered run does: the model versions the block registered are checked
+            # against releases/<model>.yaml, and promoted only by an automatic policy. mage
+            # run skipped the gate without a word (I-1086).
+            _check_releases(pipeline, uuid, tracking)
         row['failed'] = False
         statuses[uuid] = BlockRun.BlockRunStatus.COMPLETED
         output = result.get('output') if isinstance(result, dict) else None

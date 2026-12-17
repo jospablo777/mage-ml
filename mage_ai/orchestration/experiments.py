@@ -146,6 +146,8 @@ def _ui_url(tracking_uri: str, experiment_id: str, run_id: str) -> Optional[str]
 IDENTIFYING_TAGS = (
     'project', 'pipeline_uuid', 'pipeline_run_id', 'block_uuid', 'block_run_id',
     'execution_partition',
+    # One mage run invocation: its blocks' runs, not another invocation's (I-1086).
+    'cli_run_id',
 )
 
 
@@ -170,6 +172,12 @@ def runs_of_block_run(
     block did not import MLflow in this process. tags are the ones block_context gave the
     block run; every identifying one must match, not the block run id alone (I-1087).
     """
+    return runs_tagged(dict(tags or {}, block_run_id=int(block_run_id)))
+
+
+def runs_tagged(tags: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The MLflow runs with every one of these mage.* tags (a block run's, or a block's in
+    one mage run invocation); None when MLflow was not imported in this process."""
     if 'mlflow' not in sys.modules:
         return None
     import mlflow
@@ -179,7 +187,7 @@ def runs_of_block_run(
     tracking_uri = mlflow.get_tracking_uri()
     found = mlflow.search_runs(
         search_all_experiments=True,
-        filter_string=_tag_filter(dict(tags or {}, block_run_id=int(block_run_id))),
+        filter_string=_tag_filter({k: v for k, v in tags.items() if v is not None}),
         output_format='list',
         max_results=MAX_RUNS,
     )
