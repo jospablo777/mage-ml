@@ -36,6 +36,7 @@ install <project>` puts them in a user's project.
 | `mageml-data-integration` | Syncs databases, APIs or files into a destination with integration pipelines and CDC. |
 | `mageml-data-quality` | Enforces data rules with contracts and quarantine, and watches outputs with monitors. |
 | `mageml-data-types` | Keeps values and their types exact between databases, pandas 2 and 3, Polars, R, Rust and files. |
+| `mageml-datasets` | Names the outputs people rely on as datasets, with owners, freshness limits, lineage and stale alerts. |
 | `mageml-debug-run` | Finds why a run failed, hung, was slow or gave wrong data, then fixes and reruns it. |
 | `mageml-design-pipeline` | Designs a pipeline from its requirements before any file is written. |
 | `mageml-document-pipeline` | Writes a pipeline's README from facts the project already holds, in Markdown or Quarto, with images. |
