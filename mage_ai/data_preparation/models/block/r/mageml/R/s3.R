@@ -36,8 +36,10 @@ s3_filesystem <- function(profile = "default") {
 #' @param env_has_keys Whether S3 keys are in the environment, which apply
 #'   when the profile has none.
 #' @noRd
-s3_arguments <- function(settings,
-                         env_has_keys = nzchar(Sys.getenv("AWS_ACCESS_KEY_ID"))) {
+s3_arguments <- function(
+  settings,
+  env_has_keys = nzchar(Sys.getenv("AWS_ACCESS_KEY_ID"))
+) {
   first <- function(...) {
     for (key in c(...)) {
       if (!is_blank(settings[[key]])) {

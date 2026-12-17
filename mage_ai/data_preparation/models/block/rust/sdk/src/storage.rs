@@ -41,7 +41,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use polars::io::cloud::{AmazonS3ConfigKey, AzureConfigKey, CloudOptions, GoogleConfigKey};
 
@@ -254,44 +254,43 @@ impl Storage {
         )
     }
 
-    /// Object stores publish an upload only when it completes. A local file is written
-    /// beside the target and renamed into place, so a reader never sees half a file and a
-    /// write that fails leaves the previous file as it was.
+    /// Object stores publish an upload only when it completes. A local file is written in
+    /// a staging folder beside the target and renamed into place, so a reader never sees
+    /// half a file and a write that fails leaves the previous file as it was.
     fn sink(&self, frame: LazyFrame, path: &str, format: FileWriteFormat) -> Result<()> {
         if provider(path)? != Provider::Local {
-            return self.sink_to(frame, path, format, false);
+            return self.sink_to(frame, path, format);
         }
         let target = Path::new(path.strip_prefix("file://").unwrap_or(path));
         let name = target
             .file_name()
-            .with_context(|| format!("{path} names no file"))?
-            .to_string_lossy();
-        let temporary = target.with_file_name(format!(".tmp-{}-{name}", unique_suffix()));
-        let written = temporary
+            .with_context(|| format!("{path} names no file"))?;
+        let folder = target
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        // Local folders are created as object stores create key prefixes.
+        let staging = folder.join(format!(".tmp-{}", unique_suffix()));
+        fs::create_dir_all(&staging)
+            .with_context(|| format!("Could not create the folder of {path}"))?;
+        let staged = staging.join(name);
+        let written = staged
             .to_str()
-            .with_context(|| format!("{} is not UTF-8", temporary.display()))
-            .and_then(|staged| self.sink_to(frame, staged, format, true))
+            .with_context(|| format!("{} is not UTF-8", staged.display()))
+            .and_then(|staged| self.sink_to(frame, staged, format))
             .and_then(|()| {
-                fs::rename(&temporary, target)
+                fs::rename(&staged, target)
                     .with_context(|| format!("Could not move the written file to {path}"))
             });
-        if written.is_err() {
-            // The file may not exist when the write failed before creating it.
-            let _ = fs::remove_file(&temporary);
-        }
+        discard(&staging);
         written
     }
 
-    fn sink_to(
-        &self,
-        frame: LazyFrame,
-        path: &str,
-        format: FileWriteFormat,
-        local: bool,
-    ) -> Result<()> {
+    fn sink_to(&self, frame: LazyFrame, path: &str, format: FileWriteFormat) -> Result<()> {
         let args = UnifiedSinkArgs {
-            // Local folders are created as object stores create key prefixes.
-            mkdir: local,
+            // A local write's staging folder is made by `sink`, and must stay removed
+            // once a failed write is discarded.
+            mkdir: false,
             cloud_options: self.cloud_options(path)?.map(Arc::new),
             ..Default::default()
         };
@@ -306,6 +305,22 @@ impl Storage {
             .and_then(polars::prelude::LazyFrame::collect)
             .with_context(|| format!("Could not write {path}"))?;
         Ok(())
+    }
+}
+
+/// Removes a staging folder and what is left in it. Polars writes on other threads, and
+/// one of them can still create the staged file a moment after a failed sink returned its
+/// error; removing only the file left it behind then (I-1103). A folder that got a file
+/// while it was being removed is removed again, and once the folder is gone a late writer
+/// has nowhere to create one.
+fn discard(staging: &Path) {
+    for _ in 0..100 {
+        match fs::remove_dir_all(staging) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            _ => return,
+        }
     }
 }
 
@@ -361,6 +376,30 @@ mod tests {
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(names, ["out.parquet"], "no temporary file may be left");
+    }
+
+    #[test]
+    fn a_staging_folder_that_gets_a_late_file_is_still_removed() {
+        let folder = tempfile::tempdir().unwrap();
+        let staging = folder.path().join(".tmp-late");
+        fs::create_dir_all(&staging).unwrap();
+        // A writer that keeps creating the staged file for a while, as a sink's thread
+        // can after the sink failed; it stops when the folder is gone.
+        let late = staging.join("out.parquet");
+        let writer = std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            while started.elapsed() < Duration::from_millis(40) {
+                let _ = fs::write(&late, b"late");
+            }
+        });
+
+        discard(&staging);
+        writer.join().unwrap();
+
+        assert!(
+            !staging.exists(),
+            "the staging folder is gone, late file included"
+        );
     }
 
     #[test]
