@@ -77,8 +77,10 @@ them). Check before trusting:
 
 MageML reads and writes UTF-8 end to end (`'Zoë'` above came back as `'Zoë'`). For data from
 other systems: decode files with their real encoding when loading (pandas `encoding=`,
-Polars `encoding=`), and normalize Unicode (`unicodedata.normalize('NFC', ...)`) before
-comparing or using text as a key.
+Polars `read_csv(encoding=)`, which `scan_csv` doesn't take), and normalize Unicode
+(`unicodedata.normalize('NFC', ...)`) before comparing or using text as a key. Readers per
+language, normal forms, sort order and database limits:
+[references/encodings.md](references/encodings.md).
 
 ## Prove it
 
