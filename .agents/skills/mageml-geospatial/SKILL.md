@@ -9,6 +9,16 @@ Install with `uv pip install "mage-ml[geo]"` (geopandas, shapely, pyproj). A blo
 returns a GeoDataFrame passes it on as **GeoParquet**: the next block gets a GeoDataFrame
 with its geometry and coordinate reference system (CRS).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| pandas rules the GeoDataFrame inherits | `mageml-pandas` |
+| Spatial SQL over large files | `mageml-duckdb` |
+| PostGIS tables | `mageml-postgres` |
+| Types that change between systems | `mageml-data-types` |
+| GeoParquet files on object storage | `mageml-object-storage`, `mageml-data-lake` |
+
 ## Make geometries, keep the CRS
 
 ```python
@@ -93,6 +103,16 @@ JOIN read_parquet('data/geo/districts.parquet') AS d
 
 `mage outputs show <project> <pipeline> <block>` prints geometries as WKT
 (`POINT (-84.09 9.93)`); ColumnAtlas shows the other columns (`mageml-analyze-data`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every frame has a CRS | `frame.crs` is set on each GeoDataFrame, and a `@test` asserts the expected EPSG code |
+| Distances are in meters | Lengths, areas and buffers are computed in a projected CRS, never in degrees |
+| Coordinates are the right way round | A known place (one store, one city) lands where it should: its longitude and latitude are within the expected bounds |
+| Joins matched | A `@test` counts the rows the spatial join left without a match |
+| The geometry survived the block | `mage outputs show <project> <pipeline> <block>` prints the geometry as WKT |
 
 ## Gotchas
 

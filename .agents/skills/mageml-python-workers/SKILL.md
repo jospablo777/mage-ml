@@ -11,6 +11,16 @@ blocks as Arrow, whatever the pandas or Python on each side. Use one for a singl
 few: for all blocks of a pipeline a pipeline environment is simpler
 (`mageml-python-environments`).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Every block of a pipeline needs the packages | `mageml-python-environments` (a pipeline environment) |
+| Why pandas 2 code breaks on pandas 3 | `mageml-pandas` |
+| Feast, MLflow or model scoring in a worker | `mageml-feature-store`, `mageml-track-experiments`, `mageml-model-inference` |
+| A value changes type crossing into a worker | `mageml-data-types` |
+| Workers inside an exported service | `mageml-export-service` |
+
 ## Create, lock, prepare
 
 ```bash
@@ -82,6 +92,16 @@ in one worker, and blocks MageML's Python can run in MageML's Python. Warm proce
 block in about 5 ms; at most four stay idle per worker (`MAGE_WARM_WORKER_MAX_IDLE`) and stop
 after 5 minutes. Workers whose locks resolve to the same versions run as one process in
 pipeline runs.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The worker is built | `mage workers list -p <project>` shows it prepared |
+| The block runs in it | `mage run <project> <pipeline> --block-uuid <block>` passes, and the block can import the worker's packages |
+| Tables cross exactly | A `@test` in the block after the worker checks row count, types and one exact value |
+| The lock is in Git | `python_workers/<name>/pyproject.toml` and `uv.lock` are committed |
+| The connector works there | A block that uses `mage_ai.io` in the worker has the connector's extra in the worker's `pyproject.toml` |
 
 ## Gotchas
 

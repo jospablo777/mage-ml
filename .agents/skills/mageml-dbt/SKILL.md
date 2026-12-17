@@ -10,6 +10,17 @@ MageML's triggers, retries, logs and alerts around it. Install the adapters with
 `uv pip install "mage-ml[dbt]"` (PostgreSQL, DuckDB, Snowflake, BigQuery, Redshift,
 ClickHouse, Spark, Trino, SQL Server).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| SQL blocks without dbt | `mageml-sql-blocks` |
+| The profile and credentials of the database | `mageml-connect-data`, the database's skill |
+| Facts, dimensions and type 2 history as a design | `mageml-data-modeling` |
+| Schedule the dbt pipeline | `mageml-triggers` |
+| Turn an existing dbt project's orchestration into MageML | `mageml-convert-code` |
+| DuckDB's one-writer rule | `mageml-duckdb` |
+
 ## Layout
 
 ```text
@@ -101,6 +112,16 @@ mage run <project> nightly --var day=2025-01-31
 - **Snapshots** keep type 2 history (`mageml-data-modeling`): a model block whose
   `file_path` is the snapshot file, or a command block with `dbt: {command: snapshot}`.
 - `mage pipelines validate` checks the wiring; dbt checks the SQL when it compiles.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The models build | `mage run <project> <pipeline>` exits 0, and the log shows `dbt build` passing for each model block |
+| dbt's tests ran | The log lists each data test with `PASS`; none was skipped |
+| Variables arrive | A run with `--var day=<day>` builds that day: the model's rows are that day's |
+| Blocks around dbt connect | A Python block after a model block receives the model's rows (`mage outputs show`) |
+| The target is deliberate | `dbt_profile_target` names the target, and production runs don't use the development one |
 
 ## Gotchas
 

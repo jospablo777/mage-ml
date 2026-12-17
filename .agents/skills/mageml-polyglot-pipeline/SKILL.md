@@ -9,6 +9,17 @@ Each language does what it is best at: SQL where the data lives, Rust for heavy 
 R for its statistics and models, Python for everything around them. Outputs cross languages
 as Arrow, values exact, at a measured cost per switch.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| One language's block rules | `mageml-python-blocks`, `mageml-sql-blocks`, `mageml-r-blocks`, `mageml-rust-blocks` |
+| A value that changes type at a crossing | `mageml-data-types` |
+| The shape of the pipeline and what it costs | `mageml-pipeline-topologies` |
+| A library needs another pandas or Python | `mageml-python-workers` |
+| Set up R or Rust for the project | `mageml-r-environment`, `mageml-rust-environment` |
+| Find which block is slow before changing its language | `mageml-optimize-pipeline` |
+
 ## Where each language pays off
 
 | Language | Use for |
@@ -46,6 +57,16 @@ Details per type: `mageml-data-types`.
   any language choice.
 - **Check fusion keeps outputs**: `mage verify-fusion <project> <pipeline> --yes` runs
   block by block and fused, and names any block whose output differs.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Each language is there for a reason | For each non-Python block you can say what it does that Python or SQL would do worse |
+| Languages are grouped | `mage pipelines graph <project> <pipeline>` shows runs of one language, not alternation |
+| Values cross exactly | A `@test` after each crossing checks one decimal, one large integer and one timestamp against the block before |
+| Fusion keeps the outputs | `mage verify-fusion <project> <pipeline> --yes` passes |
+| The mix pays | `mage run-timeline <project> <run_id>` shows the time gained is more than the switches cost |
 
 ## Gotchas
 

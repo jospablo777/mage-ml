@@ -16,6 +16,17 @@ A Python block runs in one of three environments. Pick the narrowest that works:
 R and Rust blocks have their own environments (`mageml-r-environment`,
 `mageml-rust-environment`).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| One block or a few need other packages or another Python | `mageml-python-workers` |
+| R packages | `mageml-r-packages` |
+| Rust crates | `mageml-rust-environment` |
+| Install MageML itself | `mageml-setup-project` |
+| Packages inside an exported service | `mageml-export-service` |
+| Upgrade a library across a major version | `mageml-migrate` |
+
 ## MageML's own environment
 
 Change it with uv in a terminal, then restart the server. How depends on how MageML was
@@ -89,6 +100,15 @@ def test_six_is_the_pinned_one(output, *args) -> None:
 
 `mage run <project> <pipeline>` builds the environment on the first run and runs the test;
 `python` in the output is the environment's interpreter, not MageML's.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The block imports the package | `mage run <project> <pipeline> --block-uuid <block>` passes with no `ModuleNotFoundError` |
+| The package is recorded | It is in the project's `requirements.txt` or `uv.lock`, or the pipeline's `requirements.txt`, and committed |
+| MageML's own packages are untouched | pandas, pyarrow, NumPy and SQLAlchemy are the versions MageML installed |
+| It works where it will run | The same run passes on the server or in the image, not only on this machine |
 
 ## Gotchas
 
