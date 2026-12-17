@@ -102,6 +102,7 @@ install <project>` puts them in a user's project.
 | `mageml-rust-environment` | Sets up the Rust toolchain, the project's Cargo workspace, crates and the build cache for Rust blocks. |
 | `mageml-sanitize-data` | Keeps personal data out of sight and out of development, with column tags, masking by role and masked samples. |
 | `mageml-secure-project` | Secures a MageML project and server with sign-in, roles, secrets, exposure limits and an audit log. |
+| `mageml-setup-machine` | Prepares a fresh machine for MageML in order, with uv, MageML, R, Rust and Docker, each checked. |
 | `mageml-setup-project` | Installs MageML with uv, creates a project and starts the server. |
 | `mageml-share-data` | Shares datasets with outsiders through Delta Sharing, with a token per recipient and tagged columns left out. |
 | `mageml-snowflake` | Uses Snowflake from SQL and Python blocks, with key-pair sign-in, upstream tables, exports and upserts. |

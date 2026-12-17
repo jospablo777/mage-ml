@@ -132,6 +132,7 @@ with a later MageML; until then the documentation page is the guide.
 | Fixing MageML itself, mage doctor | `mageml-troubleshoot` | [troubleshooting](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/troubleshooting.md) |
 | Upgrades between MageML versions and library majors | `mageml-migrate` | [updating-mage](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/updating-mage.md) |
 | Backups, upkeep, cleanup | `mageml-backup-and-restore`, `mageml-maintain-project` | [updating-mage](https://github.com/jospablo777/mage-ml/blob/main/docs-md/development/updating-mage.md) |
+| A fresh machine: install order, checks, Windows (WSL 2), proxies and offline | `mageml-setup-machine` | [setup](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/setup.md) |
 | MageML on macOS and Linux | `mageml-run-on-macos`, `mageml-run-on-linux` | [setup](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/setup.md) |
 | Running streams: lag, repeats, dead letters | `mageml-operate-stream` | [introduction](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/streaming/introduction.md) |
 
