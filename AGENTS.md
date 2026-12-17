@@ -19,6 +19,7 @@ install <project>` puts them in a user's project.
 <!-- skills:start (written by scripts/agents/write_agents_md.py) -->
 | Skill | What it does |
 | --- | --- |
+| `mageml-airflow` | Runs MageML pipelines from Apache Airflow with the mageml-airflow operators, on a service or a server. |
 | `mageml-amplitude` | Reads Amplitude events, metrics and cohorts into MageML and sends events and user properties back. |
 | `mageml-analyze-data` | Looks at data before and after writing blocks, from the terminal and the UI, and analyzes it in blocks. |
 | `mageml-apis` | Loads from and sends to HTTP APIs (REST, GraphQL, gRPC, MLflow, Feast) with retries, pagination and secrets. |

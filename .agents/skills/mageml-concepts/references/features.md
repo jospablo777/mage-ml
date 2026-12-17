@@ -78,6 +78,7 @@ with a later MageML; until then the documentation page is the guide.
 | Feature | Skill | Docs |
 | --- | --- | --- |
 | Triggers: schedules, API, after other pipelines | `mageml-triggers` | [triggering-pipelines](https://github.com/jospablo777/mage-ml/blob/main/docs-md/orchestration/triggers/triggering-pipelines.md) |
+| Airflow DAGs that run MageML pipelines (mageml-airflow operators, assets) | `mageml-airflow` | [mageml-airflow](https://github.com/jospablo777/mage-ml/blob/main/packages/mageml-airflow/README.md) |
 | Backfills and partitions | `mageml-backfills-and-partitions` | [partitions](https://github.com/jospablo777/mage-ml/blob/main/docs-md/orchestration/partitions.md) |
 | Approval steps | `mageml-human-review` | [approval-steps](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/approval-steps.md) |
 | Run records, reproduce, run-diff | `mageml-debug-run` | [run-records](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/run-records.md) |
