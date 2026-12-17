@@ -330,14 +330,19 @@ class Postgres(BaseSQL):
         rolls them back. execute() then export() still commit together, in one transaction.
         """
         connection = self.__dict__.get('_ctx')
-        if (
-            exc_type is None
-            and connection is not None
-            and not connection.closed
-            and connection.info.transaction_status == TRANSACTION_STATUS_INTRANS
-        ):
-            connection.commit()
-        self.close()
+        try:
+            if (
+                exc_type is None
+                and connection is not None
+                and not connection.closed
+                and connection.info.transaction_status == TRANSACTION_STATUS_INTRANS
+            ):
+                connection.commit()
+        finally:
+            # A commit that fails (a deferred constraint, a lost connection) raises, and
+            # the connection, with its SSH tunnel, was kept until the error was dropped
+            # (L-221).
+            self.close()
 
     def close(self) -> None:
         """

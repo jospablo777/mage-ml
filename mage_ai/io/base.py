@@ -154,8 +154,24 @@ def decompress(data: bytes, compression: str) -> bytes:
         return lzma.decompress(data)
     zstd = _zstd()
     if getattr(zstd, '__name__', '') == 'zstandard':
-        return zstd.ZstdDecompressor().decompressobj().decompress(data)
+        # A decompressobj stops at the end of its frame: a file of several frames (files
+        # concatenated, writers that flush per chunk) lost every frame after the first,
+        # without an error (L-220). Each frame is read in turn, as gzip and lzma do.
+        parts = []
+        while data:
+            reader = zstd.ZstdDecompressor().decompressobj()
+            parts.append(reader.decompress(data))
+            data = reader.unused_data
+        return b''.join(parts)
     return zstd.decompress(data)
+
+
+# Formats whose pandas reader and writer take compression= and stream a local file.
+PANDAS_COMPRESSES = ('csv', 'json', 'xml')
+
+
+def _local_path(target) -> bool:
+    return isinstance(target, (str, os.PathLike)) and '://' not in os.fspath(target)
 
 
 def read_bytes(input) -> bytes:
@@ -446,7 +462,13 @@ class BaseFile(BaseIO):
             DataFrame: Data frame object loaded from the specified data frame.
         """
         if compressed and 'compression' not in kwargs:
-            input = io.BytesIO(decompress(read_bytes(input), compressed))
+            if _local_path(input) and not (exact_types or polars) \
+                    and str(format) in PANDAS_COMPRESSES:
+                # pandas streams a local file it decompresses itself; read whole first, a
+                # large .csv.gz needed its decompressed size again in memory.
+                kwargs['compression'] = compressed
+            else:
+                input = io.BytesIO(decompress(read_bytes(input), compressed))
         if (exact_types or polars) and format in (
             FileFormat.CSV, FileFormat.JSON, FileFormat.PARQUET,
         ):
@@ -546,6 +568,11 @@ class BaseFile(BaseIO):
         """
         if format is None:
             format = FileFormat.PARQUET
+        if compressed and 'compression' not in kwargs and _local_path(output) \
+                and isinstance(df, pd.DataFrame) and str(format) in PANDAS_COMPRESSES:
+            # pandas compresses as it writes a local file.
+            kwargs['compression'] = compressed
+            compressed = None
         if compressed and 'compression' not in kwargs:
             if format == FileFormat.HDF5:
                 raise ValueError('HDF5 files are not written compressed by name: use a .hdf5 '
