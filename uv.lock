@@ -5293,7 +5293,7 @@ source = { editable = "rust/mageml_cli" }
 
 [[package]]
 name = "mageml-engine"
-version = "0.2.7"
+version = "0.2.8"
 source = { editable = "packages/mageml-engine" }
 
 [[package]]
