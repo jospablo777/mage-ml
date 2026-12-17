@@ -204,6 +204,28 @@ class SkillStructureTest(unittest.TestCase):
                 self.assertRegex(found['Gotchas'], r'(?m)^- ', 'gotchas are a list')
 
 
+class SkillTablesTest(unittest.TestCase):
+    def test_every_table_row_has_its_headers_cells(self):
+        # A "|" inside a cell (a grep pattern, a shell pipe) splits the cell and shifts the
+        # row's columns. Escaped it renders, but copied as written it is a wrong command:
+        # cells hold commands without pipes (grep -e a -e b, mage logs --grep).
+        for path in markdown_files():
+            in_code, header = False, None
+            for number, line in enumerate(path.read_text(encoding='utf-8').split('\n'), 1):
+                if line.lstrip().startswith('```'):
+                    in_code = not in_code
+                if in_code or not line.startswith('|'):
+                    header = None
+                    continue
+                cells = len(re.findall(r'(?<!\\)\|', line)) - 1
+                if header is None:
+                    header = cells
+                    continue
+                with self.subTest(file=str(path.relative_to(SKILLS)), line=number):
+                    self.assertEqual(cells, header, line[:120])
+                    self.assertNotIn(chr(92) + '|', line, 'an escaped pipe is wrong when copied')
+
+
 SHELL_BLOCK = re.compile(r'```(?:bash|sh|shell)\n(.*?)```', re.S)
 SHELL_VARIABLE = re.compile(r'\$\{?([A-Z][A-Z0-9_]+)')
 # Set by every shell or by CI.

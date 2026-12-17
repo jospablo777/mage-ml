@@ -112,7 +112,7 @@ database missing each have one fix.
 | Claim | Evidence |
 | --- | --- |
 | The profile connects | A loader that runs `SELECT 1` through it passes with `mage run <project> <pipeline> --block-uuid <block>` |
-| No secret is in a file | `git grep -n -i -E "password|token|secret" -- io_config.yaml` shows only `mage_secret_var`, `env_var` or a cloud secret call |
+| No secret is in a file | `git grep -n -i -e password -e token -e secret -- io_config.yaml` shows only `mage_secret_var`, `env_var` or a cloud secret call |
 | The secret exists where the block runs | `mage secrets list <project>` names it, run against the same data folder as the server |
 | The connection is checked | The profile sets the database's verifying TLS mode for anything outside a private network |
 | Dev and prod differ by profile | The block takes the profile's name from a variable, not from code |

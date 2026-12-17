@@ -99,7 +99,7 @@ block, attached after the exporter (`upstream_blocks: [<exporter>]`).
 | --- | --- |
 | Counts and totals match per period | The reconcile block passes for the run's period, comparing source and destination |
 | A second run changes nothing | The destination's counts and totals are equal after running the same period twice |
-| No load was cut | `mage logs <project> <run_id>` has no `more than its limit` line, or the deployment sets `MAGE_SQL_ROW_LIMIT_POLICY=error` |
+| No load was cut | `mage logs <project> <run_id> --grep "more than its limit"` prints nothing, or the deployment sets `MAGE_SQL_ROW_LIMIT_POLICY=error` |
 | Values are exact | One decimal, one integer above 2^53 and one zoned timestamp read back from the destination equal the source's |
 | Keys still join | A `@test` finds no foreign key without its parent row |
 

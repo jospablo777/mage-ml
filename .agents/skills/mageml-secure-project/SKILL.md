@@ -87,7 +87,7 @@ Exported services need `MAGE_SERVICE_TOKEN` when reachable from other hosts, and
 | Sign-in is on, and the default owner is changed | `REQUIRE_USER_AUTHENTICATION` is not `0`, and `admin@admin.com` with `admin` can't sign in |
 | Sessions can't be forged | `JWT_SECRET` is set from a secret store |
 | Roles are the least needed | The user list has few owners and admins, and each editor needs to edit |
-| No credential is in a file | `git grep -n -i -E "password|token|secret|api_key"` shows only `mage_secret_var`, `env_var` or cloud secret calls |
+| No credential is in a file | `git grep -n -i -e password -e token -e secret -e api_key` shows only `mage_secret_var`, `env_var` or cloud secret calls |
 | Actions are recorded | The audit log shows who changed what, and someone can read it |
 
 ## Gotchas

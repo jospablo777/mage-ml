@@ -37,11 +37,11 @@ to the data against the last run, block by block.
 | # | Check | Evidence | Fails when |
 | --- | --- | --- | --- |
 | 1 | Reruns change nothing | Run the same day twice, count the destination per day before and after | Counts grow: an `append` with no delete or key (`mageml-export-data`) |
-| 2 | Write policies are chosen, not defaulted | `grep -rn "if_exists\|export_write_policy\|WritePolicy" data_exporters transformers pipelines/<pipeline>` | Python `export()` with no `if_exists` (replace) on a table that should keep history; SQL blocks with the default `append` |
-| 3 | Loads are complete | `mage logs <project> <run> \| grep "more than its limit"`; `MAGE_SQL_ROW_LIMIT_POLICY` in the deployment | A SQL `load()` over 10,000,000 rows is cut with a warning unless `limit=` is set; set the policy to `error` in production |
+| 2 | Write policies are chosen, not defaulted | `grep -rn -e if_exists -e export_write_policy -e WritePolicy data_exporters transformers pipelines/<pipeline>` | Python `export()` with no `if_exists` (replace) on a table that should keep history; SQL blocks with the default `append` |
+| 3 | Loads are complete | `mage logs <project> <run> --grep "more than its limit"`; `MAGE_SQL_ROW_LIMIT_POLICY` in the deployment | A SQL `load()` over 10,000,000 rows is cut with a warning unless `limit=` is set; set the policy to `error` in production |
 | 4 | Column names survive | The destination's columns after a run | `day`, `date`, `name`, `value`, `status` became `_day`, ... (`allow_reserved_words=True`) |
 | 5 | Types are exact | `mage outputs show <project> <pipeline> <block>` | Money or ids as float64, integers with NULLs as float (`mageml-data-types`) |
-| 6 | No credentials in code | `grep -rniE "password\|secret\|token\|api_key" --include="*.py" --include="*.yaml" --include="*.sql" --include="*.R" --include="*.rs" .` | A literal value instead of `mage_secret_var()`, `env_var()` or `get_secret_value()` (`mageml-connect-data`) |
+| 6 | No credentials in code | `grep -rni -e password -e secret -e token -e api_key --include="*.py" --include="*.yaml" --include="*.sql" --include="*.R" --include="*.rs" .` | A literal value instead of `mage_secret_var()`, `env_var()` or `get_secret_value()` (`mageml-connect-data`) |
 | 7 | Every block is tested | `grep -c "@test" <block files>`; the test lines in `mage run` | A block with no `@test`, or one `@test` checking several things (`mageml-test-pipeline`) |
 | 8 | Logic lives in the block | Each block's body | A block that only calls a helper from `utils/`: the pipeline then hides what it does |
 | 9 | Contracts guard what others read | `mage contract-check <project> <pipeline> <block>` | Exported tables with no contract, or a contract the last run fails (`mageml-data-quality`) |

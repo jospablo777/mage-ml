@@ -10,7 +10,7 @@ next: a later step's failure is easier to read when the earlier ones are known g
 
 | Step | Needed for | Install | Check |
 | --- | --- | --- | --- |
-| 1. uv | Everything | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `uv --version` |
+| 1. uv | Everything | `sh -c "$(curl -LsSf https://astral.sh/uv/install.sh)"` | `uv --version` |
 | 2. MageML | Everything | `uv add mage-ml` in a uv project (`mageml-setup-project`) | `uv run mage doctor <project>` |
 | 3. Extras | Databases, services, syncs | `uv add "mage-ml[postgres,services]"` | `uv run mage doctor <project>` |
 | 4. R and rv | R blocks | `uv run mage r setup` prints what is missing | `uv run mage r status <project>` |
