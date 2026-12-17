@@ -231,9 +231,9 @@ jobs:
       - name: Format
         run: cargo fmt --check
       - name: Clippy
-        run: cargo clippy --all-targets --features "python postgres mysql mssql" -- -D warnings
+        run: cargo clippy --locked --all-targets --features "python postgres mysql mssql" -- -D warnings
       - name: Test
-        run: cargo test --features "postgres mysql mssql"
+        run: cargo test --locked --features "postgres mysql mssql"
       # The mage command's Rust front end (rust/mageml_cli).
       - name: CLI format
         working-directory: rust/mageml_cli
@@ -250,10 +250,10 @@ jobs:
         run: cargo fmt --check
       - name: Block SDK clippy
         working-directory: mage_ai/data_preparation/models/block/rust/sdk
-        run: cargo clippy --release --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --release --all-targets --all-features -- -D warnings
       - name: Block SDK tests
         working-directory: mage_ai/data_preparation/models/block/rust/sdk
-        run: cargo test --release --all-features
+        run: cargo test --locked --release --all-features
       - name: Pipeline service format
         working-directory: mage_ai/pipeline_services/service
         run: cargo fmt --all --check
@@ -562,7 +562,7 @@ jobs:
             flags=""
           fi
           cd mage_ai/pipeline_services/service
-          CARGO_TARGET_DIR=target/${{ matrix.target }} cargo build -q $flags -p mage-service --features "$features"
+          CARGO_TARGET_DIR=target/${{ matrix.target }} cargo build -q --locked $flags -p mage-service --features "$features"
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact }}
@@ -1079,7 +1079,7 @@ jobs:
       - name: Build the run engine
         if: matrix.id == 'soak'
         working-directory: mage_ai/pipeline_services/service
-        run: cargo build -q --release -p mage-service
+        run: cargo build -q --locked --release -p mage-service
       - name: Run the scheduler soak test on the run engine
         if: matrix.id == 'soak'
         run: make -C integration_tests test-soak-engine SERVICES="${{ matrix.services }}" PYTEST_ARGS='--junitxml=integration_tests/soak-engine-results.xml'

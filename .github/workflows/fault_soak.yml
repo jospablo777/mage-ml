@@ -80,12 +80,12 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q cmake libcurl4-openssl-dev
           cd mage_ai/pipeline_services/service
-          CARGO_TARGET_DIR=target/streams cargo build -q --release -p mage-service --features kafka,rabbitmq,ibm-mq,object-store,postgres,clickhouse,nats,mongodb,sqs,pubsub,activemq,search,influxdb
+          CARGO_TARGET_DIR=target/streams cargo build -q --locked --release -p mage-service --features kafka,rabbitmq,ibm-mq,object-store,postgres,clickhouse,nats,mongodb,sqs,pubsub,activemq,search,influxdb
           echo "MAGE_TEST_STREAM_RELEASE=1" >> "$GITHUB_ENV"
       - name: Build the run engine
         if: matrix.id == 'engine'
         working-directory: mage_ai/pipeline_services/service
-        run: cargo build -q --release -p mage-service
+        run: cargo build -q --locked --release -p mage-service
       - name: Start the services
         run: make -C integration_tests up SERVICES="${{ matrix.services }}"
       - name: Run the test
