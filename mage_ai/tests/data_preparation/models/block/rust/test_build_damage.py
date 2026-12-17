@@ -22,6 +22,9 @@ class DamagedBuildTest(unittest.TestCase):
         deps = self.target / 'release' / 'deps'
         deps.mkdir(parents=True)
         self.rlib = deps / 'libmongodb-8644fbd2db25fe20.rlib'
+        # damaged_artifacts returns resolved paths (on macOS /var is /private/var, I-1084);
+        # the messages keep the path as given.
+        self.resolved = self.rlib.resolve()
         self.rlib.write_bytes(b'!<arch>\n')
         self.outside = Path(folder.name) / 'libelsewhere.rlib'
         self.outside.write_bytes(b'!<arch>\n')
@@ -42,7 +45,7 @@ class DamagedBuildTest(unittest.TestCase):
         )
         for message in messages:
             with self.subTest(message=message.splitlines()[0]):
-                self.assertEqual(build.damaged_artifacts(message, self.target), [self.rlib])
+                self.assertEqual(build.damaged_artifacts(message, self.target), [self.resolved])
 
     def test_only_files_in_the_build_folder_are_taken(self):
         self.assertEqual(build.damaged_artifacts(self.lld(self.outside), self.target), [])
