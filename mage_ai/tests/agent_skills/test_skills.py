@@ -106,7 +106,7 @@ NOT_YET_WRITTEN = {
     'mageml-operate-service',
     'mageml-polyglot-pipeline', 'mageml-promote-pipeline',
     'mageml-release-model', 'mageml-reports', 'mageml-retrain-on-drift',
-    'mageml-reuse-blocks', 'mageml-roll-out-model', 'mageml-sanitize-data',
+    'mageml-roll-out-model', 'mageml-sanitize-data',
     'mageml-secure-project', 'mageml-share-data', 'mageml-snowflake', 'mageml-spark',
     'mageml-track-experiments',
 }

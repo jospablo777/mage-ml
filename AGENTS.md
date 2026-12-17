@@ -58,6 +58,7 @@ install <project>` puts them in a user's project.
 | `mageml-r-blocks` | Writes R blocks in tidyverse style with annotations, tests and database and S3 helpers. |
 | `mageml-r-environment` | Installs R and rv and creates or repairs a project's R environment. |
 | `mageml-r-packages` | Adds, pins and syncs the R packages R blocks use, with rv and rv.lock. |
+| `mageml-reuse-blocks` | Reuses one step across pipelines with shared blocks, replicas, templates and global data products. |
 | `mageml-review-pipeline` | Reviews or audits a pipeline or pull request with a checklist, each check with its evidence command. |
 | `mageml-robustness` | Makes a pipeline survive failures with a guard for each failure mode, and tests each guard by forcing it. |
 | `mageml-run-server` | Runs the MageML server for a team, with its database, data folder, sign-in, proxies, scheduler and upgrades. |
