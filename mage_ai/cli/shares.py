@@ -25,9 +25,18 @@ def shares_command(
     """List the shares (shares.yaml) with their tables and recipients; `token` makes a
     recipient's token and prints its profile file (shown once); `revoke` removes a
     recipient's tokens."""
+    import logging
+
     from mage_ai.data_preparation import sharing
 
     project_path = _project(project_path)
+    # Versions come from the datasets' block runs: the command read them with no database
+    # session ('NoneType' object has no attribute 'query'). Its tables, as triggers do.
+    from mage_ai.orchestration.db import db_connection
+    from mage_ai.orchestration.db.database_manager import database_manager
+
+    database_manager.run_migrations(log_level=logging.WARNING)
+    db_connection.start_session()
     try:
         if action is None:
             found = sharing.overview(project_path)

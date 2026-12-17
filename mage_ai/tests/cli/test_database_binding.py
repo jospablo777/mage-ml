@@ -82,3 +82,28 @@ class DatabaseBindingTest(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in Path(work, 'data').iterdir()), ['demo'])
             listed = mage('triggers', 'list', 'demo')
             self.assertIn('nightly', listed.stdout, listed.stdout + listed.stderr)
+
+    def test_shares_read_their_versions_from_the_database(self):
+        # mage shares read the datasets' block runs with no database session:
+        # AttributeError: 'NoneType' object has no attribute 'query'.
+        with tempfile.TemporaryDirectory() as work:
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ('ENV', 'PYTEST_XDIST_WORKER', 'MAGE_DATABASE_CONNECTION_URL')}
+            env['MAGE_DATA_DIR'] = str(Path(work, 'data'))
+
+            def mage(*args):
+                return subprocess.run([sys.executable, '-m', 'mage_ai.cli.main', *args],
+                                      cwd=work, env=env, capture_output=True, text=True,
+                                      timeout=300)
+
+            self.assertEqual(mage('init', 'demo').returncode, 0)
+            Path(work, 'demo', 'datasets.yaml').write_text(
+                'datasets:\n  - id: titanic\n    pipeline: example_pipeline\n'
+                '    block: load_titanic\n')
+            Path(work, 'demo', 'shares.yaml').write_text(
+                'shares:\n  - name: partners\n    tables:\n      - dataset: titanic\n'
+                '    recipients: [acme]\n')
+            listed = mage('shares', 'demo')
+            self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+            self.assertIn('default.titanic  dataset titanic', listed.stdout)
+            self.assertIn('recipient acme: no token', listed.stdout)
