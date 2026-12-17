@@ -104,7 +104,7 @@ NOT_YET_WRITTEN = {
     'mageml-mysql',
     'mageml-polyglot-pipeline',
     'mageml-reports',
-    'mageml-maintain-project', 'mageml-backup-and-restore', 'mageml-share-data',
+    'mageml-share-data',
     'mageml-snowflake', 'mageml-spark',
 }
 SKILL_NAME = re.compile(r'`(mageml-[a-z0-9-]+)`')

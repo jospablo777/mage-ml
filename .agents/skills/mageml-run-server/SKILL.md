@@ -24,7 +24,7 @@ interface by default.
 
 | State | Setting | For a team |
 | --- | --- | --- |
-| Runs, triggers, users, secrets | `MAGE_DATABASE_CONNECTION_URL` (SQLite in the project by default) | PostgreSQL 13 to 18, PgBouncer in transaction pooling works (`mageml-postgres`) |
+| Runs, triggers, users, secrets | `MAGE_DATABASE_CONNECTION_URL` (by default SQLite, `mage-ai.db` in the data folder) | PostgreSQL 13 to 18, PgBouncer in transaction pooling works (`mageml-postgres`) |
 | Block outputs, logs, the secrets' key | `MAGE_DATA_DIR` (`~/.mage_data` by default) | A persistent volume, backed up |
 | Code | The project folder | A Git checkout, synced from the repository (`mageml-version-control`) |
 

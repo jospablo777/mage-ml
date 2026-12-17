@@ -23,6 +23,7 @@ install <project>` puts them in a user's project.
 | `mageml-analyze-data` | Looks at data before and after writing blocks, from the terminal and the UI, and analyzes it in blocks. |
 | `mageml-apis` | Loads from and sends to HTTP APIs (REST, GraphQL, gRPC, MLflow, Feast) with retries, pagination and secrets. |
 | `mageml-backfills-and-partitions` | Reruns history with backfills and processes one period per run with partitions. |
+| `mageml-backup-and-restore` | Backs up and restores what a project can't rebuild, with the metadata database, secrets key and data folder. |
 | `mageml-build-pipeline` | Creates or changes a batch pipeline from its files and runs it. |
 | `mageml-ci-cd` | Checks a MageML project in CI without a server, with commands whose exit codes gate a pull request. |
 | `mageml-cli` | Finds the mage command for a task and reads project state as text or JSON. |
@@ -48,6 +49,7 @@ install <project>` puts them in a user's project.
 | `mageml-feature-store` | Reads and writes Feast features from MageML blocks and checks that serving matches training. |
 | `mageml-guide-ui` | Guides a person through MageML's web UI with each page and panel, and the UI path for each feature. |
 | `mageml-kafka` | Connects MageML to Kafka (Confluent, Event Hubs, Event Streams, Redpanda) to read and write topics. |
+| `mageml-maintain-project` | Keeps a MageML project healthy over months, with upgrades, cleanup, secret rotation and pruning. |
 | `mageml-migrate` | Migrates pipelines across MageML versions, library majors and languages, proving outputs unchanged. |
 | `mageml-model-inference` | Scores data with trained models in Python, R or Rust blocks, in batch pipelines or behind HTTP. |
 | `mageml-monitor-and-alert` | Alerts people when pipelines fail, run late or produce stale data, through Slack, email and other channels. |
