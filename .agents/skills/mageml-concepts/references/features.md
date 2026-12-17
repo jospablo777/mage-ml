@@ -125,6 +125,7 @@ with a later MageML; until then the documentation page is the guide.
 
 | Feature | Skill | Docs |
 | --- | --- | --- |
+| How MageML works inside: server, scheduler, run engine, workers; editor vs mage run vs triggered runs | `mageml-architecture` | [architecture](https://github.com/jospablo777/mage-ml/blob/main/docs-md/production/deploying-to-cloud/architecture.md) |
 | The server: settings, metadata database, health | `mageml-run-server` | [server-health](https://github.com/jospablo777/mage-ml/blob/main/docs-md/production/server-health.md) |
 | Sign-in, roles, audit log | `mageml-secure-project` | [overview](https://github.com/jospablo777/mage-ml/blob/main/docs-md/production/authentication/overview.md) |
 | Alerts and external monitoring | `mageml-monitor-and-alert` | [alerting-slack](https://github.com/jospablo777/mage-ml/blob/main/docs-md/observability/alerting/alerting-slack.md) |

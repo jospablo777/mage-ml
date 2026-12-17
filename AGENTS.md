@@ -23,6 +23,7 @@ install <project>` puts them in a user's project.
 | `mageml-amplitude` | Reads Amplitude events, metrics and cohorts into MageML and sends events and user properties back. |
 | `mageml-analyze-data` | Looks at data before and after writing blocks, from the terminal and the UI, and analyzes it in blocks. |
 | `mageml-apis` | Loads from and sends to HTTP APIs (REST, GraphQL, gRPC, MLflow, Feast) with retries, pagination and secrets. |
+| `mageml-architecture` | Explains how MageML works inside, with its server, scheduler, run engine, workers and stores. |
 | `mageml-backfills-and-partitions` | Reruns history with backfills and processes one period per run with partitions. |
 | `mageml-backup-and-restore` | Backs up and restores what a project can't rebuild, with the metadata database, secrets key and data folder. |
 | `mageml-build-pipeline` | Creates or changes a batch pipeline from its files and runs it. |
