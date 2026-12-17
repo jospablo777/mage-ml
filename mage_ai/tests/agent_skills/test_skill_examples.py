@@ -116,7 +116,7 @@ class PandasAndPolarsExamplesTest(unittest.TestCase):
             'ordered_at': [dt.datetime(2026, 1, 31, 9), dt.datetime(2026, 1, 31, 10),
                            dt.datetime(2026, 1, 31, 11), dt.datetime(2026, 1, 30, 12)],
         }).write_parquet('data/orders/part-0.parquet')
-        namespace = {'transformer': lambda function: function}
+        namespace = {'transformer': lambda function: function, 'test': lambda function: function}
         exec(python_blocks('mageml-polars')[0], namespace)
 
         result = namespace['revenue_by_segment'](self.customers, day='2026-01-31')
@@ -125,6 +125,12 @@ class PandasAndPolarsExamplesTest(unittest.TestCase):
             {'segment': 'a', 'orders': 2, 'revenue': 20.0, 'top_share': 0.75},
             {'segment': 'b', 'orders': 1, 'revenue': 10.0, 'top_share': 1.0},
         ], 'the 30th is left out; shares are within each segment')
+        namespace['test_one_row_per_segment'](result)
+        namespace['test_top_share_is_a_share'](result)
+        with self.assertRaisesRegex(AssertionError, 'A segment appears twice'):
+            namespace['test_one_row_per_segment'](pl.concat([result, result]))
+        with self.assertRaisesRegex(AssertionError, 'outside 0 to 1'):
+            namespace['test_top_share_is_a_share'](result.with_columns(top_share=pl.lit(1.5)))
 
 
 class PandasThreeFactsTest(unittest.TestCase):
@@ -205,6 +211,109 @@ class PandasThreeFactsTest(unittest.TestCase):
         self.assertEqual(
             frame.assign(total=pd.col('price') * pd.col('units'))['total'].tolist(),
             [6.0, 12.0])
+
+
+class PolarsTwoFactsTest(unittest.TestCase):
+    """Each row of the polars skill's 'Polars 2 in one table', on the installed Polars."""
+
+    def setUp(self):
+        import polars as pl
+
+        self.pl = pl
+        self.frame = pl.DataFrame({
+            'k': ['a', 'a', 'b'], 'v': [1, 2, 3],
+            'd': ['2024-01-01', '2024-01-02', '2024-01-03']})
+
+    def test_the_removed_names_raise(self):
+        pl, frame, lazy = self.pl, self.frame, self.frame.lazy()
+        removed = {
+            'collect(streaming=True)': lambda: lazy.collect(streaming=True),
+            'groupby': lambda: frame.groupby('k'),
+            'apply': lambda: pl.col('v').apply(lambda value: value),
+            'group_by().count()': lambda: frame.group_by('k').count(),
+            'pl.count()': lambda: frame.select(pl.count()),
+            'melt': lambda: frame.melt(id_vars='k', value_vars='v'),
+            'with_row_count': lambda: frame.with_row_count(),
+            "join(how='outer')": lambda: frame.join(frame, on='k', how='outer'),
+            'cast text to a date': lambda: frame.select(pl.col('d').cast(pl.Date)),
+            'read_csv(dtypes=)': lambda: pl.read_csv(b'a,b\n1,2\n', dtypes={'a': pl.String}),
+            'rolling min_periods': lambda: frame.select(pl.col('v').rolling_sum(2, min_periods=1)),
+            'replace(default=)': lambda: frame.select(pl.col('k').replace({'a': 'x'}, default='z')),
+            'str.concat': lambda: frame.select(pl.col('k').str.concat('-')),
+            'pivot(columns=)': lambda: frame.pivot(columns='k', index='d', values='v'),
+            'fetch': lambda: lazy.fetch(1),
+            'profile': lambda: lazy.profile(),
+            'concat of unequal heights': lambda: pl.concat(
+                [pl.DataFrame({'a': [1, 2, 3]}), pl.DataFrame({'b': [4, 5]})], how='horizontal'),
+            'is_in with another type': lambda: frame.filter(pl.col('v').is_in([1.5, 2])),
+        }
+        errors = (AttributeError, TypeError, ValueError, pl.exceptions.PolarsError)
+        for name, call in removed.items():
+            with self.subTest(name=name), self.assertRaises(errors):
+                call()
+
+    def test_the_replacements_work(self):
+        pl, frame, lazy = self.pl, self.frame, self.frame.lazy()
+
+        self.assertEqual(lazy.collect().shape, (3, 3))
+        self.assertEqual(lazy.collect(engine='in-memory').shape, (3, 3))
+        self.assertEqual(frame.group_by('k').len().sort('k').to_dicts(),
+                         [{'k': 'a', 'len': 2}, {'k': 'b', 'len': 1}])
+        self.assertEqual(frame.select(pl.len()).item(), 3)
+        self.assertEqual(frame.unpivot(index='k', on='v').shape, (3, 3))
+        self.assertEqual(frame.with_row_index().columns[0], 'index')
+        self.assertEqual(frame.join(frame, on='k', how='full', coalesce=True).columns.count('k'), 1)
+        self.assertEqual(frame.select(pl.col('d').str.to_date()).dtypes, [pl.Date])
+        times = pl.DataFrame({'t': ['2024-01-01 10:00:00']}).select(
+            pl.col('t').str.to_datetime(time_zone='UTC'))
+        self.assertEqual(times.dtypes, [pl.Datetime('us', 'UTC')])
+        self.assertEqual(
+            pl.read_csv(b'a,b\n1,2\n', schema_overrides={'a': pl.String}).dtypes,
+            [pl.String, pl.Int64])
+        self.assertEqual(
+            frame.select(pl.col('v').rolling_sum(2, min_samples=1)).to_series().to_list(),
+            [1, 3, 5])
+        self.assertEqual(
+            frame.select(pl.col('k').replace_strict({'a': 'x'}, default='z'))
+            .to_series().to_list(), ['x', 'x', 'z'])
+        self.assertEqual(frame.select(pl.col('k').str.join('-')).item(), 'a-a-b')
+        self.assertEqual(frame.pivot(on='k', index='d', values='v').columns, ['d', 'a', 'b'])
+        self.assertEqual(
+            lazy.pivot(on='k', on_columns=['a', 'b'], index='d', values='v').collect().columns,
+            ['d', 'a', 'b'])
+        self.assertEqual(lazy.head(2).collect().height, 2)
+
+    def test_order_validation_schema_and_types(self):
+        import datetime as dt
+
+        pl, frame, lazy = self.pl, self.frame, self.frame.lazy()
+        other = pl.LazyFrame({'k': ['b', 'a'], 's': [1, 2]})
+
+        kept = lazy.join(other, on='k', how='left', maintain_order='left').collect()
+        self.assertEqual(kept['v'].to_list(), [1, 2, 3])
+        self.assertEqual(
+            lazy.group_by('k', maintain_order=True).agg(pl.col('v').sum()).collect().to_dicts(),
+            [{'k': 'a', 'v': 3}, {'k': 'b', 'v': 3}])
+        self.assertEqual(
+            lazy.sort('v').unique(subset='k', keep='last', maintain_order=True)
+            .collect().to_dicts(),
+            [{'k': 'a', 'v': 2, 'd': '2024-01-02'}, {'k': 'b', 'v': 3, 'd': '2024-01-03'}])
+        with self.assertRaisesRegex(pl.exceptions.ComputeError, 'm:1'):
+            frame.join(pl.DataFrame({'k': ['a', 'a'], 's': [1, 2]}), on='k', validate='m:1')
+        self.assertEqual(dict(lazy.with_columns(x=pl.col('v') * 1.5).collect_schema())['x'],
+                         pl.Float64)
+        both = pl.collect_all([lazy.filter(pl.col('v') > 1), lazy.group_by('k').len()])
+        self.assertEqual([f.shape for f in both], [(2, 3), (2, 2)])
+        mixed = pl.DataFrame({'a': pl.Series([1], dtype=pl.Int64),
+                              'b': pl.Series([1], dtype=pl.UInt64)})
+        self.assertEqual(mixed.select(pl.col('a') + pl.col('b')).dtypes, [pl.Int128])
+        missing = pl.DataFrame({'x': [1.0, None, float('nan')]})
+        self.assertTrue(missing.select(pl.col('x').mean().is_nan()).item())
+        self.assertEqual(missing.select(pl.col('x').fill_nan(None).mean()).item(), 1.0)
+        year_one = pl.DataFrame({'t': [dt.datetime(1, 1, 1)]}, schema={'t': pl.Datetime('ns')})
+        self.assertEqual(year_one.item().year, 1754)
+        exact = pl.DataFrame({'t': [dt.datetime(1, 1, 1)]}, schema={'t': pl.Datetime('us')})
+        self.assertEqual(exact.item(), dt.datetime(1, 1, 1))
 
 
 class ControlFlowExampleTest(unittest.TestCase):
