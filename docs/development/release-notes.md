@@ -1,6 +1,6 @@
 # Release notes
 
-## MageML 0.9.3 (unreleased)
+## MageML 0.9.3 (2026-12-17)
 
 A patch release from the third round of the Linux test campaign (Ubuntu 24.04, x86_64, the
 system's Python 3.12 and uv's Python 3.14): data integration pipelines that lost or changed
@@ -154,6 +154,27 @@ needs the new engine.
 
 ### Fixes
 
+- A SQL client's `load()` that returns exactly its row limit (10,000,000 by default) warns
+  that the result may be cut and names `limit=`; a larger table came back cut without a
+  word.
+- Raw DuckDB SQL blocks no longer print pandas' "only supports SQLAlchemy connectable"
+  warning, and keep integer columns with NULLs as integers, as other DuckDB blocks do.
+- `mage run` sets `execution_date` (in UTC) and the interval variables, as the editor and
+  scheduled runs do: blocks written for scheduled runs, such as the Amplitude loader template,
+  failed under `mage run` with `KeyError: 'execution_date'`.
+- `mage preview`'s help says PostgreSQL and DuckDB SQL blocks run into a preview schema; it
+  said SQL blocks never run in previews.
+- `mage run` of a pipeline with a block that declares resources (memory, cpu, uses) runs it
+  as a stage and records the run; it ran on an older path that recorded nothing.
+- A pipeline whose `metadata.yaml` does not load is named in a warning when a block it uses
+  is renamed or deleted; it was skipped without a word and kept the old block.
+- The Rust `mage` commands take a project's real folder, as the server and Python commands
+  do since projects opened through a link use their real folder: `mage config` printed the
+  path as given.
+- Files named with a compression after their format (`out.csv.gz`, `.json.bz2`, `.xz`,
+  `.zst`) load and export with FileIO, S3, GCS and Azure Blob Storage, for pandas and
+  Polars frames: the format was taken from `gz` and failed, and S3, GCS and Polars frames
+  were read or written uncompressed.
 - A run started by the API is written with its block runs, in one transaction. The run was
   written first; a scheduler pass that read it in between made a second set of block runs,
   both ran, and in the 72-hour soak test one run's exporter wrote its 1,000 rows four times,
@@ -357,6 +378,9 @@ needs the new engine.
   Two runs at once shared the source's batch files and bookmarks: two runs of 200,000 rows
   started together left 1,999 rows in neither, both completed. A higher
   `pipeline_run_limit_all_triggers` does not apply to these pipelines (L-209).
+- `mage run` retries a failed block as its `retry_config` says (the project's, the
+  pipeline's and the block's), as triggered runs do; it made one attempt before. A block
+  with retries set can take longer to fail; `mage run --no-retry` makes one attempt.
 - The server and the scheduler give memory back to the system after 16 MB of growth,
   checked every 60 s (garbage collection, then malloc_trim on Linux).
   `MAGE_MEMORY_RELEASE_SECONDS` sets the interval; `0` or `off` turns it off. No action is
