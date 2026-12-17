@@ -9,6 +9,17 @@ Look before you write a block (what the source holds), after it runs (what it re
 when a result looks wrong (where it changed). Work from the stored outputs: they are exactly
 what the next block received.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Rules the data must meet | `mageml-data-quality` |
+| Find why a run gave wrong data | `mageml-debug-run` |
+| A scheduled report or an app on the data | `mageml-reports`, `mageml-data-apps` |
+| Personal data: masks and masked samples | `mageml-sanitize-data` |
+| SQL over files in place | `mageml-duckdb` |
+| Show a person where to click | `mageml-guide-ui` |
+
 ## After a run: stored outputs
 
 ```bash
@@ -87,6 +98,15 @@ def test_no_day_without_orders(output, *args) -> None:
 | A rendered notebook or Quarto report on a schedule | Reports (`reports/<name>/report.yaml`, `mage reports`) |
 | An interactive app (Streamlit, Dash, Shiny) on a pipeline's data | Data apps (`apps/<name>/app.yaml`, `mage apps`) |
 | A dataset other people rely on | Datasets, with owner and freshness (`mageml-datasets`) |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| You looked at the data itself | `mage outputs show <project> <pipeline> <block> --rows 5` (or the source's sample) was read, not assumed |
+| You know its size and shape | The row count, the columns and their types are stated |
+| Its problems are named | Nulls, duplicates of the key and out-of-range values are counted, each with its number |
+| A finding lasts | Each assumption the next block relies on is a `@test`, not a note |
 
 ## Gotchas
 

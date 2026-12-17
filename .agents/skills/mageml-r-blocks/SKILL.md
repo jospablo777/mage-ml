@@ -9,6 +9,17 @@ An R block is a `.r` file (lowercase) in its type's folder with one annotated fu
 MageML runs it with `Rscript` in the project's R environment (`mageml-r-environment`), passes
 it the upstream outputs as tibbles, and stores what it returns.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| R itself or rv is missing, or the R environment is broken | `mageml-r-environment` |
+| Add, pin or sync a package | `mageml-r-packages` |
+| R blocks beside Python, Rust or SQL blocks | `mageml-polyglot-pipeline` |
+| A value changes type between R and another language | `mageml-data-types` |
+| Score with a model in R | `mageml-model-inference` |
+| A report or a Shiny app, not a block | `mageml-reports`, `mageml-data-apps` |
+
 ## Annotations are R's decorators
 
 R has no decorators, so MageML reads comments that start with `#*` above a function:
@@ -119,6 +130,16 @@ Help: `?mageml::read_sql` in R.
 mage run <project> <pipeline> --block-uuid <block>
 mage run <project> <pipeline>
 ```
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The block runs alone and in the pipeline | Both commands above exit 0 |
+| Its tests ran | The run prints the block's `#* @test` functions as passed |
+| Types survived | `mage outputs show <project> <pipeline> <block>` lists the columns with the types the next block expects (dates as dates, integers as integers) |
+| The style holds | `lintr::lint("<file>")` reports nothing, with the linters the Style section names |
+| Packages are locked | Every package the block loads is in `r/rproject.toml` and `rv.lock` (`mageml-r-packages`) |
 
 ## Gotchas
 

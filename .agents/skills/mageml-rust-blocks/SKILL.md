@@ -15,11 +15,16 @@ many files, model scoring. Keep plain loads and SQL-shaped work in SQL or Python
 doesn't speed up waiting on a database or an API, and a Polars query in Python already
 runs in Rust: measure before moving a block (`mageml-optimize-pipeline`).
 
-| Use another skill when | Skill |
+## Use another skill when
+
+| The task | Skill |
 | --- | --- |
 | cargo, the linker or a crate is missing, or builds are slow | `mageml-rust-environment` |
 | The block is a stream transformer or sink | `mageml-stream-pipeline` |
 | Python, R and Rust blocks meet in one pipeline | `mageml-polyglot-pipeline` |
+| Decide whether Rust will make the pipeline faster | `mageml-optimize-pipeline` |
+| Polars from Python | `mageml-polars` |
+| Score with a model from Rust | `mageml-model-inference` |
 
 ## The function
 
@@ -125,6 +130,16 @@ mage rust build <project>                       # every Rust block, every error 
 mage run <project> <pipeline> --block-uuid <block>
 mage run <project> <pipeline>
 ```
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every Rust block builds | `mage rust build <project>` exits 0 |
+| The block runs alone and in the pipeline | Both `mage run` commands exit 0 |
+| Its tests ran | The run prints the block's `test_` functions as passed |
+| Errors say what failed | No `unwrap()` or `expect()` on data or I/O; each `?` on I/O has a `.context(...)` |
+| It is faster, if speed was the reason | `mage run-timeline <project> <run_id>` before and after shows the block's time fell |
 
 ## Gotchas
 

@@ -5,6 +5,18 @@ description: Installs MageML with uv, creates a project and starts the server. U
 
 # Set up MageML and a project
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A fresh machine: uv, R, Rust and Docker in order | `mageml-setup-machine` |
+| The server for a team: database, sign-in, proxies, upgrades | `mageml-run-server` |
+| Linux services or macOS specifics | `mageml-run-on-linux`, `mageml-run-on-macos` |
+| What each file and folder of the project is | `mageml-project-layout` |
+| Something doesn't start or `mage doctor` reports a problem | `mageml-troubleshoot` |
+| Try MageML on sample data first | `mageml-examples` |
+| Put the project in Git | `mageml-version-control` |
+
 ## Install
 
 MageML is the `mage-ml` package (not `mage-ai`, which is upstream Mage). It runs on Python
@@ -78,6 +90,17 @@ export MAGE_DATABASE_CONNECTION_URL="postgresql+psycopg2://mage:<password>@db:54
 
 The server creates and migrates the tables at start. Options, TLS and schemas:
 `mageml-connect-data`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| MageML is installed in the project's environment | `uv run mage --version` prints the version |
+| The project is sound | `uv run mage doctor <project>` reports no problem |
+| The server answers | `uv run mage status <project>` shows the server and its scheduler alive |
+| You know where the state is | `uv run mage config <project>` prints the data folder and the database |
+| The default password is gone | Signing in as `admin@admin.com` with `admin` fails |
+| A pipeline runs | `uv run mage run <project> example_pipeline` exits 0 (a new project has it) |
 
 ## Upgrade
 

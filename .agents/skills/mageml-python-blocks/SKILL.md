@@ -10,6 +10,18 @@ after its uuid. MageML calls the function marked with the type's decorator, pass
 upstream blocks' outputs, stores what it returns, then runs the `@test` functions on that.
 How the block is wired into a pipeline: `mageml-build-pipeline`.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Wire blocks into a pipeline and run it | `mageml-build-pipeline` |
+| pandas or Polars rules and traps | `mageml-pandas`, `mageml-polars` |
+| Which transformation to write | `mageml-transform-data` |
+| Read or write a database, files or an API | `mageml-connect-data`, `mageml-export-data`, `mageml-apis` |
+| A package the block imports is missing | `mageml-python-environments`, `mageml-python-workers` |
+| Types, errors, logs and linters in block code | `mageml-engineering-practices` |
+| The block is in SQL, R or Rust | `mageml-sql-blocks`, `mageml-r-blocks`, `mageml-rust-blocks` |
+
 ## The shape of a block
 
 ```python
@@ -160,7 +172,18 @@ mage run <project> <pipeline>
 ```
 
 The first runs the block alone on the outputs its upstream blocks stored last time; the
-second runs the pipeline with every test. Done when both exit with 0.
+second runs the pipeline with every test.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The block runs alone and in the pipeline | Both commands above exit 0 |
+| Its output is what the next block expects | `mage outputs show <project> <pipeline> <block>`: the rows, columns and types asked for |
+| It is tested | The run prints the block's tests as passed, one `@test` per rule |
+| The logic is in the block | The step reads in the block's file, not in a helper it calls |
+| A rerun is possible | The period comes from a variable, and no value comes from `datetime.now()` |
+| No secret is in code | Credentials come from a profile or `get_secret_value` |
 
 ## Gotchas
 
