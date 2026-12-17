@@ -17,7 +17,6 @@ description: Finds the mage command for a task and reads project state as text o
 | What is broken across the project | `mageml-triage-project` |
 | Gate a pull request on exit codes | `mageml-ci-cd` |
 | Do it in the UI instead | `mageml-guide-ui` |
-| Add or change a command | `mageml-dev-change-cli` (in MageML's repository) |
 
 ## Find the command
 

@@ -114,6 +114,17 @@ class SkillNamesTest(unittest.TestCase):
                                     or name in PACKAGES,
                                     f'{name} is not a skill')
 
+    def test_installed_skills_name_only_installed_skills(self):
+        # The mageml-dev- skills are for work on MageML itself and are not installed in
+        # projects: a project's agent sent to one finds nothing.
+        for path in markdown_files():
+            if path.relative_to(SKILLS).parts[0].startswith('mageml-dev-'):
+                continue
+            named = [name for name in SKILL_NAME.findall(path.read_text(encoding='utf-8'))
+                     if name.startswith('mageml-dev-')]
+            with self.subTest(file=str(path.relative_to(SKILLS))):
+                self.assertEqual(named, [], 'names a skill that projects do not get')
+
     def test_the_feature_map_names_every_skill(self):
         # mageml-concepts routes a feature to its skill; a skill missing there is found
         # only by its description. Maintainer skills and concepts itself are not features.

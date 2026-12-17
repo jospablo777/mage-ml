@@ -17,7 +17,6 @@ they all exit 0.
 | Branches, commits and what to ignore | `mageml-version-control` |
 | Deploy after the checks pass | `mageml-promote-pipeline`, `mageml-operate-service` |
 | Breaking changes to contracts | `mageml-data-quality` |
-| Fix MageML's own CI | `mageml-dev-fix-ci` (in MageML's repository) |
 | A review by a person | `mageml-review-pipeline` |
 
 ## The checks

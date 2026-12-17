@@ -19,7 +19,6 @@ and builds.
 | The server for a team: proxies, sign-in, database | `mageml-run-server` |
 | The disk is full | `mageml-free-disk-space` |
 | R, Rust or Python environments | `mageml-r-environment`, `mageml-rust-environment`, `mageml-python-environments` |
-| A bug in MageML's own code | `mageml-dev-fix-bug` (in MageML's repository) |
 
 ## Start with three commands
 
