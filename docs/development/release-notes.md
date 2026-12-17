@@ -204,7 +204,8 @@ needs the new engine.
 - Files named with a compression after their format (`out.csv.gz`, `.json.bz2`, `.xz`,
   `.zst`) load and export with FileIO, S3, GCS and Azure Blob Storage, for pandas and
   Polars frames: the format was taken from `gz` and failed, and S3, GCS and Polars frames
-  were read or written uncompressed.
+  were read or written uncompressed. Local files read or written by pandas still stream;
+  a `.zst` file of several frames is read whole (L-220).
 - A run started by the API is written with its block runs, in one transaction. The run was
   written first; a scheduler pass that read it in between made a second set of block runs,
   both ran, and in the 72-hour soak test one run's exporter wrote its 1,000 rows four times,
@@ -254,7 +255,8 @@ needs the new engine.
 - `with MySQL.with_config(...) as loader: loader.execute(...)` saves the statement when the
   block ends without an error, as Postgres now does: MySQL, SQL Server, Oracle, Redshift
   and Db2 open a transaction for it, and closing the client rolled it back without a word.
-  An error still rolls it back.
+  An error still rolls it back, and a commit that fails (a deferred constraint) still closes
+  the connection (L-221).
 - `mage logs --level error` shows lines logged as EXCEPTION, with the traceback under each:
   a sync whose streams could not start had its only error there, and `--level error`
   printed nothing.

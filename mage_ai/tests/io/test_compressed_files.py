@@ -8,10 +8,12 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 import polars as pl
 
+from mage_ai.io import base
 from mage_ai.io.base import BaseFile, FileFormat, compression_of
 from mage_ai.io.file import FileIO
 
@@ -81,3 +83,34 @@ class CompressedFilesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'HDF5'):
             Buffered(verbose=False)._write(
                 FRAME, FileFormat.HDF5, io.BytesIO(), compressed='gzip')
+
+    def two_frames(self, zstd):
+        """A .zst file of two frames, as `cat a.zst b.zst` or a writer that flushes makes."""
+        compress = getattr(zstd, 'compress', None) or zstd.ZstdCompressor().compress
+        return compress(b'id,name\n1,a\n') + compress(b'2,b\n3,c\n')
+
+    def test_every_zstd_frame_is_read_with_zstandard(self):
+        # L-220: zstandard's decompressobj stopped at its first frame; rows were lost.
+        import zstandard
+
+        with patch.object(base, '_zstd', return_value=zstandard):
+            data = base.decompress(self.two_frames(zstandard), 'zstd')
+            self.assertEqual(data, b'id,name\n1,a\n2,b\n3,c\n')
+            Path(self.path('out.csv.zst')).write_bytes(self.two_frames(zstandard))
+            frame = FileIO(verbose=False).load(self.path('out.csv.zst'))
+        pd.testing.assert_frame_equal(frame, FRAME)
+
+    def test_every_zstd_frame_is_read_with_this_python(self):
+        zstd = base._zstd()
+        self.assertEqual(base.decompress(self.two_frames(zstd), 'zstd'),
+                         b'id,name\n1,a\n2,b\n3,c\n')
+
+    def test_pandas_streams_a_local_compressed_file(self):
+        # Read whole before decompressing, a large .csv.gz needed its size again in memory.
+        client = FileIO(verbose=False)
+        with patch.object(base, 'read_bytes', side_effect=AssertionError('read whole')):
+            client.export(FRAME, self.path('out.csv.gz'))
+            frame = client.load(self.path('out.csv.gz'))
+        pd.testing.assert_frame_equal(frame, FRAME)
+        with gzip.open(self.path('out.csv.gz'), 'rt') as file:
+            self.assertEqual(file.readline().strip(), 'id,name')

@@ -320,6 +320,20 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(connection.commits, 0, 'a failed block must commit nothing')
         self.assertTrue(connection.closed)
 
+    def test_a_commit_that_fails_still_closes(self):
+        loader, connection = self.loader()
+
+        def refuse():
+            raise RuntimeError('deferred constraint violated')
+
+        connection.commit = refuse
+        with self.assertRaisesRegex(RuntimeError, 'deferred constraint'):
+            with loader as postgres:
+                postgres.execute('INSERT INTO child VALUES (1, 999)')
+
+        self.assertTrue(connection.closed, 'the connection must be closed')
+        self.assertNotIn('_ctx', loader.__dict__)
+
     def test_nothing_to_commit_commits_nothing(self):
         loader, connection = self.loader()
 
