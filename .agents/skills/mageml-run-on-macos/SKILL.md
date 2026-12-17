@@ -38,7 +38,7 @@ in a run's logs is often sleep: `pmset -g log | grep -i sleep` shows when.
 
 | Limit | Symptom | Do |
 | --- | --- | --- |
-| Open files (`ulimit -n`, often 256) | "Too many open files" in big scans or many workers | `ulimit -n 10240` in the shell that starts MageML |
+| Open files (macOS starts programs at 256) | "Too many open files" in big scans or many workers | The server raises its limit to 4096 at start; `ULIMIT_NO_FILE=16384 mage start ...` for more |
 | Docker Desktop's memory (a VM) | Containers (Kafka, PostgreSQL) killed or slow | Raise it in Docker Desktop's settings, or run fewer services |
 | Disk | Rust builds and environments grow quickly | `mage storage show`, then `mage storage clean` (`mageml-free-disk-space`) |
 

@@ -55,6 +55,7 @@ install <project>` puts them in a user's project.
 | `mageml-kafka` | Connects MageML to Kafka (Confluent, Event Hubs, Event Streams, Redpanda) to read and write topics. |
 | `mageml-maintain-project` | Keeps a MageML project healthy over months, with upgrades, cleanup, secret rotation and pruning. |
 | `mageml-migrate` | Migrates pipelines across MageML versions, library majors and languages, proving outputs unchanged. |
+| `mageml-migrate-database` | Changes table schemas without breaking pipelines, and moves data or MageML's metadata between databases. |
 | `mageml-model-inference` | Scores data with trained models in Python, R or Rust blocks, in batch pipelines or behind HTTP. |
 | `mageml-monitor-and-alert` | Alerts people when pipelines fail, run late or produce stale data, through Slack, email and other channels. |
 | `mageml-monitor-model` | Watches a released model's inputs, scores and performance with drift checks, metrics and NannyML. |
