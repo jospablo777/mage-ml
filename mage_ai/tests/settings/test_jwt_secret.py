@@ -87,3 +87,45 @@ class JwtSecretTest(unittest.TestCase):
         with patch.object(gateway, 'metadata_url', return_value='postgresql://db/mage'):
             _, environment = gateway.shadow_settings()
         self.assertEqual(environment['JWT_SECRET'], jwt_secret())
+
+
+class NoHardLinksTest(JwtSecretTest):
+    """
+    A data folder on a file system without hard links (an SMB share such as Azure Files, a
+    FAT disk): os.link raised "Operation not permitted", and a server with sign-in on and no
+    JWT_SECRET could sign no one in (L-218, reproduced on a FAT loop mount).
+    """
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(
+            os, 'link', side_effect=PermissionError(1, 'Operation not permitted'))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_processes_that_start_together_get_one_key(self):
+        # The subprocesses do not see the patch; the threads below take its place.
+        pass
+
+    def test_threads_that_start_together_get_one_key(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        def fresh_key(_):
+            return secret_generation._stored_jwt_secret(jwt_secret_path())
+
+        with ThreadPoolExecutor(8) as pool:
+            keys = set(pool.map(fresh_key, range(16)))
+        self.assertEqual(len(keys), 1, keys)
+        self.assertEqual(os.listdir(os.path.join(self.folder.name, 'secrets')), ['jwt_secret'])
+
+    def test_a_reader_waits_for_a_key_being_written(self):
+        path = jwt_secret_path()
+        os.makedirs(os.path.dirname(path))
+        open(path, 'w').close()
+
+        def write_later(*_):
+            with open(path, 'w', encoding='utf-8') as file:
+                file.write('k' * 64)
+
+        with patch.object(secret_generation.time, 'sleep', side_effect=write_later):
+            self.assertEqual(jwt_secret(), 'k' * 64)
