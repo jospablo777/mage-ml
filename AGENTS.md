@@ -77,6 +77,7 @@ install <project>` puts them in a user's project.
 | `mageml-run-server` | Runs the MageML server for a team, with its database, data folder, sign-in, proxies, scheduler and upgrades. |
 | `mageml-rust-blocks` | Writes fast, idiomatic Rust blocks with Polars, tests and MageML's database and storage clients. |
 | `mageml-rust-environment` | Sets up the Rust toolchain, the project's Cargo workspace, crates and the build cache for Rust blocks. |
+| `mageml-sanitize-data` | Keeps personal data out of sight and out of development, with column tags, masking by role and masked samples. |
 | `mageml-secure-project` | Secures a MageML project and server with sign-in, roles, secrets, exposure limits and an audit log. |
 | `mageml-setup-project` | Installs MageML with uv, creates a project and starts the server. |
 | `mageml-sql-blocks` | Writes SQL blocks for PostgreSQL, DuckDB, Snowflake, BigQuery and other databases. |
