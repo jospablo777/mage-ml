@@ -40,9 +40,9 @@ new engine.
   "Cannot save file into a non-existent directory".
 - Rust blocks: a failed local `sink_parquet` could leave its temporary file beside the
   target. Local writes are staged in a folder that is removed whole.
-- `mage feature-store training-set` says how many entity rows Feast's own join leaves out
-  (the file offline store drops a row whose latest value is older than the view's TTL); the
-  training set keeps them, with NULLs.
+- `mage feature-store training-set` and the Feature stores page say how many entity rows
+  Feast's own join leaves out (the file offline store drops a row whose latest value is
+  older than the view's TTL); the training set keeps them, with NULLs.
 - `with Postgres.with_config(...) as loader:` commits statements run with `execute` when
   the block ends without an error; a DELETE run that way changed nothing. Rust's
   `Postgres::write_after` runs statements and a write in one transaction.
@@ -84,6 +84,11 @@ new engine.
   run in previews.
 - The local Amplitude server answers Event Segmentation, so the Amplitude tutorials run
   without an account.
+
+### Security
+
+- The frontend's build tools: semver 7.8.6 (GHSA-rfgr-cjwv-66j6) and vite 8.4.4
+  (GHSA-p4f5-76q4-ffq7).
 
 ## MageML 0.9.2 (2026-12-13)
 

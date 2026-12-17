@@ -378,6 +378,12 @@ function FeatureStores() {
                 <Text>
                   Wrote {plural(result.rows, 'row')} to {result.out}.
                 </Text>
+                {result.rows_left_out_by_feast > 0 && (
+                  <Text muted small>
+                    Feast&apos;s own join leaves out {result.rows_left_out_by_feast} of these
+                    rows (no value within the TTL); they are here with NULLs.
+                  </Text>
+                )}
                 {Object.keys(result.leaked || {}).length > 0 && (
                   <>
                     <Text muted small>

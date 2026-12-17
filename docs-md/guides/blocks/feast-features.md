@@ -232,7 +232,8 @@ trained on. Two checks show it:
   `<feature>__event_timestamp`; a block can drop the values older than the TTL.
 
 `training-set` keeps every entity row, with NULLs where no value is within the TTL. Feast's
-own join with the file offline store drops those rows, and the command says how many:
+own join with the file offline store drops those rows, and the command (and the Feature
+stores page) says how many:
 
 ```text
 Wrote 2 rows to training.parquet.
