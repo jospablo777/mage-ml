@@ -120,6 +120,18 @@ class SkillNamesTest(unittest.TestCase):
                                     or name in PACKAGES,
                                     f'{name} is not a skill')
 
+    def test_the_feature_map_names_every_skill(self):
+        # mageml-concepts routes a feature to its skill; a skill missing there is found
+        # only by its description. Maintainer skills and concepts itself are not features.
+        features = (SKILLS / 'mageml-concepts' / 'references' / 'features.md').read_text(
+            encoding='utf-8')
+        for path in skill_folders():
+            if path.name.startswith('mageml-dev-') or path.name == 'mageml-concepts':
+                continue
+            with self.subTest(skill=path.name):
+                self.assertIn(f'`{path.name}`', features,
+                              'add the skill to mageml-concepts/references/features.md')
+
     def test_the_not_yet_written_list_holds_only_unwritten_skills(self):
         written = {p.name for p in skill_folders()}
         self.assertEqual(sorted(NOT_YET_WRITTEN & written), [],
