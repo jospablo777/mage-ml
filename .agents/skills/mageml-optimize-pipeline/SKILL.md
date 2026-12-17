@@ -53,6 +53,8 @@ Compare medians of several runs, not one run each: a run is sometimes slowed by 
 | Lowest latency and memory | Export a service (`mageml-export-service`) | 3M rows: 0.24 s (Rust, Polars) to 0.68 s (pandas) |
 
 Per language and database: [references/by-layer.md](references/by-layer.md).
+When the cost is a warehouse or cloud bill rather than time:
+[references/cost.md](references/cost.md).
 
 ## 3. Memory
 
