@@ -124,6 +124,10 @@ Skills for changing MageML itself (not installed in projects):
 
 | Skill | What it does |
 | --- | --- |
+| `mageml-dev-change-cli` | Adds or changes a mage command with its help, examples, Rust command list and generated docs. |
+| `mageml-dev-fix-bug` | Fixes a bug in MageML itself with a test that fails without the fix, and the checks per area. |
+| `mageml-dev-fix-ci` | Finds why MageML's CI failed and fixes the cause with a test, reproducing the failing job locally. |
+| `mageml-dev-release` | Prepares and checks a MageML release (versions, notes, benchmarks, qualification) for a maintainer to publish. |
 | `mageml-dev-write-skill` | Adds or changes a skill in MageML's .agents/skills, tested and shipped with the package. |
 <!-- skills:end -->
 
