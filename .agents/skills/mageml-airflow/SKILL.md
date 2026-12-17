@@ -20,6 +20,17 @@ uv pip install mageml-airflow
 
 Prefer the service: it has no UI or scheduler to keep up, and it scales on its own.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Schedules inside MageML, without Airflow | `mageml-triggers` |
+| Turn an Airflow DAG into a MageML pipeline | `mageml-convert-code` |
+| The exported service an operator calls | `mageml-export-service`, `mageml-operate-service` |
+| The server an operator calls | `mageml-run-server` |
+| The run failed inside MageML | `mageml-debug-run` |
+| Variables the DAG passes | `mageml-variables` |
+
 ## A DAG
 
 ```python
@@ -73,6 +84,16 @@ export AIRFLOW_CONN_MAGEML_DEFAULT='{"conn_type": "mageml_service", "host": "htt
 | Airflow already schedules the company's jobs | Airflow DAGs call MageML; turn off MageML's own triggers for those pipelines (`mage triggers off`) |
 | MageML pipelines depend on each other | MageML's after-run triggers (`mageml-triggers`); Airflow for the edges to other systems |
 | Moving a DAG into MageML | `mageml-convert-code`: tasks become blocks, proved equal on the same input |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| A task runs the pipeline | The task succeeds, and `mage runs list <project> --pipeline <pipeline>` shows the run it started |
+| A retry doesn't start a second run | A task retried while its run exists shows one run for that task instance |
+| A failure fails the task | A pipeline made to fail turns the task red, with the run's log lines in the task log |
+| One scheduler owns the pipeline | The pipeline has no active MageML schedule trigger when Airflow schedules it |
+| The date is the intended one | The variable the DAG passes is the day the pipeline should process, checked on one run |
 
 ## Gotchas
 

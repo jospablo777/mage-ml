@@ -19,6 +19,17 @@ find `pyspark`. Put it in a Python worker, or add it for one command:
 | One command | `uv run --with "pyspark[connect]==4.1.4" mage ...` |
 | Streams in their own container | `mage export spark-stream` (needs only `pyspark-client` and `pyarrow`) |
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Streams on MageML's own engine, without a cluster | `mageml-stream-pipeline` |
+| Polars or DuckDB on one machine instead of a cluster | `mageml-polars`, `mageml-duckdb` |
+| The worker that holds PySpark | `mageml-python-workers` |
+| Delta and Iceberg tables | `mageml-data-lake` |
+| A heavy block as a Kubernetes or cloud job | `mageml-heavy-compute` |
+| Kafka settings for the stream | `mageml-kafka` |
+
 ## Batch: a block that queries Spark
 
 ```bash
@@ -77,6 +88,16 @@ runner), or a service with `engine: spark` deployed with `mage service deploy`
 | Runs on Spark | Runs on the engine only |
 | --- | --- |
 | Kafka source and sinks, Python blocks, keyed state, a window as the last block, Iceberg and Delta sinks, dead letters to Kafka | Other sources and sinks, SQL, R and Rust stream blocks, exactly-once delivery, broadcast values |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The worker reaches the cluster | A block that runs `spark.sql("SELECT 1")` through the worker passes |
+| PySpark is only in its worker | `mage workers list -p <project>` shows the Spark worker prepared, and MageML's own environment has no `pyspark` |
+| Only results come back | The block returns an aggregate (`toArrow()`), and large outputs are written from Spark |
+| The stream's position is durable | Its checkpoint is in object storage, and a restart continues without rereading or skipping |
+| Python versions match | The cluster's Python workers run the client's Python version (3.12) |
 
 ## Gotchas
 

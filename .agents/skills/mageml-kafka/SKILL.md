@@ -19,6 +19,17 @@ librdkafka in the Run tab, triggered runs and exported services. Where Kafka app
 There is no batch Kafka client in Python blocks; read topics with a stream, bounded with
 `stop_at` when you want a range (below).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| The stream's blocks, windows, state and dead letters | `mageml-stream-pipeline` |
+| A stream that lags, repeats, drops or stopped | `mageml-operate-stream` |
+| IBM Event Streams specifics | `mageml-ibm-cloud` |
+| Database changes as a stream | `mageml-cdc` |
+| Run the stream as its own service | `mageml-export-service`, `mageml-operate-service` |
+| Streams on a Spark cluster | `mageml-spark` |
+
 ## Source
 
 ```yaml
@@ -116,6 +127,17 @@ mage examples generate orders --count 500
 mage service new orders-svc --pipelines orders_stream
 mage service run orders-svc
 ```
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The source and sink connect | **Check connections** on the Run tab passes, or `mage service check <service>` reports nothing that would stop it |
+| The connection is secured | The source and sink set `security_protocol` with SASL or TLS, and their secrets come from `env_var` |
+| Messages flow end to end | Messages produced to the source topic (`mage examples generate`, or your own) appear in the sink topic, with the same count |
+| Repeats don't double | Sinks are keyed, or the stream is `delivery: exactly_once` |
+| It resumes | Stopped and started, the consumer group continues from its committed offsets |
+| A new group won't reread by surprise | The `consumer_group` and `auto_offset_reset` are deliberate, and **Check connections** showed how much it will read |
 
 ## Gotchas
 

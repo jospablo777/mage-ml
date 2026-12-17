@@ -10,6 +10,17 @@ handles IBM's differences: IAM tokens, COS's limits on the S3 API, private CAs. 
 IBM MQ need drivers: `uv pip install "mage-ml[ibm]"` (or `mage-ml[db2]`, `mage-ml[ibm-mq]`).
 Full settings and error codes: `docs-md/integrations/ibm-cloud.md`.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Object storage in general: layout, scans, reruns | `mageml-object-storage` |
+| Kafka settings beyond Event Streams' connection | `mageml-kafka` |
+| PostgreSQL in general | `mageml-postgres` |
+| Profiles and secrets on any platform | `mageml-connect-data` |
+| Run a pipeline as a service | `mageml-export-service`, `mageml-operate-service` |
+| Lock down the server and its secrets | `mageml-secure-project` |
+
 ## Credentials
 
 | Credential | Use it for |
@@ -175,6 +186,16 @@ the identity **SecretsReader** on the secret group only.
 Set `MAGE_SERVICE_LOG_FORMAT=json` for IBM Cloud Logs. On IKS and OpenShift the monitoring
 agent scrapes `/metrics` through the manifest's annotations (`mageml-operate-service`). The
 MageML server itself runs on IKS or OpenShift as on any Kubernetes (`mageml-run-server`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Each service connects | A smallest block per service passes: one object read from COS, one message through Event Streams, `SELECT 1` on Db2 or PostgreSQL |
+| Every language reads COS | Python, R and Rust blocks that use the profile each read the same object |
+| No key is in a file | API keys and HMAC keys come from Secrets Manager, Code Engine secrets or `env_var` |
+| Identities are narrow | Each workload has its own service ID, scoped to its bucket or resource |
+| It runs where it will run | The same pipeline passes on Code Engine or the cluster, not only on this machine |
 
 ## Gotchas
 

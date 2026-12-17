@@ -21,6 +21,16 @@ each one keeps every event exactly once.
 Analysis recipes (funnels, retention, sessions, features) over synced events:
 [references/recipes.md](references/recipes.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| HTTP APIs in general: pages, retries, tokens | `mageml-apis` |
+| The sync that copies events into a destination | `mageml-data-integration` |
+| A stream of events | `mageml-stream-pipeline` |
+| Where the API keys are stored | `mageml-connect-data` |
+| Personal data in events | `mageml-sanitize-data` |
+
 ## Keys and region
 
 Reading needs the project's **API key** and **secret key**; sending needs the API key only
@@ -86,6 +96,17 @@ mage logs <project> <run_id> --tail 40             # a failed sync's error is in
 
 In the destination: `count(*)` equals `count(distinct uuid)` for events; metrics have one row
 per date and segment. With the local Amplitude, its terminal shows what each upload took.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The keys work in the right region | A run reads at least one hour of events without a 403 |
+| It works without an account first | `mage examples amplitude-server` ran, and the pipeline passed against it |
+| Each event is stored once | After two runs over the same hours, the destination's count of `uuid` equals its count of rows |
+| The sync continues | A second run starts at the hour after the first run's last one (`mage logs <project> <run_id> --tail 40`) |
+| Sends can be retried | Every event sent has an `insert_id`, so a retried batch adds nothing |
+| Limits are respected | The schedule stays under the Export API's 360 requests an hour |
 
 ## Gotchas
 

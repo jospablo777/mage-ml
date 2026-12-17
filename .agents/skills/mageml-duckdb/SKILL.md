@@ -15,6 +15,18 @@ in a folder or a bucket, a pipeline that runs on a laptop and in CI. Pick Postgr
 (`mageml-postgres`) when many processes or users write at once, or other services read the
 data while pipelines write it.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| SQL block configuration in general | `mageml-sql-blocks` |
+| Files in buckets, and how to lay them out | `mageml-object-storage`, `mageml-data-lake` |
+| Many writers or users at once | `mageml-postgres` |
+| Polars over the same files | `mageml-polars` |
+| dbt on DuckDB | `mageml-dbt` |
+| Spatial SQL | `mageml-geospatial` |
+| Masked development samples | `mageml-sanitize-data` |
+
 ## Profile
 
 ```yaml
@@ -205,6 +217,17 @@ with. On DuckDB 2, MageML writes files in the 1.5 format so every block opens th
 `MAGE_DUCKDB_STORAGE_VERSION=latest` writes DuckDB 2's own format once every language of the
 project runs 2. The changes that break block code, and how to upgrade:
 [references/versions.md](references/versions.md).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The file is the project's | `DUCKDB_DATABASE` is a path under the project (or `md:`), and every language opens the same file |
+| Nothing else holds the file | A run passes without `Could not set lock on file`; notebooks and shells that had it open are closed |
+| Numbers are exact | SQL blocks set `exact_numbers: true`, and loads use `exact_types=True` or `polars=True` |
+| Tables hold this run's rows | SQL blocks use `replace`, or the table has a key; a second run leaves the count unchanged |
+| Names survived | Exports that keep `day`, `date` or `name` pass `allow_reserved_words=True` |
+| Every version opens it | R and Rust blocks (DuckDB 1.5) open a file a Python block wrote |
 
 ## Gotchas
 
