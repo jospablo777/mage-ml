@@ -406,7 +406,10 @@ mageml-singer-python = { workspace = true }
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["mage_ai*"]
-exclude = ["mage_ai.frontend*"]
+# Namespace packages are on by default here, so every folder is walked: the engine's cargo
+# build folder (tens of GB, its temporary files coming and going) failed editable installs
+# that built while the engine built. "<name>*" also stops the walk there.
+exclude = ["mage_ai.frontend*", "mage_ai.pipeline_services.service.target*"]
 
 [tool.setuptools]
 include-package-data = true
