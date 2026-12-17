@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- Exports that append to one Iceberg table through Trino at once all land. Iceberg commits
+  optimistically, and an append that lost to another failed with `ICEBERG_COMMIT_ERROR`
+  "Failed to update table due to concurrent updates", which failed its run. Such a commit
+  wrote nothing, so the append is made again, up to 8 times with a short, growing wait. A
+  commit whose outcome Iceberg does not know is not made again (L-223).
 - MySQL, ClickHouse, SQL Server and Db2 exports that create the same table at once all
   write their rows. Each found no table and ran `CREATE TABLE`, and every one but the first
   failed with "Table ... already exists": eight MySQL exports at once failed seven times in
