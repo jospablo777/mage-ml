@@ -28,6 +28,8 @@ new engine.
   could not find PySpark.
 - `FileIO.export` and R's `write_file` write to a temporary file and rename it: a failed
   write left half a file where the last good one was. Rust blocks' local `sink` likewise.
+- `FileIO.export` makes the folder of a first write, as R and Rust blocks do; it failed with
+  "Cannot save file into a non-existent directory".
 - `with Postgres.with_config(...) as loader:` commits statements run with `execute` when
   the block ends without an error; a DELETE run that way changed nothing. Rust's
   `Postgres::write_after` runs statements and a write in one transaction.

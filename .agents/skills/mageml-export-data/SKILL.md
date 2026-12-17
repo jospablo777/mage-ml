@@ -130,7 +130,8 @@ FileIO().export(df, 'output/orders.csv.gz', format='csv')       # compressed: na
   completes.
 - Parquet for data that other tools read (types kept, compressed); CSV only when a person
   or an old tool needs it: it loses types, and nulls become empty strings.
-- A path relative to the project resolves against the project folder in every run mode.
+- A path relative to the project resolves against the project folder in every run mode;
+  the folder is made when it isn't there (Python, R and Rust alike).
 - Write one file per period (`output/day=2026-01-31/orders.parquet`) so a rerun replaces
   its own file.
 

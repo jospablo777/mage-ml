@@ -94,6 +94,10 @@ class FileIO(BaseFile):
             # from the suffix (out.csv.gz), and HDF5 keeps the key from the real name.
             path = os.fspath(filepath)
             folder, name = os.path.split(os.path.abspath(path))
+            # The folder is made when missing, as R's write_file and Rust's Storage make it:
+            # a first write to output/day=2026-01-31/orders.parquet failed with "Cannot save
+            # file into a non-existent directory".
+            os.makedirs(folder, exist_ok=True)
             temporary = os.path.join(folder, f'.tmp-{uuid.uuid4().hex}-{name}')
             if format == FileFormat.HDF5:
                 kwargs.setdefault('key', os.path.splitext(name)[0])

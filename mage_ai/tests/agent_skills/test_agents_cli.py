@@ -191,15 +191,26 @@ def code_blocks(text: str, language: str):
 @unittest.skipUnless(os.getenv('MAGE_TEST_CLI_EXAMPLES') or os.getenv('CI'),
                      'runs pipelines; set MAGE_TEST_CLI_EXAMPLES=1')
 class BuildPipelineExampleTest(unittest.TestCase):
-    """mageml-build-pipeline's example, as written: its metadata.yaml and transformer."""
+    """mageml-build-pipeline's complete pipeline, every file as the skill prints it, on the
+    retail sample data: it validates, runs, gives the rows the skill shows, and a second run
+    leaves the same file."""
 
-    def test_the_example_validates_and_runs(self):
+    def test_the_complete_pipeline_runs_as_written(self):
         cli = binary()
         if cli is None:
             self.skipTest('mage-cli is not built')
         text = (SKILLS / 'mageml-build-pipeline' / 'SKILL.md').read_text()
-        metadata = code_blocks(text, 'yaml')[0]
-        transformer = code_blocks(text, 'python')[0]
+        # Each file of the example starts with a comment naming its path.
+        files = {}
+        for language in ('yaml', 'python'):
+            for body in code_blocks(text, language):
+                first, _, rest = body.partition('\n')
+                if first.startswith('# ') and '/' in first:
+                    files[first[2:].strip()] = rest
+        self.assertEqual(sorted(files), [
+            'data_exporters/save_revenue_by_day.py', 'data_loaders/load_orders.py',
+            'pipelines/daily_revenue/metadata.yaml', 'transformers/revenue_by_day.py',
+        ])
         work = Path(tempfile.mkdtemp(prefix='skill_build_'))
         env = dict(os.environ, MAGE_CLI_PYTHON=sys.executable,
                    MAGE_DATA_DIR=str(work / 'data'),
@@ -212,29 +223,32 @@ class BuildPipelineExampleTest(unittest.TestCase):
                                   cwd=work, timeout=600)
 
         self.assertEqual(mage('init', 'shop').returncode, 0)
-        project = work / 'shop'
-        (project / 'pipelines' / 'daily_sales').mkdir()
-        (project / 'pipelines' / 'daily_sales' / 'metadata.yaml').write_text(metadata)
-        (project / 'data_loaders' / 'load_orders.py').write_text(
-            "import pandas as pd\n\n"
-            "if 'data_loader' not in globals():\n"
-            "    from mage_ai.data_preparation.decorators import data_loader\n\n\n"
-            "@data_loader\n"
-            "def load(*args, **kwargs):\n"
-            "    return pd.DataFrame({'day': ['d1', 'd1', 'd2'], 'amount': [1.0, 2.0, 3.0]})\n")
-        (project / 'transformers' / 'daily_totals.py').write_text(transformer)
-        (project / 'data_exporters' / 'save_totals.py').write_text(
-            "if 'data_exporter' not in globals():\n"
-            "    from mage_ai.data_preparation.decorators import data_exporter\n\n\n"
-            "@data_exporter\n"
-            "def save(totals, *args, **kwargs):\n"
-            "    assert list(totals['amount']) == [3.0, 3.0]\n")
+        self.assertEqual(mage('examples', 'retail', 'shop').returncode, 0)
+        for path, body in files.items():
+            target = work / 'shop' / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(body)
 
-        valid = mage('pipelines', 'validate', 'shop', 'daily_sales')
+        valid = mage('pipelines', 'validate', 'shop', 'daily_revenue')
         self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
-        run = mage('run', 'shop', 'daily_sales')
-        self.assertEqual(run.returncode, 0, run.stdout[-3000:] + run.stderr[-3000:])
-        self.assertIn('1 tests in 3 blocks, all passed.', run.stdout)
+        self.assertIn('daily_revenue is valid: 3 blocks', valid.stdout)
+        for attempt in (1, 2):
+            run = mage('run', 'shop', 'daily_revenue')
+            self.assertEqual(run.returncode, 0,
+                             f'run {attempt}: ' + run.stdout[-3000:] + run.stderr[-3000:])
+            self.assertIn('4 tests in 3 blocks, all passed.', run.stdout)
+        shown = mage('outputs', 'show', 'shop', 'daily_revenue', 'revenue_by_day', '--rows', '3')
+        self.assertEqual(shown.returncode, 0, shown.stdout + shown.stderr)
+        # The numbers the skill prints.
+        self.assertIn('365 rows, 3 columns', shown.stdout)
+        self.assertRegex(shown.stdout, r'2024-07-01\s+82\s+5770\.18')
+        self.assertIn('365 rows, 3 columns', text)
+        self.assertIn('2024-07-01      82      5770.18', text)
+
+        import pyarrow.parquet as pq
+
+        saved = pq.read_table(work / 'shop' / 'output' / 'revenue_by_day.parquet')
+        self.assertEqual(saved.num_rows, 365, 'two runs must leave one row per day')
 
 
 @unittest.skipUnless(os.getenv('MAGE_TEST_CLI_EXAMPLES') or os.getenv('CI'),

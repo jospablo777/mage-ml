@@ -44,6 +44,16 @@ class FileExportTest(TestCase):
         with open(path) as f:
             self.assertIn('<id>2</id>', f.read())
 
+    def test_a_first_write_makes_its_folder(self):
+        """A write into a folder that was not there failed: "Cannot save file into a
+        non-existent directory". R's write_file and Rust's Storage make it."""
+        path = os.path.join(tempfile.mkdtemp(), 'output', 'day=2026-01-31', 'orders.parquet')
+
+        FileIO(verbose=False).export(pl.DataFrame({'id': [1, 2]}), path)
+
+        self.assertEqual(pl.read_parquet(path)['id'].to_list(), [1, 2])
+        self.assertEqual(os.listdir(os.path.dirname(path)), ['orders.parquet'])
+
     def test_failed_write_keeps_the_previous_file(self):
         """The writer wrote to the target, so a failure left half a file in its place."""
         path = self.path('out.csv')
