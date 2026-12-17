@@ -130,6 +130,11 @@ returns or writes.
   each other here. Creating a run also takes one commit less (L-215).
 - A block whose process died while the disk that holds the project's data was full says
   so; the error said it "may run out of memory or crash in native code" (L-216).
+- Two PostgreSQL exports that create the same table at once both write their rows. Both ran
+  `CREATE TABLE`, and the second failed with "duplicate key value violates unique
+  constraint pg_type_typname_nsp_index". An export that finds no table now takes a
+  transaction lock on the table's name and looks again; an export into a table that exists
+  takes no lock (L-217).
 - The audit log's download has every event the filters match: it asked for 10,000 once and a
   longer log was cut without a word (L-110).
 - A server whose metadata database refuses its login stops at the start with the reason; it

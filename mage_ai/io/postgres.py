@@ -1,4 +1,5 @@
 import datetime
+import hashlib
 import io
 import json
 import re
@@ -527,6 +528,27 @@ class Postgres(BaseSQL):
                 )
             return bool(cur.rowcount)
 
+    def _lock_creation(self, cursor, schema_name: str, table_name: str) -> bool:
+        """
+        Exports that find no table wait here for each other until the one that creates it
+        commits. Both ran CREATE TABLE, and the second failed with "duplicate key value
+        violates unique constraint pg_type_typname_nsp_index" (L-217). A transaction lock,
+        released at the commit or rollback, taken only when the table is missing: an
+        export into a table that exists takes none. False when the server has no advisory
+        locks (a PostgreSQL-compatible database); the export goes on without it.
+        """
+        schema = stored_name(schema_name) if schema_name else self.default_schema()
+        name = f'mage export {schema}.{stored_name(table_name)}'.encode()
+        key = int.from_bytes(hashlib.blake2b(name, digest_size=8).digest(), 'big', signed=True)
+        cursor.execute('SAVEPOINT mage_table_creation')
+        try:
+            cursor.execute('SELECT pg_advisory_xact_lock(%s)', (key,))
+        except (errors.UndefinedFunction, errors.FeatureNotSupported):
+            cursor.execute('ROLLBACK TO SAVEPOINT mage_table_creation')
+            return False
+        cursor.execute('RELEASE SAVEPOINT mage_table_creation')
+        return True
+
     def _append_query(self, cursor, full_table_name: str, query_string: str) -> str:
         """
         INSERT ... SELECT by column name, each value cast to its column's type. By
@@ -819,10 +841,12 @@ class Postgres(BaseSQL):
         def __process():
             nonlocal frame
             with self.conn.cursor() as cursor:
+                table_exists = self.table_exists(schema_name, table_name)
+                if not table_exists and self._lock_creation(cursor, schema_name, table_name):
+                    # Made by an export that held the lock and committed meanwhile.
+                    table_exists = self.table_exists(schema_name, table_name)
                 if schema_name:
                     cursor.execute(self.build_create_schema_command(schema_name))
-
-                table_exists = self.table_exists(schema_name, table_name)
                 create_table = not table_exists
                 if table_exists:
                     if ExportWritePolicy.FAIL == if_exists:

@@ -324,3 +324,50 @@ class DefaultLoadZoneTest(unittest.TestCase):
         self.assertTrue(pd.isna(loaded[1]))
         chunks = iter([self.mixed])
         self.assertIs(self.load(chunks), chunks)
+
+
+class TableCreationLockTest(unittest.TestCase):
+    """L-217: exports that find no table wait for the one that creates it."""
+
+    def setUp(self):
+        self.loader = Postgres(
+            dbname='test', user='mage', password='password', host='db.internal', verbose=False,
+        )
+        self.connection = FakeConnection()
+        self.loader._ctx = self.connection
+
+    def test_an_existing_table_takes_no_lock(self):
+        with patch.object(Postgres, 'table_exists', return_value=True), \
+                patch.object(Postgres, '_table_column_types', return_value=TABLE_TYPES):
+            self.loader.export(
+                pd.DataFrame({'case_id': [1]}), schema_name='analytics', table_name='t',
+                if_exists='append', verbose=False,
+            )
+        self.assertFalse(any('pg_advisory' in s for s in self.connection.statements))
+
+    def test_one_table_has_one_lock_key_however_named(self):
+        keys = []
+        with patch.object(FakeCursor, 'execute', lambda cursor, query, params=None:
+                          keys.append(params[0]) if params else None):
+            cursor = self.connection.cursor()
+            self.assertTrue(self.loader._lock_creation(cursor, 'Analytics', 'Daily'))
+            self.assertTrue(self.loader._lock_creation(cursor, 'analytics', 'daily'))
+            self.loader._lock_creation(cursor, 'analytics', 'other')
+        self.assertEqual(keys[0], keys[1])
+        self.assertNotEqual(keys[0], keys[2])
+        self.assertTrue(-2**63 <= keys[0] < 2**63)
+
+    def test_a_server_without_advisory_locks_goes_on_without_one(self):
+        from psycopg2 import errors
+
+        statements = []
+
+        def execute(cursor, query, params=None):
+            statements.append(query)
+            if 'pg_advisory' in query:
+                raise errors.UndefinedFunction('function pg_advisory_xact_lock does not exist')
+
+        with patch.object(FakeCursor, 'execute', execute):
+            locked = self.loader._lock_creation(self.connection.cursor(), 'analytics', 't')
+        self.assertFalse(locked)
+        self.assertEqual(statements[-1], 'ROLLBACK TO SAVEPOINT mage_table_creation')
