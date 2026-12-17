@@ -62,7 +62,7 @@ class DBTBlockSQLTest(TestCase):
 
         block.configuration.pop('file_source')
         with self.assertRaisesRegex(ValueError, 'names no model file: set file_path'):
-            block.file_path
+            _ = block.file_path
 
     @patch('mage_ai.data_preparation.models.block.dbt.block_sql.DBTCli')
     @patch('mage_ai.data_preparation.models.block.dbt.block_sql.Profiles')
@@ -177,6 +177,7 @@ class DBTBlockSQLTest(TestCase):
         )
         self.assertEqual(result, [preview_df])
 
+    @patch('mage_ai.data_preparation.models.block.dbt.block_sql.DBTBlock.update_sources')
     @patch('mage_ai.data_preparation.models.block.dbt.block_sql.DBTBlock.materialize_df')
     @patch('mage_ai.data_preparation.models.block.dbt.block_sql.DBTCli')
     @patch('mage_ai.data_preparation.models.block.dbt.block_sql.Profiles')
@@ -185,6 +186,7 @@ class DBTBlockSQLTest(TestCase):
         mock_profiles: MagicMock,
         mock_dbt_cli: MagicMock,
         mock_materialize_df: MagicMock,
+        mock_update_sources: MagicMock,
     ):
         mock_profiles.return_value.__enter__.return_value.profiles_dir = 'test_profiles_dir'
         mock_dbt_cli.return_value.invoke.return_value = SimpleNamespace(
@@ -216,6 +218,23 @@ class DBTBlockSQLTest(TestCase):
         self.assertEqual(kwargs['block_uuid'], 'source_block')
         self.assertEqual(kwargs['targets'], [(self.project_path, 'prod')])
         self.assertEqual(kwargs['df'].to_dict(), {'id': {0: 1}})
+        # No mage_sources.yml yet (a pipeline written as files): the block declares its
+        # upstream sources before dbt compiles the model.
+        mock_update_sources.assert_called_once()
+
+        sources_path = os.path.join(self.project_path, 'models', 'mage_sources.yml')
+        with open(sources_path, 'w') as f:
+            f.write(
+                'version: 2\nsources:\n- name: mage_test_project\n  tables:\n'
+                '  - name: test_pipeline_source_block\n'
+            )
+        self.addCleanup(os.remove, sources_path)
+        mock_update_sources.reset_mock()
+        block._execute_block(
+            {'source_block': [{'id': 1}]},
+            global_vars={'target': 'prod'},
+        )
+        mock_update_sources.assert_not_called()
 
     @patch('mage_ai.data_preparation.models.block.dbt.block_sql.DBTCli')
     @patch('mage_ai.data_preparation.models.block.dbt.block_sql.Profiles')

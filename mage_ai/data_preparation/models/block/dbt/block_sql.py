@@ -495,6 +495,8 @@ class DBTBlockSQL(DBTBlock, ProjectPlatformAccessible):
             outputs_from_input_vars = []
 
         upstream_blocks = self.__upstream_blocks_from_sources(global_vars=global_vars)
+        if upstream_blocks:
+            self.__declare_sources(upstream_blocks, global_vars=global_vars)
 
         for ublock in upstream_blocks:
 
@@ -532,6 +534,25 @@ class DBTBlockSQL(DBTBlock, ProjectPlatformAccessible):
                     global_vars=global_vars,
                     runtime_arguments=runtime_arguments,
                 )
+
+    def __declare_sources(self, upstream_blocks: List[Block], global_vars: Dict = None) -> None:
+        """
+        Writes the upstream blocks into mage_sources.yml when they are missing. The file was
+        written only when the editor saved the pipeline, so a pipeline written as files failed
+        to compile: "depends on a source named 'mage_<project>.<pipeline>_<block>' which was
+        not found".
+        """
+        from mage_ai.data_preparation.models.block.dbt.sources import Sources
+
+        source_name = get_source_name(Path(self.project_path).stem)
+        declared = {
+            table.get('name')
+            for source in Sources(self.project_path).sources.get('sources') or []
+            if source.get('name') == source_name
+            for table in source.get('tables') or []
+        }
+        if any(get_source_table_name_for_block(b) not in declared for b in upstream_blocks):
+            DBTBlock.update_sources(self.pipeline.blocks_by_uuid, variables=global_vars)
 
     def __extract_sources(self) -> List[Tuple[str, str]]:
         return re.findall(
