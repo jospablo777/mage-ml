@@ -51,6 +51,12 @@ version is checked against the release policy before anything serves it.
 
 - **Drift isn't always a reason to retrain**: a seasonal shift or a data bug drifts too.
   Check `failed_checks` and the data before trusting a retrained model.
+- **Automatic retraining needs gates before and after.** Before: tests on the training
+  data (fresh, complete, both classes present; `mageml-train-model`), so a broken source
+  fails the run instead of training a model on it. After: the release policy. With
+  `approval: automatic` and no tests, a data fault reaches production by itself.
+- **A sudden jump is an incident**: fix or roll back first (`mageml-monitor-model`); use
+  `when: on_change` and a `cooldown` so one fault doesn't start a retraining per run.
 - **Retraining on bad data** gives a bad model; the release rules are the guard
   (`mageml-evaluate-model`), with a minimum of evaluation rows.
 - **Monitor settings** (`drift`, `min_rows`, baselines): `mageml-data-quality`.

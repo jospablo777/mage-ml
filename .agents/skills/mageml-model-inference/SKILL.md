@@ -12,17 +12,37 @@ requests. Guide: [model inference](https://github.com/jospablo777/mage-ml/blob/m
 ## Load the released version
 
 ```python
-from mage_ai.pipeline_services.models import load_model
+from mage_ai.pipeline_services.models import load_model, model_metadata
 
 FEATURES = ['tenure_months', 'monthly_spend', 'support_tickets']
+CHAMPION = 'models:/churn_model@champion'
 
 
 @transformer
 def score_customers(customers, **kwargs):
-    """Scores with whichever version holds the champion alias now."""
-    model = load_model('churn_model', uri='models:/churn_model@champion', flavor='native')
-    return customers.assign(churn_score=model.predict_proba(customers[FEATURES])[:, 1])
+    """One row per customer with its score and the model version that gave it."""
+    model = load_model('churn_model', uri=CHAMPION, flavor='native')
+    version = model_metadata('churn_model', uri=CHAMPION)['version']
+    return customers.assign(
+        churn_score=model.predict_proba(customers[FEATURES])[:, 1],
+        model_version=version,
+    )
+
+
+@test
+def test_every_customer_has_a_score(output, *args) -> None:
+    missing = int(output['churn_score'].isna().sum())
+    assert missing == 0, f'{missing} customers have no score'
+
+
+@test
+def test_scores_are_probabilities(output, *args) -> None:
+    outside = int((~output['churn_score'].between(0, 1)).sum())
+    assert outside == 0, f'{outside} scores are outside 0 to 1'
 ```
+
+- **Write the version beside every score** (`model_metadata(...)['version']`): a bad week
+  is then traced to a version, and scores of two versions are never mixed unnoticed.
 
 - `uri='models:/<name>@<alias>'`: a promotion or rollback changes what the next run loads,
   with no code change (`mageml-evaluate-model`).
@@ -78,10 +98,26 @@ when latency matters.
 | A score per request, in milliseconds | `mage export service` of the scoring pipeline; the request passes rows as a variable (`mageml-export-service`) |
 | New models scored as soon as they are released | An MLflow webhook on the alias that starts the batch pipeline (`mageml-apis`) |
 
+## Before a version serves
+
+Check the model as the scoring block will load it, not as training left it in memory: load
+it by its URI and score rows whose scores training stored. Conversions (to ONNX, to
+another precision) and a different environment change numbers without an error.
+
+```python
+loaded = load_model('churn_model', uri='models:/churn_model/7', flavor='native')
+again = loaded.predict_proba(sample[FEATURES])[:, 1]
+assert np.allclose(again, sample['churn_score'], atol=1e-6), 'the stored model scores differently'
+```
+
 ## Gotchas
 
 - **Training and scoring features must match**: compute them with the same code, or read
   them from a feature store (`mageml-feature-store`).
+- **Decide what scoring does with inputs training never saw**: a category that didn't
+  exist, a value far outside the training range, a missing feature. Training can drop
+  such rows; scoring has to answer. Clip, default or leave the score empty, in the block,
+  and count how many rows took each path.
 - **A block parameter named like a request variable collides** in services: Mage passes
   variables as keyword arguments.
 - **Scores need watching**: a monitor on the score's distribution catches drift before

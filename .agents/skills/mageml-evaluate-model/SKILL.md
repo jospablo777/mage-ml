@@ -21,6 +21,21 @@ From the training run (`mageml-train-model`), with `mlflow.log_metrics`:
 | A baseline's score (`baseline_auc`: last period's rate, a simple model) | A model that doesn't beat it isn't worth running |
 | Scores per segment (`auc_new_customers`) | An average can hide a group the model fails |
 
+A baseline costs one line in the training block and makes every other number readable:
+
+| Task | Baselines to log |
+| --- | --- |
+| Classification | The most common class; one obvious signal used alone as the score |
+| Regression | The training period's mean or median |
+| Forecast | The last value, or the same period a season ago |
+| Any | The rule or model in use today |
+
+```python
+# In the training block: one obvious signal, used alone as the score.
+baseline_auc = roc_auc_score(test['churned'], test['support_tickets'])
+mlflow.log_metric('baseline_auc', baseline_auc)
+```
+
 ## The release policy
 
 ```yaml
@@ -64,10 +79,43 @@ promote with `mage release-promote`. Guide:
 | Regression | RMSE or MAE in the target's units | Error by segment |
 | Forecasts | MAPE or sMAPE per series, MASE against a naive forecast | Error by horizon |
 
+## Offline scores that lie
+
+A score from the evaluation set says how the model does on data like that set. Each line
+below makes it too good to be true:
+
+| The trap | How it shows | Guard |
+| --- | --- | --- |
+| The evaluation rows aren't like production | A model judged on last year's customers, one region, or one device | Evaluate on the most recent period, from the sources scoring will read |
+| One number hides the failures | 97% accuracy when 97% of rows are one class; a segment the model fails | A metric that fits the decision (table below); scores per segment as rules |
+| Rows from evaluation reached training | A random split of rows that repeat per customer or follow each other in time; a scaler fitted before the split | Split by time or entity; fit preprocessing on training rows only (`mageml-train-model`) |
+| A feature knows the answer | A column filled in after the outcome (a cancellation date, a status), or an id that encodes it | For each feature ask "is this known at scoring time?"; distrust a jump to near-perfect |
+| The evaluation set was used to choose | Dozens of versions compared on the same rows: the best one is partly lucky | Keep a final set that only release checks read; refresh the window over time |
+| Too few rows | A score that moves with every run | `eval_rows` with a minimum; rule on the interval's lower bound |
+
+## Checks of behavior
+
+A score doesn't say whether the model does the sensible thing. Add `@test` functions to
+the training block for what must hold whatever the data, one check each:
+
+```python
+@test
+def test_more_tickets_never_lower_the_score(output, *args) -> None:
+    """Other things equal, a customer with one more support ticket is not a lower risk."""
+    lowered = int((output['score_one_more_ticket'] < output['churn_score'] - 1e-9).sum())
+    assert lowered == 0, f'{lowered} customers score lower with one more ticket'
+```
+
+Here the block returned, beside each score, the score of the same row with one more
+ticket. The same shape tests that a column the model must ignore (a name, an id) doesn't
+move the score, and that known easy cases get the obvious answer.
+
 ## Gotchas
 
 - **Evaluate on rows after the training period**, never on a random sample of the same
   period (`mageml-train-model`).
+- **A model that beats nothing is not good**: without a baseline's score beside it, an AUC
+  of 0.75 can't be read. Log the baseline every run.
 - **`max_regression` compares with the champion's logged metric**, from its own evaluation
   window: compare versions on the same window when the data shifts a lot (log the window).
 - **A held version is not a failed one**: it lacks a metric. Log every metric the rules

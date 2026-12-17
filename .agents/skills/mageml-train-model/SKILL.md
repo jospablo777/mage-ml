@@ -66,6 +66,8 @@ def train_churn_model(customers, **kwargs):
         mlflow.log_metrics({
             'auc': auc, 'auc_lower': lower, 'auc_upper': upper,
             'eval_rows': len(test), 'train_rows': len(train),
+            # One obvious signal used alone: what the model has to beat.
+            'baseline_auc': roc_auc_score(test['churned'], test['support_tickets']),
         })
         mlflow.sklearn.log_model(
             model, name='model', registered_model_name='churn_model',
@@ -99,11 +101,30 @@ registers against `releases/<model>.yaml` and, with `approval: automatic`, promo
 `mage run` registers the version but does not check it: check and promote it with
 `mage release-promote <project> churn_model <version>`.
 
+## Tests a training block needs
+
+Training fails quietly: the block completes and registers a model from wrong data. One
+`@test` per check on the block's output or its inputs:
+
+| Check | Catches |
+| --- | --- |
+| The newest training row is recent (within the window the schedule implies) | A source that stopped updating: every night trains the same model |
+| Row counts of training and evaluation are within a range of the last run | A filter or join that dropped most rows |
+| Both classes (or the target's range) are present in evaluation | A window with no positives, where the metric means nothing |
+| No feature is constant or all null | A join that stopped matching and was filled with defaults |
+| The share of imputed or defaulted values per feature is below a bound | An upstream outage hidden by a default |
+
 ## Gotchas
 
 - **Features computed with future data** (a customer's lifetime total, a target-based
   encoding over all rows) leak as surely as a bad split. Compute features as of each row's
   time (`mageml-feature-store`, point-in-time training rows).
+- **A feature that knows the answer**: a column written after the outcome (a closing date,
+  a final status) or an id that encodes it. Ask of every feature whether scoring will have
+  it at that moment; a score near perfect is a leak until proven otherwise.
+- **Save what was fitted with the model.** A scaler or encoder refitted at scoring time
+  gives the model other numbers than it was trained on, with no error. One `Pipeline`
+  object, logged once, loaded by the scoring block (`mageml-model-inference`).
 - **A model registered on every run fills the registry**; that's fine, the alias decides
   what is used. Don't delete versions consumers may roll back to.
 - **Seeds**: set `random_state` on models and splits so a rerun of the same data gives the

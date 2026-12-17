@@ -9,6 +9,18 @@ A monitor on the scoring block's output compares each run with a baseline: how i
 scores drifted, and, when labels exist, how the model performs. Guide:
 [monitoring](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/monitoring.md).
 
+## What can change, and what sees it
+
+| Change | Example | Seen by |
+| --- | --- | --- |
+| The inputs (data drift) | New customers are younger; a campaign brings another segment | Drift checks on input columns |
+| What the inputs mean for the outcome (concept drift) | Fraud changes tactics; prices rise and "expensive" moves | Only performance on labels: inputs and scores can look unchanged |
+| The data's format or meaning | A unit changes from cents to units; a category is renamed | A contract on the scoring input (`mageml-data-quality`); a jump in one column's drift |
+| Training and scoring computing features differently (skew) | A scaler refitted at scoring; a different join | A comparison of both paths on the same rows (`mage feature-store skew`): it is a bug, not drift |
+
+Inputs and scores are the early signal; performance on labels is the true one and arrives
+late. Watch both, and alert on the early one.
+
 ## Inputs and scores drift
 
 ```yaml
@@ -64,6 +76,12 @@ monitor.
 
 ## Act on it
 
+- **A sudden change is an incident, not drift.** One column jumping from one run to the next
+  is a broken feature, a release, or an upstream table: find it (`mage run-diff` between
+  the last good run and this one, `mageml-debug-run`), fix or roll back. Retraining on it
+  bakes the fault into the model.
+- **A slow change is drift**: retrain on recent data, and for concept drift drop or relabel
+  the old rows that no longer hold.
 - Alerts: the monitor notifies with the pipeline's channels (`mageml-monitor-and-alert`).
 - Retrain: `on_fail.run_pipeline` (`mageml-retrain-on-drift`).
 - Roll back: `mage release-rollback` (`mageml-release-model`).
@@ -71,6 +89,12 @@ monitor.
 
 ## Gotchas
 
+- **No drift doesn't mean still right.** Concept drift leaves inputs and scores as they
+  were. Without labels, nothing here proves the model still works: get labels, even for a
+  sample.
+- **Watch what was filled in.** A feature defaulted or imputed for most rows drifts little
+  and predicts nothing. Add the share of filled values per feature to the scoring block's
+  output or tests.
 - **Evidently's default tests fail on improvements too** (bands in both directions).
 - **Small runs drift by chance**: set `min_rows` to what the metric needs.
 - **Drift in one segment** hides in the average; use `segments`.
