@@ -21,7 +21,10 @@ installed and without them, and commands grade each result (scripts/agents/eval/
     uv run --no-sync python scripts/agents/eval/run.py summary results.jsonl
 
 Each run starts from a fresh copy of the task's project, so arms and repeats can't see each
-other's work. The agent's own credentials and model come from its command; nothing here
+other's work. Run the agent with a copy of MageML it cannot change (a worktree whose
+environment is read-only): an agent without the skills once ran `pip install mage-ai`, which
+put upstream Mage over MageML for every later run. The harness stops when a run changed the
+installed packages. The agent's own credentials and model come from its command; nothing here
 reads them.
 """
 import argparse
@@ -42,6 +45,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tasks import PROJECT, TASKS, Task, mage  # noqa: E402
 
 ARMS = ('skills', 'none')
+
+
+class EnvironmentChanged(RuntimeError):
+    pass
+
+
+def installed(site_packages: Path) -> frozenset:
+    """The distributions installed in a site-packages folder, as name and version."""
+    return frozenset(
+        p.name for p in site_packages.iterdir() if p.name.endswith('.dist-info')
+    ) if site_packages.is_dir() else frozenset()
+
+
+def site_packages() -> Path:
+    import sysconfig
+
+    return Path(sysconfig.get_paths()['purelib'])
 
 
 def graded(task: Task, root: Path) -> Optional[str]:
@@ -88,8 +108,10 @@ def validate(tasks: List[Task]) -> int:
 
 def run_agent(tasks: List[Task], command: str, repeats: int, out: Path,
               arms=ARMS, timeout: int = 1800, install_args: Sequence[str] = (),
-              logs: Optional[Path] = None) -> int:
+              logs: Optional[Path] = None, guarded: Optional[Path] = None) -> int:
     cache: Dict[str, Path] = {}
+    guarded = guarded or site_packages()
+    packages = installed(guarded)
     with out.open('a', encoding='utf-8') as results:
         for repeat in range(repeats):
             for task in tasks:
@@ -111,7 +133,10 @@ def run_agent(tasks: List[Task], command: str, repeats: int, out: Path,
                         exit_code = None
                         stdout, stderr = error.stdout or '', error.stderr or ''
                     seconds = round(time.monotonic() - started, 1)
-                    problem = graded(task, root)
+                    changed = installed(guarded) ^ packages
+                    problem = graded(task, root) if not changed else (
+                        'invalid: the run changed the installed packages: '
+                        + ', '.join(sorted(changed)))
                     if logs:
                         logs.mkdir(parents=True, exist_ok=True)
                         log = logs / f'{task.id}-{arm}-{repeat}.log'
@@ -127,6 +152,11 @@ def run_agent(tasks: List[Task], command: str, repeats: int, out: Path,
                     print(f"{task.id} {arm} #{repeat}: {'pass' if problem is None else 'fail'}"
                           f' ({seconds} s)')
                     shutil.rmtree(root, ignore_errors=True)
+                    if changed:
+                        raise EnvironmentChanged(
+                            f'{task.id} {arm} #{repeat} changed {guarded}: '
+                            + ', '.join(sorted(changed))
+                            + '. Restore the environment; later runs would use it.')
     for prepared in cache.values():
         shutil.rmtree(prepared, ignore_errors=True)
     return 0
@@ -138,6 +168,8 @@ def _text(output) -> str:
 
 def summary(path: Path, resamples: int = 10000, seed: int = 0) -> Dict:
     records = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    # A run that changed the environment measured the environment, not the agent.
+    records = [r for r in records if not (r.get('problem') or '').startswith('invalid:')]
     by_arm = {arm: [r['passed'] for r in records if r['arm'] == arm] for arm in ARMS}
     pairs = {}
     for record in records:

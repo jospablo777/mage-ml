@@ -63,3 +63,18 @@ class EvalHarnessTest(unittest.TestCase):
             log = (logs / 'variable_one_day-skills-0.log').read_text()
         self.assertIn('working', log)
         self.assertIn('--- grade\npassed', log)
+
+    def test_a_run_that_installs_a_package_is_invalid_and_stops_the_evaluation(self):
+        task = [t for t in run.TASKS if t.id == 'variable_one_day']
+        with tempfile.TemporaryDirectory() as folder:
+            guarded = Path(folder, 'site-packages')
+            guarded.mkdir()
+            installs = (f'{shlex.quote(sys.executable)} -c "import pathlib; '
+                        f"pathlib.Path({str(guarded)!r}, 'mage_ai-0.9.81.dist-info').mkdir()\"")
+            out = Path(folder, 'results.jsonl')
+            with self.assertRaisesRegex(run.EnvironmentChanged, 'mage_ai-0.9.81.dist-info'):
+                run.run_agent(task, installs, repeats=1, out=out, guarded=guarded)
+            [record] = [json.loads(line) for line in out.read_text().splitlines()]
+            self.assertFalse(record['passed'])
+            self.assertTrue(record['problem'].startswith('invalid:'), record)
+            self.assertEqual(run.summary(out)['runs'], {'skills': 0, 'none': 0})
