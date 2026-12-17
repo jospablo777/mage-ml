@@ -57,6 +57,7 @@ install <project>` puts them in a user's project.
 | `mageml-export-service` | Exports pipelines as a service (HTTP API, schedules, streams, syncs) that runs without the MageML server. |
 | `mageml-feature-store` | Reads and writes Feast features from MageML blocks and checks that serving matches training. |
 | `mageml-free-disk-space` | Finds what fills the disk on a MageML machine and frees it safely, then caps it. |
+| `mageml-geospatial` | Works with spatial data with GeoDataFrames, GeoParquet, coordinate systems and spatial joins. |
 | `mageml-guide-ui` | Guides a person through MageML's web UI with each page and panel, and the UI path for each feature. |
 | `mageml-heavy-compute` | Runs a heavy block with more CPU, memory or a GPU, as a Kubernetes Job, a Ray job or a cloud task. |
 | `mageml-human-review` | Makes a block wait for a person to approve it in triggered runs, with a timeout, notifications and a record. |

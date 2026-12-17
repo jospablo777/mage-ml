@@ -56,6 +56,7 @@ with a later MageML; until then the documentation page is the guide.
 | MySQL, Snowflake, ClickHouse | `mageml-mysql`, `mageml-snowflake`, `mageml-clickhouse` | [MySQL](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/databases/MySQL.md) |
 | Kafka and compatible brokers | `mageml-kafka` | [kafka-rust-destination](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/kafka-rust-destination.md) |
 | Change data capture | `mageml-cdc` | [postgres-log-based](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/postgres-log-based.md) |
+| Spatial data: GeoDataFrames, GeoParquet, CRS, spatial joins | `mageml-geospatial` | [playground](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/playground.md) |
 | Data lakes: partitioned Parquet, Delta, Iceberg | `mageml-data-lake` | [delta-rust-destination](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/delta-rust-destination.md) |
 | Schema changes, moving data between databases | `mageml-migrate-database` | [data-contracts](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/data-contracts.md) |
 | Repairing bad or missing data | `mageml-repair-data` | [overview](https://github.com/jospablo777/mage-ml/blob/main/docs-md/orchestration/backfills/overview.md) |
