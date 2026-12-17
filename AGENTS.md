@@ -38,6 +38,7 @@ install <project>` puts them in a user's project.
 | `mageml-data-engineering-patterns` | Picks and implements data engineering design patterns in MageML. |
 | `mageml-data-integration` | Syncs databases, APIs or files into a destination with integration pipelines and CDC. |
 | `mageml-data-lake` | Uses files as the storage layer, with partitioned Parquet, Delta and Iceberg tables read by DuckDB or Polars. |
+| `mageml-data-modeling` | Shapes tables for analysis with a grain, facts, dimensions, keys and history. |
 | `mageml-data-quality` | Enforces data rules with contracts and quarantine, and watches outputs with monitors. |
 | `mageml-data-types` | Keeps values and their types exact between databases, pandas 2 and 3, Polars, R, Rust and files. |
 | `mageml-datasets` | Names the outputs people rely on as datasets, with owners, freshness limits, lineage and stale alerts. |
