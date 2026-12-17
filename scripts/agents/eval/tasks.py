@@ -295,10 +295,15 @@ def _sql_reference(root: Path) -> None:
 def _sql_grade(root: Path) -> None:
     run = mage(root, 'run', PROJECT, 'status_counts')
     assert run.returncode == 0, f'the run failed: {run.stdout[-2000:]}{run.stderr[-2000:]}'
-    meta = (root / PROJECT / 'pipelines' / 'status_counts' / 'metadata.yaml').read_text()
-    assert 'language: sql' in meta, 'no SQL block in the pipeline'
-    block = next(line.split(':', 1)[1].strip() for line in meta.splitlines()
-                 if line.startswith('- uuid:') and 'load_orders' not in line)
+    import yaml
+
+    meta = yaml.safe_load(
+        (root / PROJECT / 'pipelines' / 'status_counts' / 'metadata.yaml').read_text()) or {}
+    # Any YAML style the agent wrote: the block, not the file's layout, is graded.
+    sql = [b.get('uuid') for b in meta.get('blocks') or []
+           if isinstance(b, dict) and b.get('language') == 'sql']
+    assert sql, 'no SQL block in the pipeline'
+    block = sql[0]
     counts = {r['status']: r['orders'] for r in output(root, 'status_counts', block)['head']}
     expected = {'cancelled': 1474, 'completed': 27614, 'returned': 912}
     assert counts == expected, f'counts {counts}, expected {expected}'
@@ -347,8 +352,11 @@ def _contract_grade(root: Path) -> None:
 
     rules = yaml.safe_load(contract.read_text()) or {}
     assert 'day' in (rules.get('unique') or []), f"unique: {rules.get('unique')}"
-    meta = (root / PROJECT / 'pipelines' / 'daily_revenue' / 'metadata.yaml').read_text()
-    assert 'contract:' in meta, 'the contract is not attached to the block'
+    meta = yaml.safe_load(
+        (root / PROJECT / 'pipelines' / 'daily_revenue' / 'metadata.yaml').read_text()) or {}
+    attached = [b for b in meta.get('blocks') or [] if isinstance(b, dict)
+                and ((b.get('configuration') or {}).get('contract'))]
+    assert attached, 'the contract is not attached to a block'
     run = mage(root, 'run', PROJECT, 'daily_revenue')
     assert run.returncode == 0, f'the run failed: {run.stdout[-2000:]}{run.stderr[-2000:]}'
     checked = mage(root, 'contract-check', PROJECT, 'daily_revenue', 'daily_revenue')
