@@ -34,6 +34,7 @@ install <project>` puts them in a user's project.
 | `mageml-connect-data` | Connects blocks to databases, warehouses and storage through io_config.yaml profiles. |
 | `mageml-control-flow` | Branches, waits, fans out and chains pipelines with conditionals, trigger rules, sensors and dynamic blocks. |
 | `mageml-convert-code` | Turns a script, notebook or DAG into a MageML pipeline and proves it gives the same output. |
+| `mageml-data-apps` | Serves Streamlit, Dash and Shiny apps from a project to signed-in users by role, reading its datasets. |
 | `mageml-data-correctness` | Proves pipelines move data exactly and completely across retries, types and time zones. |
 | `mageml-data-engineering-patterns` | Picks and implements data engineering design patterns in MageML. |
 | `mageml-data-integration` | Syncs databases, APIs or files into a destination with integration pipelines and CDC. |
