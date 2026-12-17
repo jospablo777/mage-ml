@@ -209,6 +209,27 @@ class LauncherTest(unittest.TestCase):
             else:
                 os.environ['MAGE_CLI'] = previous
 
+    def test_a_uv_overlay_of_this_environment_runs_the_command(self):
+        # `uv run --with "pyspark[connect]" mage ...` ran the project's own Python (the
+        # script's shebang), without the packages --with added.
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as overlay:
+            python = Path(overlay, 'Scripts' if os.name == 'nt' else 'bin',
+                          'python.exe' if os.name == 'nt' else 'python')
+            python.parent.mkdir()
+            python.write_text('')
+            config = Path(overlay, 'pyvenv.cfg')
+            config.write_text(f'home = /usr\nextends-environment = {sys.prefix}\n')
+            with patch.dict(os.environ, {'VIRTUAL_ENV': overlay}):
+                self.assertEqual(launch.overlay_python(), str(python))
+                config.write_text('home = /usr\nextends-environment = /elsewhere\n')
+                self.assertIsNone(launch.overlay_python(), 'another environment')
+                config.write_text('home = /usr\n')
+                self.assertIsNone(launch.overlay_python(), 'a plain virtual environment')
+            with patch.dict(os.environ, {'VIRTUAL_ENV': sys.prefix}):
+                self.assertIsNone(launch.overlay_python(), 'this environment itself')
+
     def test_the_mage_command_runs_the_front_end_when_installed(self):
         script = Path(sys.executable).parent / 'mage'
         if binary() is None or not script.is_file():

@@ -860,7 +860,8 @@ def progress_line(progress: Optional[Dict[str, Any]]) -> Optional[str]:
         return None
     if isinstance(progress, str):
         progress = json.loads(progress)
-    rows = progress.get('numInputRows', 0)
+    # An idle batch's progress has the keys with null values: it printed 'None rows in'.
+    rows = progress.get('numInputRows') or 0
     rate = progress.get('inputRowsPerSecond') or 0
     processed = progress.get('processedRowsPerSecond') or 0
     sink = (progress.get('sink') or {}).get('numOutputRows')

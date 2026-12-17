@@ -93,7 +93,41 @@ def python_main() -> None:
         sys.exit(1)
 
 
+def overlay_python():
+    """
+    The Python of a `uv run --with <packages>` environment that extends this one, or None.
+    The `mage` script starts the Python it was installed with, so in
+    `uv run --with "pyspark[connect]" mage spark-stream ...` the packages --with added were
+    missing. uv's overlay names the environment it extends in its pyvenv.cfg.
+    """
+    venv = os.environ.get('VIRTUAL_ENV')
+    if not venv or os.path.realpath(venv) == os.path.realpath(sys.prefix):
+        return None
+    try:
+        with open(os.path.join(venv, 'pyvenv.cfg'), encoding='utf-8') as file:
+            settings = dict(
+                (key.strip(), value.strip())
+                for key, _, value in (line.partition('=') for line in file)
+            )
+    except OSError:
+        return None
+    extends = settings.get('extends-environment')
+    if not extends or os.path.realpath(extends) != os.path.realpath(sys.prefix):
+        return None
+    python = (os.path.join(venv, 'Scripts', 'python.exe') if os.name == 'nt'
+              else os.path.join(venv, 'bin', 'python'))
+    return python if os.path.isfile(python) else None
+
+
 def main() -> None:
+    python = overlay_python()
+    if python:
+        arguments = [python, '-m', 'mage_ai.cli.launch', *sys.argv[1:]]
+        if os.name == 'nt':
+            import subprocess
+
+            sys.exit(subprocess.call(arguments))
+        os.execv(python, arguments)
     binary = rust_cli() if wants_rust(sys.argv[1:]) else None
     if binary:
         env = dict(os.environ, MAGE_CLI_PYTHON=sys.executable)
@@ -107,3 +141,7 @@ def main() -> None:
             print(f'mage: the Rust CLI at {binary} did not start ({error}); using the '
                   'Python CLI.', file=sys.stderr)
     python_main()
+
+
+if __name__ == '__main__':
+    main()

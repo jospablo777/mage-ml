@@ -362,6 +362,12 @@ class BlocksFunctionTest(TestCase):
             'batch 4: 120 rows in, 60/s arriving, 300/s processed, 110 rows out',
         )
         self.assertIsNone(spark_runner.progress_line(None))
+        # An idle batch: Spark sends the keys with nulls.
+        self.assertEqual(
+            spark_runner.progress_line(dict(batchId=5, numInputRows=None,
+                                            inputRowsPerSecond=None)),
+            'batch 5: 0 rows in, 0/s arriving, 0/s processed',
+        )
 
 
 class TableSinksTest(TestCase):

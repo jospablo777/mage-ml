@@ -240,7 +240,7 @@ services:
       timeout: 10s
       retries: 60
 
-  # Spark Connect 4.3 in local mode, for streaming pipelines on Spark (ADR-0047). It reaches
+  # Spark Connect 4.1.4 in local mode, for streaming pipelines on Spark (ADR-0047). It reaches
   # Kafka on the compose network (kafka:9092).
   spark:
     build: services/spark
