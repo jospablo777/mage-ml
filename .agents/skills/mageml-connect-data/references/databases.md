@@ -34,14 +34,15 @@ with its own settings: `mageml-data-integration`.
   Change capture: `mageml-cdc`.
 - **BigQuery**: the service account needs BigQuery Job User and data roles on the datasets.
   Queries bill bytes scanned (`mageml-optimize-pipeline`, references/cost.md).
-- **Redshift**: prefer IAM credentials over a stored password; loads of many rows go through
-  S3 (`COPY`), not row inserts.
+- **Redshift**: prefer IAM credentials over a stored password. Row inserts are slow: for
+  large loads, write Parquet to S3 and `COPY` it in with a raw SQL block (`mageml-sql-blocks`).
 - **Trino**: the catalog decides the connector (Hive, Iceberg, PostgreSQL); write support
   depends on it.
 - **MongoDB**: documents come back as rows with nested values as dicts or lists; flatten in
   the block that loads them (`mageml-transform-data`). Log-based reads: `mageml-cdc`.
-- **Vector stores**: the `*_PATH` keys point at a local store folder; the collections hold
-  embeddings a block computed. Store the model and its version with them, so queries embed
+- **Vector stores**: Chroma and Qdrant open a local store folder at `*_PATH` (Qdrant keeps
+  it in memory without one); a server-hosted store needs its own client in the block. The
+  collections hold embeddings a block computed. Store the model and its version with them, so queries embed
   the same way.
 
 ## Check it
