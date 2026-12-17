@@ -546,5 +546,44 @@ class DependencyUpdateTest(unittest.TestCase):
                 self.assertIn('/%s' % lockfile.parent.relative_to(REPO_ROOT), directories)
 
 
+class IntegrationPythonTest(unittest.TestCase):
+    """
+    CI's integration groups ran on Python 3.12 only. A weekly run, and one started by hand
+    before a release, runs them on 3.14; pushes stay on 3.12, where the cost pays (the
+    unit suite runs on both, and the release qualifies both).
+    """
+
+    def setUp(self):
+        self.workflow = yaml.safe_load(
+            (REPO_ROOT / '.github/workflows/build_and_test.yml').read_text(encoding='utf-8'))
+        self.triggers = self.workflow[True]
+
+    def test_a_weekly_run_and_a_run_by_hand_can_choose_314(self):
+        self.assertEqual(len(self.triggers['schedule']), 1)
+        choice = self.triggers['workflow_dispatch']['inputs']['integration_python']
+        self.assertEqual(choice['type'], 'choice')
+        self.assertEqual(choice['options'], ['3.12', '3.14'])
+        self.assertEqual(choice['default'], '3.12')
+
+    def test_the_integration_groups_take_that_python(self):
+        job = self.workflow['jobs']['integration']
+        setups = [step for step in job['steps']
+                  if 'actions/setup-python' in (step.get('uses') or '')]
+        self.assertEqual(len(setups), 1)
+        version = setups[0]['with']['python-version']
+        self.assertIn("github.event_name == 'schedule' && '3.14'", version)
+        self.assertIn('inputs.integration_python', version)
+        self.assertIn('3.14', job['name'])
+
+    def test_pushes_keep_312_elsewhere(self):
+        for name, job in self.workflow['jobs'].items():
+            if name in ('integration', 'test_backend'):
+                continue
+            for step in job.get('steps', []):
+                if 'actions/setup-python' in (step.get('uses') or ''):
+                    with self.subTest(job=name):
+                        self.assertEqual(step['with']['python-version'], '3.12')
+
+
 if __name__ == '__main__':
     unittest.main()
