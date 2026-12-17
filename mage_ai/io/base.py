@@ -97,6 +97,81 @@ ROW_LIMIT_POLICY_ENV = 'MAGE_SQL_ROW_LIMIT_POLICY'
 _row_limit = threading.local()
 
 
+# A compression suffix after a file's format (out.csv.gz), and the name readers use for it.
+COMPRESSIONS = {'gz': 'gzip', 'bz2': 'bz2', 'xz': 'xz', 'zst': 'zstd'}
+
+
+def compression_of(path: Union[os.PathLike, str]) -> Union[str, None]:
+    """The compression a file's name says (gzip for out.csv.gz), or None."""
+    extension = os.path.splitext(os.path.basename(os.fspath(path)))[1][1:].lower()
+    return COMPRESSIONS.get(extension)
+
+
+def _zstd():
+    try:
+        from compression import zstd  # Python 3.14
+
+        return zstd
+    except ImportError:
+        try:
+            import zstandard
+        except ImportError as error:
+            raise ValueError(
+                '.zst files need Python 3.14 or the zstandard package.') from error
+        return zstandard
+
+
+def compress(data: bytes, compression: str) -> bytes:
+    if compression == 'gzip':
+        import gzip
+
+        return gzip.compress(data)
+    if compression == 'bz2':
+        import bz2
+
+        return bz2.compress(data)
+    if compression == 'xz':
+        import lzma
+
+        return lzma.compress(data)
+    zstd = _zstd()
+    return zstd.compress(data) if hasattr(zstd, 'compress') else \
+        zstd.ZstdCompressor().compress(data)
+
+
+def decompress(data: bytes, compression: str) -> bytes:
+    if compression == 'gzip':
+        import gzip
+
+        return gzip.decompress(data)
+    if compression == 'bz2':
+        import bz2
+
+        return bz2.decompress(data)
+    if compression == 'xz':
+        import lzma
+
+        return lzma.decompress(data)
+    zstd = _zstd()
+    if getattr(zstd, '__name__', '') == 'zstandard':
+        return zstd.ZstdDecompressor().decompressobj().decompress(data)
+    return zstd.decompress(data)
+
+
+def read_bytes(input) -> bytes:
+    """A file's bytes from a buffer, a local path, or a URL fsspec opens (s3://...)."""
+    if hasattr(input, 'read'):
+        data = input.read()
+        return data.encode() if isinstance(data, str) else data
+    path = os.fspath(input)
+    if '://' in path:
+        import fsspec
+
+        with fsspec.open(path, 'rb') as file:
+            return file.read()
+    return Path(path).read_bytes()
+
+
 class RowLimitReached(RuntimeError):
     """A load returned more rows than its limit, with MAGE_SQL_ROW_LIMIT_POLICY=error."""
 
@@ -307,9 +382,11 @@ class BaseFile(BaseIO):
         pass
 
     def _get_file_format(self, filepath: Union[os.PathLike, str]) -> str:
-        return FileFormat.from_extension(
-            os.path.splitext(os.path.basename(filepath))[-1][1:]
-        )
+        name = os.path.basename(os.fspath(filepath))
+        if compression_of(name):
+            # out.csv.gz is a CSV file (I-1079): the format is the extension before it.
+            name = os.path.splitext(name)[0]
+        return FileFormat.from_extension(os.path.splitext(name)[-1][1:])
 
     def __get_reader(self, format: Union[FileFormat, str, None]) -> Callable:
         """
@@ -346,6 +423,7 @@ class BaseFile(BaseIO):
         limit: int = QUERY_ROW_LIMIT,
         exact_types: bool = False,
         polars: bool = False,
+        compressed: Union[str, None] = None,
         **kwargs,
     ) -> Union[DataFrame, pl.DataFrame]:
         """
@@ -361,10 +439,14 @@ class BaseFile(BaseIO):
             columns keep their types. Applies to CSV, JSON and Parquet.
             polars (bool): Return a Polars data frame, read by Polars. Applies to CSV,
             JSON and Parquet.
+            compressed (str): The file's compression (compression_of its name): gzip, bz2,
+            xz or zstd. Read buffers and Polars too, which do not infer it from a name.
 
         Returns:
             DataFrame: Data frame object loaded from the specified data frame.
         """
+        if compressed and 'compression' not in kwargs:
+            input = io.BytesIO(decompress(read_bytes(input), compressed))
         if (exact_types or polars) and format in (
             FileFormat.CSV, FileFormat.JSON, FileFormat.PARQUET,
         ):
@@ -444,6 +526,7 @@ class BaseFile(BaseIO):
         df,
         format: Union[FileFormat, str, None],
         output: Union[IO, os.PathLike, str],
+        compressed: Union[str, None] = None,
         **kwargs,
     ) -> None:
         """
@@ -463,6 +546,21 @@ class BaseFile(BaseIO):
         """
         if format is None:
             format = FileFormat.PARQUET
+        if compressed and 'compression' not in kwargs:
+            if format == FileFormat.HDF5:
+                raise ValueError('HDF5 files are not written compressed by name: use a .hdf5 '
+                                 'name, or pass complevel= for HDF5\'s own compression.')
+            # Written whole, then compressed (I-1079): buffers and Polars frames ignored a
+            # .gz name.
+            plain = io.BytesIO()
+            self._write(df, format, plain, **kwargs)
+            data = compress(plain.getvalue(), compressed)
+            if hasattr(output, 'write'):
+                output.write(data)
+            else:
+                with open(output, 'wb') as file:
+                    file.write(data)
+            return
         writer = self.__get_writer(df, format)
         if format == FileFormat.HDF5:
             if isinstance(output, io.IOBase):

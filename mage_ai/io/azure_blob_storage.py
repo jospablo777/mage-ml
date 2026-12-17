@@ -5,7 +5,7 @@ from azure.identity import ClientSecretCredential, DefaultAzureCredential
 from azure.storage.blob import BlobServiceClient
 from pandas import DataFrame
 
-from mage_ai.io.base import QUERY_ROW_LIMIT, BaseFile, FileFormat, checks_row_limit
+from mage_ai.io.base import QUERY_ROW_LIMIT, BaseFile, FileFormat, checks_row_limit, compression_of
 from mage_ai.io.config import BaseConfigLoader, ConfigKey
 from mage_ai.shared.hash import extract, merge_dict
 
@@ -77,7 +77,8 @@ class AzureBlobStorage(BaseFile):
                 return DataFrame()
             blob_data = blob_client.download_blob()
             buffer = BytesIO(blob_data.readall())
-            return self._read(buffer, format, limit, **kwargs)
+            return self._read(
+                buffer, format, limit, compressed=compression_of(blob_path), **kwargs)
 
     def export(
         self,
@@ -106,7 +107,8 @@ class AzureBlobStorage(BaseFile):
                 blob_path,
             )
             buffer = BytesIO()
-            self._write(df, format, buffer, **kwargs)
+            self._write(
+                df, format, buffer, compressed=compression_of(blob_path), **kwargs)
             buffer.seek(0)
             if upload_kwargs and isinstance(upload_kwargs, dict):
                 blob_client.upload_blob(buffer.read(), **upload_kwargs)

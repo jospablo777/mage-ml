@@ -6,7 +6,7 @@ from google.cloud import storage
 from google.oauth2 import service_account
 from pandas import DataFrame
 
-from mage_ai.io.base import QUERY_ROW_LIMIT, BaseFile, FileFormat, checks_row_limit
+from mage_ai.io.base import QUERY_ROW_LIMIT, BaseFile, FileFormat, checks_row_limit, compression_of
 from mage_ai.io.config import BaseConfigLoader, ConfigKey
 
 
@@ -101,7 +101,8 @@ class GoogleCloudStorage(BaseFile):
             if not blob.exists():
                 return DataFrame()
             buffer = BytesIO(blob.download_as_string())
-            return self._read(buffer, format, limit, **kwargs)
+            return self._read(
+                buffer, format, limit, compressed=compression_of(object_key), **kwargs)
 
     def export(
         self,
@@ -131,7 +132,8 @@ class GoogleCloudStorage(BaseFile):
             blob = bucket.blob(object_key)
             if isinstance(data, DataFrame) or isinstance(data, pl.DataFrame):
                 buffer = BytesIO()
-                self._write(data, format, buffer, **kwargs)
+                self._write(
+                    data, format, buffer, compressed=compression_of(object_key), **kwargs)
                 buffer.seek(0)
                 blob.upload_from_string(buffer.read())
             elif isinstance(data, str):

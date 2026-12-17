@@ -139,7 +139,7 @@ postgres.export(
 from mage_ai.io.file import FileIO
 
 FileIO().export(df, 'output/orders.parquet')                   # format from the extension
-FileIO().export(df, 'output/orders.csv.gz', format='csv')       # compressed: name the format
+FileIO().export(df, 'output/orders.csv.gz')                    # gzip, from the name
 ```
 
 - Every write goes to a temporary file in the same folder, then a rename: readers never see

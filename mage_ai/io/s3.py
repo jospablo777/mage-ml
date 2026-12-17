@@ -9,7 +9,7 @@ import boto3
 import polars as pl
 from pandas import DataFrame
 
-from mage_ai.io.base import QUERY_ROW_LIMIT, BaseFile, FileFormat
+from mage_ai.io.base import QUERY_ROW_LIMIT, BaseFile, FileFormat, compression_of
 from mage_ai.io.config import BaseConfigLoader, ConfigKey
 
 
@@ -85,7 +85,8 @@ class S3(BaseFile):
         else:
             buffer = BytesIO(response['Body'].read())
             return self._read(
-                buffer, format, limit, exact_types=exact_types, polars=polars, **kwargs,
+                buffer, format, limit, exact_types=exact_types, polars=polars,
+                compressed=compression_of(object_key), **kwargs,
             )
 
     def export(
@@ -124,7 +125,8 @@ class S3(BaseFile):
                             self.client.put_object(Body=fin, Bucket=bucket_name, Key=object_key)
                 else:
                     buffer = BytesIO()
-                    self._write(data, format, buffer, **kwargs)
+                    self._write(
+                        data, format, buffer, compressed=compression_of(object_key), **kwargs)
                     buffer.seek(0)
                     self.client.put_object(Body=buffer, Bucket=bucket_name, Key=object_key)
             elif isinstance(data, str) and os.path.exists(data):

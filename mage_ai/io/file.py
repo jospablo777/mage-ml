@@ -6,7 +6,7 @@ import pandas as pd
 import polars as pl
 from pandas import DataFrame
 
-from mage_ai.io.base import BaseFile, FileFormat
+from mage_ai.io.base import BaseFile, FileFormat, compression_of
 from mage_ai.shared.utils import files_in_path
 
 
@@ -39,7 +39,8 @@ class FileIO(BaseFile):
                 if format is None:
                     format = self._get_file_format(filepath)
 
-                return self._read(filepath, format, **kwargs)
+                return self._read(
+                    filepath, format, compressed=compression_of(filepath), **kwargs)
 
             # Each file is read in its own format unless one is given; it reused the first
             # file's (upstream #6160). Hidden and _-prefixed files, such as _SUCCESS and
@@ -63,7 +64,8 @@ class FileIO(BaseFile):
                     raise ValueError(
                         f'{fp}: {error}. Pass format= to read every file in one format.'
                     ) from error
-                dfs.append(self._read(fp, file_format, **kwargs))
+                dfs.append(self._read(
+                    fp, file_format, compressed=compression_of(fp), **kwargs))
 
             if all(isinstance(df, pl.DataFrame) for df in dfs):
                 return pl.concat(dfs, how='diagonal_relaxed')
@@ -102,7 +104,7 @@ class FileIO(BaseFile):
             if format == FileFormat.HDF5:
                 kwargs.setdefault('key', os.path.splitext(name)[0])
             try:
-                self._write(df, format, temporary, **kwargs)
+                self._write(df, format, temporary, compressed=compression_of(path), **kwargs)
                 os.replace(temporary, path)
             finally:
                 if os.path.exists(temporary):
