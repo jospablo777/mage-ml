@@ -127,6 +127,49 @@ jobs:
             *) echo 'Container did not stop cleanly'; exit 1 ;;
           esac
 
+      # The documented Kubernetes path (docs/production/deploying-to-cloud/using-helm.mdx):
+      # upstream Mage's chart, at the version that page names, with the image built above.
+      - name: Start a kind cluster
+        uses: helm/kind-action@ef37e7f390d99f746eb8b610417061a60e82a6cc # v1
+        with:
+          cluster_name: mage-helm-test
+
+      - name: Upstream's Helm chart runs the image
+        timeout-minutes: 20
+        env:
+          CHART_VERSION: "0.2.19"
+        run: |
+          kind load docker-image "mageml:${{ github.sha }}" --name mage-helm-test
+          helm repo add mageai https://mage-ai.github.io/helm-charts
+          helm install smoke mageai/mageai --version "$CHART_VERSION" --wait=false \
+            --set image.repository=mageml --set image.tag=${{ github.sha }} \
+            --set image.pullPolicy=Never
+          selector=app.kubernetes.io/instance=smoke
+          why() {
+            kubectl describe pods -l "$selector"
+            kubectl logs -l "$selector" --all-containers --prefix --tail=200
+            kubectl logs -l "$selector" --all-containers --prefix --tail=200 --previous || true
+          }
+          if ! kubectl rollout status deployment/mageai --timeout=10m; then
+            why
+            exit 1
+          fi
+          # The liveness probe restarts a server that is slow to answer: one that came up
+          # only after a restart passed the rollout, but fails here.
+          restarts=$(kubectl get pods -l "$selector" \
+            -o jsonpath='{range .items[*].status.containerStatuses[*]}{.restartCount}{"\n"}{end}')
+          if [ -n "$(echo "$restarts" | grep -v '^0$')" ]; then
+            echo "The container restarted: $restarts"
+            why
+            exit 1
+          fi
+          kubectl port-forward deployment/mageai 16790:6789 > /dev/null &
+          forward=$!
+          trap 'kill $forward' EXIT
+          curl -fsS --retry 30 --retry-connrefused --retry-delay 2 \
+            http://127.0.0.1:16790/api/status
+          echo
+
       - name: Upload browser test report
         uses: actions/upload-artifact@v6
         if: always()

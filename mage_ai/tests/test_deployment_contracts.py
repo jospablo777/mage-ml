@@ -601,5 +601,43 @@ class IntegrationPythonTest(unittest.TestCase):
                         self.assertEqual(step['with']['python-version'], '3.12')
 
 
+class HelmChartTest(unittest.TestCase):
+    """
+    The documented Kubernetes path: upstream Mage's chart with a MageML image. The weekly
+    container validation installs the chart at the version the Helm page names, with the
+    image it built, and fails with the pods' logs when the server does not come up.
+    """
+
+    def setUp(self):
+        self.workflow = yaml.safe_load(
+            (REPO_ROOT / '.github/workflows/trivy.yml').read_text(encoding='utf-8'))
+        self.steps = self.workflow['jobs']['build']['steps']
+        self.step = next(step for step in self.steps
+                         if step.get('name') == "Upstream's Helm chart runs the image")
+
+    def test_the_tested_chart_version_is_the_documented_one(self):
+        version = self.step['env']['CHART_VERSION']
+        self.assertRegex(version, r'^\d+\.\d+\.\d+$')
+        page = (REPO_ROOT / 'docs/production/deploying-to-cloud/using-helm.mdx').read_text(
+            encoding='utf-8')
+        self.assertIn(f'--version {version}', page)
+        self.assertIn(f'chart version {version}', page)
+
+    def test_the_chart_runs_the_built_image_without_a_pull(self):
+        run = self.step['run']
+        self.assertIn('kind load docker-image', run)
+        self.assertIn('image.pullPolicy=Never', run)
+        self.assertIn('${{ github.sha }}', run)
+
+    def test_a_failed_rollout_prints_why(self):
+        run = self.step['run']
+        self.assertIn('kubectl rollout status', run)
+        self.assertIn('kubectl describe pods', run)
+        self.assertIn('--previous', run)
+        # A pod the liveness probe restarted came up late: a failure too.
+        self.assertIn('restartCount', run)
+        self.assertIn('/api/status', run)
+
+
 if __name__ == '__main__':
     unittest.main()
