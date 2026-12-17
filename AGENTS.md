@@ -55,6 +55,7 @@ install <project>` puts them in a user's project.
 | `mageml-polars` | Writes Polars blocks with lazy frames, expressions and the streaming engine, in Python and Rust, on Polars 2. |
 | `mageml-postgres` | Uses PostgreSQL in every block language, in syncs and CDC, streams, and as the metadata database. |
 | `mageml-project-layout` | Explains a project's folders and every YAML, TOML and lock file in it. |
+| `mageml-promote-pipeline` | Moves pipelines from dev to staging to prod with promotions that are reviewed, approved and rolled back. |
 | `mageml-python-blocks` | Writes Python blocks of every type with decorators, inputs, outputs and @test checks. |
 | `mageml-python-environments` | Chooses where a Python package goes (MageML's, a pipeline's or a worker's environment) and installs it. |
 | `mageml-python-workers` | Runs chosen Python blocks in workers with their own packages and Python, such as pandas 2. |
