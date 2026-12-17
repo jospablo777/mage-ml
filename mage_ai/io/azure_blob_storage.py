@@ -5,7 +5,13 @@ from azure.identity import ClientSecretCredential, DefaultAzureCredential
 from azure.storage.blob import BlobServiceClient
 from pandas import DataFrame
 
-from mage_ai.io.base import QUERY_ROW_LIMIT, BaseFile, FileFormat, checks_row_limit, compression_of
+from mage_ai.io.base import (
+    QUERY_ROW_LIMIT,
+    BaseFile,
+    FileFormat,
+    checks_row_limit,
+    compression_of,
+)
 from mage_ai.io.config import BaseConfigLoader, ConfigKey
 from mage_ai.shared.hash import extract, merge_dict
 

@@ -6,7 +6,13 @@ from google.cloud import storage
 from google.oauth2 import service_account
 from pandas import DataFrame
 
-from mage_ai.io.base import QUERY_ROW_LIMIT, BaseFile, FileFormat, checks_row_limit, compression_of
+from mage_ai.io.base import (
+    QUERY_ROW_LIMIT,
+    BaseFile,
+    FileFormat,
+    checks_row_limit,
+    compression_of,
+)
 from mage_ai.io.config import BaseConfigLoader, ConfigKey
 
 
