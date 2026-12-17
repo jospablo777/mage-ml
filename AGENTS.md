@@ -38,6 +38,7 @@ install <project>` puts them in a user's project.
 | `mageml-data-types` | Keeps values and their types exact between databases, pandas 2 and 3, Polars, R, Rust and files. |
 | `mageml-debug-run` | Finds why a run failed, hung, was slow or gave wrong data, then fixes and reruns it. |
 | `mageml-design-pipeline` | Designs a pipeline from its requirements before any file is written. |
+| `mageml-document-pipeline` | Writes a pipeline's README from facts the project already holds, in Markdown or Quarto, with images. |
 | `mageml-duckdb` | Uses DuckDB in SQL, Python, R and Rust blocks, over its files and Parquet, CSV or S3. |
 | `mageml-evaluate-model` | Decides whether a model is good enough with metrics, intervals and release rules that gate its promotion. |
 | `mageml-export-data` | Writes block results to tables, files, object storage, Delta tables, streams and syncs, safe to rerun. |

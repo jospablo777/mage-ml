@@ -100,7 +100,6 @@ class SkillFormatTest(unittest.TestCase):
 NOT_YET_WRITTEN = {
     'mageml-repair-data',
     'mageml-data-apps', 'mageml-datasets', 'mageml-dbt',
-    'mageml-document-pipeline',
     'mageml-free-disk-space', 'mageml-heavy-compute', 'mageml-human-review',
     'mageml-mysql',
     'mageml-operate-service',
