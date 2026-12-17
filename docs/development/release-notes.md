@@ -4,10 +4,11 @@
 
 ### Fixes
 
-- MySQL exports that create the same table at once all write their rows. Each found no
-  table and ran `CREATE TABLE`, and every one but the first failed with "1050: Table ...
-  already exists": eight at once failed seven times in every round of twenty. The export
-  now creates the table if it is not there, and the others append to it (L-222).
+- MySQL and ClickHouse exports that create the same table at once all write their rows.
+  Each found no table and ran `CREATE TABLE`, and every one but the first failed with
+  "Table ... already exists": eight MySQL exports at once failed seven times in every round
+  of twenty, and six of eight on ClickHouse. The export now creates the table if it is not
+  there, and the others append to it (L-222).
 
 ## MageML 0.9.3 (2026-12-17)
 
