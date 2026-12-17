@@ -5,6 +5,17 @@ description: Enforces data rules with contracts and quarantine, and watches outp
 
 # Data quality in MageML
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A check inside one block's code | `mageml-test-pipeline` (`@test`) |
+| Prove rows and totals match the source | `mageml-data-correctness` |
+| Who is told when a check fails | `mageml-monitor-and-alert` |
+| Datasets with owners and freshness limits | `mageml-datasets` |
+| Watch a model's inputs and scores | `mageml-monitor-model` |
+| Personal data in columns | `mageml-sanitize-data` |
+
 ## Data contracts
 
 A contract states what a block's output must be; MageML checks it after the block runs.
@@ -79,6 +90,16 @@ mage monitor-silence <project> daily_revenue --hours 24 --reason "known backfill
 | A signal that a whole output changed shape or volume | A monitor |
 | Consumers know when data is stale | A registered dataset's `max_age`, or a monitor's `freshness` |
 | Results must not change across a refactor | Golden runs (`mageml-test-pipeline`) |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The contract matches real data | `mage contract-check <project> <pipeline> <block>` exits 0 on a good run's output |
+| It catches a bad row | A run with a row that breaks a rule fails (`fail`), or the row is in the quarantine file with `_broken_rules` (`drop`) |
+| A breaking change is seen | `mage contract-compat <project> <name> --base origin/main` runs in CI |
+| The monitor has a baseline and reports | `mage monitor-status <project> <monitor>` shows its last checks |
+| A failed check reaches a person | The pipeline's notifications are set, and one forced failure arrived (`mageml-monitor-and-alert`) |
 
 ## Gotchas
 

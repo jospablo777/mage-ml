@@ -9,6 +9,18 @@ Each thing that can go wrong gets a guard, and each guard is tested by making th
 happen. A guard either recovers (retry, resume) or stops the run loudly before bad data
 spreads; it never hides a failure as an empty result.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Set the retries, timeouts and limits themselves | `mageml-configure-pipeline` |
+| A run already failed | `mageml-debug-run` |
+| Rules on rows, quarantine, monitors | `mageml-data-quality` |
+| A person approves before a block runs | `mageml-human-review` |
+| Alerts and who gets them | `mageml-monitor-and-alert` |
+| A stream's failures (lag, repeats, dead letters) | `mageml-operate-stream` |
+| Check the whole pipeline before production | `mageml-review-pipeline` |
+
 ## Failure modes and their guards
 
 | Failure | Guard in MageML | Where |
@@ -81,6 +93,16 @@ The run waits at that block; `mage approvals <project>` lists the waiting ones a
 Keep these as tests: `@test` checks in the blocks, and pytest tests that run the pipeline
 with a broken input (`mageml-test-pipeline`). A guard that was never seen failing is not
 known to work.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Each failure that can happen has a guard | Every row of the failure table is answered for this pipeline: a guard, or a written reason it can't happen |
+| Each guard was seen working | Every guard was forced once (the table above), and the result was the expected one |
+| A failure is loud | A forced failure fails the run and its alert arrives |
+| A rerun is safe | The same period run twice leaves the destination's counts unchanged |
+| The forced cases stay | Each is kept as a `@test` or a pytest test |
 
 ## Gotchas
 

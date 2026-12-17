@@ -14,6 +14,18 @@ Use it when results must follow the data within seconds. A copy of a database or
 current on a schedule is a sync (`mageml-data-integration`); a scheduled job over data that
 exists is a batch pipeline (`mageml-build-pipeline`). Kafka in depth: `mageml-kafka`.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A stream that already runs lags, repeats, drops or stopped | `mageml-operate-stream` |
+| Kafka's settings, security, schemas and exactly once | `mageml-kafka` |
+| Follow a database's changes | `mageml-cdc` |
+| Copy data on a schedule, not within seconds | `mageml-data-integration` |
+| Streams on a Spark cluster | `mageml-spark` |
+| Run the stream as its own service | `mageml-export-service`, `mageml-operate-service` |
+| Rust or R stream transformers | `mageml-rust-blocks`, `mageml-r-blocks` |
+
 ## Start from an example
 
 ```bash
@@ -139,6 +151,17 @@ Event time and watermarks, tumbling, hopping and session windows, event patterns
 in PostgreSQL, keyed state, timers and broadcast values, and SQL over each batch:
 [references/windows-and-state.md](references/windows-and-state.md). They run on the engine,
 not in MageML's older Python streaming.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The blocks do what was asked | **Run on sample** shows the expected output for a good message and a dead letter for a bad one |
+| The connections work | **Check connections** on the Run tab passes, or `mage service check <service>` reports nothing that would stop it |
+| A bad message doesn't stop the stream | A dead-letter sink exists (`dead_letter: true`), and a bad sample message lands there with its error |
+| A repeat doesn't duplicate | Every sink absorbs repeats (a key, `unique_constraints`), or the stream is `exactly_once` |
+| It survives a restart | Stopped and started again, it continues from its position: no gap and no second copy in the sink |
+| Someone will know when it stops | An alert on lag or on the stream stopping exists (`mageml-operate-stream`, `mageml-monitor-and-alert`) |
 
 ## Gotchas
 

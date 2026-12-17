@@ -9,6 +9,16 @@ A variable is a value every block of a run receives: `kwargs['name']` in Python,
 `variable("name")` in R, `{{ variables("name") }}` in SQL and YAML configs. Variables are not
 for secrets (`mageml-connect-data`).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A password, token or key | `mageml-connect-data` (secrets, not variables) |
+| A trigger that passes the values | `mageml-triggers` |
+| The run's period (a day, an hour) for every run | `mageml-backfills-and-partitions` (partitions give it) |
+| Branch on a variable | `mageml-control-flow` |
+| Settings that are not per run (retries, limits) | `mageml-configure-pipeline` |
+
 ## Where a run's values come from
 
 Later ones win:
@@ -100,6 +110,16 @@ mage openapi <project> <pipeline> --output sales_report.openapi.json
 An OpenAPI 3.1 description of the pipeline's API triggers with the declared types, enums,
 limits and defaults; client generators build a typed client from it
 (`mageml-triggers` for API triggers).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every variable a run takes is declared | `mage variables list <project> <pipeline>` shows each with its type |
+| A wrong value is refused before any block runs | `mage run <project> <pipeline> --var <name>=<bad value>` exits 2 and names the variable |
+| A right value arrives typed | The block's output or log shows the value with its type (an int, not `'3'`) |
+| No secret is a variable | No variable holds a password or token |
+| Callers know the contract | For API triggers, `mage openapi <project> <pipeline>` lists the variables |
 
 ## Gotchas
 

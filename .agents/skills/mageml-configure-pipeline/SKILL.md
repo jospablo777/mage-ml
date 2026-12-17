@@ -9,6 +9,17 @@ A pipeline's behavior lives in its `metadata.yaml` (and the project's for shared
 The UI writes the same keys: the pipeline's **Settings**, and each block's **Block
 settings**. Every key: [references/metadata-keys.md](references/metadata-keys.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A guard for each way a pipeline can fail, tested by forcing it | `mageml-robustness` |
+| More CPU, memory or a GPU than the machine has | `mageml-heavy-compute` |
+| Find where a run's time goes before tuning | `mageml-optimize-pipeline` |
+| Schedules and run variables | `mageml-triggers`, `mageml-variables` |
+| Packages for one pipeline or block | `mageml-python-environments`, `mageml-python-workers` |
+| Alerts when a run fails or is late | `mageml-monitor-and-alert` |
+
 ```yaml
 # pipelines/sales_report/metadata.yaml
 uuid: sales_report
@@ -101,8 +112,20 @@ mage pipelines show <project> <pipeline>      # retries in effect and where each
 mage run-timeline <project> <run_id>          # how long each block waited, queued and ran
 ```
 
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The settings are read | `mage pipelines show <project> <pipeline>` lists the retries in effect, where each is set, and the block timeouts |
+| A retry happens | In a triggered run, a block made to fail once shows a second attempt in `mage runs show <project> <run_id>`; `mage run` makes one attempt and can't show it |
+| Runs don't overlap | With `pipeline_run_limit: 1`, a second triggered run stays `initial` while the first runs |
+| Resources are counted | A block waiting for memory or a limit says so in its status (`waiting for ...`) |
+| The time is known | `mage run-timeline <project> <run_id>` shows each block's wait, queue and run time |
+
 ## Gotchas
 
+- **`mage run` ignores `retry_config`**: it makes one attempt per block. Test retries with
+  a triggered run (`mage triggers run`).
 - **`mage pipelines validate` checks wiring and code, not these keys**: `timeout` and
   `retry_config` go on the block (or pipeline), `resources` under a block's `configuration`,
   project limits in the project's `metadata.yaml`.

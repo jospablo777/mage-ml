@@ -13,8 +13,19 @@ description: Branches, waits, fans out and chains pipelines with conditionals, t
 | Wait for another pipeline or an outside event | A sensor block |
 | Run a step once per item of a list | A dynamic block |
 | Do something when a block succeeds or fails | A callback block |
-| Wait for a person | An approval step (`mageml-robustness`) |
+| Wait for a person | An approval step (`mageml-human-review`) |
 | Start another pipeline | An after-run trigger (`mageml-triggers`) or `trigger_pipeline` in a block |
+
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Start a pipeline on a schedule, from an API, or after another pipeline | `mageml-triggers` |
+| A person must approve before a block runs | `mageml-human-review` |
+| Retries, timeouts, how many blocks or runs at once | `mageml-configure-pipeline` |
+| One period per run, or rerunning history | `mageml-backfills-and-partitions` |
+| The values a condition reads | `mageml-variables` |
+| The shape of the pipeline and what each shape costs | `mageml-pipeline-topologies` |
 
 ## Branches and a join
 
@@ -93,6 +104,16 @@ the run.
 | Change previews | Exporters, sensors and dynamic blocks never run |
 | Exported services | Sensors and dynamic blocks; conditionals work |
 | Trigger rules | Not on dynamic, replicated or data integration blocks, or blocks after a dynamic block |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Each branch runs when it should | `mage run` once per branch (a variable value for each): the taken branch's blocks ran and the other's show `condition_failed` |
+| The join runs after either branch | The joining block ran in both runs and handled the `None` input |
+| A wait ends | The sensor has a `timeout`, and a run where the condition never holds fails instead of waiting forever |
+| The run mode supports it | The pipeline has nothing the table "Where they don't apply" excludes for how it will run |
+| A triggered run agrees | `mage triggers run`, then `mage runs show <project> <run_id>` lists the same block statuses |
 
 ## Gotchas
 

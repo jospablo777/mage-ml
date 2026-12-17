@@ -62,7 +62,8 @@ folder means another history. `status` checks port 6789 unless told otherwise.
 - Relative paths in blocks start at the project folder, in every language and run.
 - `mage run` gives blocks `execution_date` as the start of the run in UTC, not a schedule's
   time.
-- `load()` of `mage_ai.io` clients stops at 10,000,000 rows; aggregate in the database.
+- `load()` of `mage_ai.io` clients stops at 10,000,000 rows and warns in the log;
+  aggregate in the database, or pass `limit=`.
 - SQL blocks append by default, and their output is their whole table (`mageml-sql-blocks`).
 - `export()` prefixes reserved-word columns with `_` unless `allow_reserved_words=True`.
 

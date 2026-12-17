@@ -8,6 +8,17 @@ description: Proves pipelines move data exactly and completely across retries, t
 Integrity is about the pipeline keeping data exact; quality (`mageml-data-quality`) is about
 the data meeting rules. A pipeline can pass every quality rule and still lose rows.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Rules the data must meet (ranges, keys, nulls) | `mageml-data-quality` |
+| One type that changes between two systems | `mageml-data-types` |
+| The write itself: policy, upsert, transaction | `mageml-export-data` |
+| Rows are already wrong in the destination | `mageml-repair-data` |
+| Survive failures, not only count rows | `mageml-robustness` |
+| Text that arrives garbled | `mageml-data-types` (`references/encodings.md`) |
+
 ## No rows lost or duplicated
 
 - **Writes safe to repeat**: upsert by key (`unique_conflict_method='UPDATE'`,
@@ -15,8 +26,9 @@ the data meeting rules. A pipeline can pass every quality rule and still lose ro
   plain append duplicates rows on every retry.
 - **SQL blocks append by default** and pass their whole table on; use `replace` unless the
   table is meant to grow.
-- **Loads stop at 10,000,000 rows** in `mage_ai.io` classes unless you pass `limit=`; a big
-  table loaded with the default is cut without a message.
+- **Loads stop at 10,000,000 rows** in `mage_ai.io` classes unless you pass `limit=`; the
+  cut is only a warning in the log (`more than its limit`). Set
+  `MAGE_SQL_ROW_LIMIT_POLICY=error` in the deployment so a cut load fails the block.
 - **Incremental loads miss deletes**; use CDC (`LOG_BASED`) or a periodic full reconcile.
 - **Streams**: `delivery: exactly_once` where the source and sinks support it; otherwise
   at-least-once, so sinks must upsert.
@@ -80,6 +92,16 @@ block, attached after the exporter (`upstream_blocks: [<exporter>]`).
   result.
 - **Referential checks**: a test that every foreign key of the output exists in its parent
   table, after joins and loads.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Counts and totals match per period | The reconcile block passes for the run's period, comparing source and destination |
+| A second run changes nothing | The destination's counts and totals are equal after running the same period twice |
+| No load was cut | `mage logs <project> <run_id>` has no `more than its limit` line, or the deployment sets `MAGE_SQL_ROW_LIMIT_POLICY=error` |
+| Values are exact | One decimal, one integer above 2^53 and one zoned timestamp read back from the destination equal the source's |
+| Keys still join | A `@test` finds no foreign key without its parent row |
 
 ## Gotchas
 
