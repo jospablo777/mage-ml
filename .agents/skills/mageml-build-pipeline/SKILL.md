@@ -270,8 +270,9 @@ schedule it with `mageml-triggers`.
   runs read them from there.
 - **Block uuids are unique in a pipeline** and are the file names. Renaming a block means
   renaming its file and every `upstream_blocks` entry that names it.
-- **`mage run` is one attempt on this machine.** Retries, approval steps and executors
-  apply only to triggered runs (`mageml-architecture` compares the three ways to run).
+- **`mage run` runs on this machine.** It retries as `retry_config` says (`--no-retry` for
+  one attempt); approval steps, timeouts and executors apply only to triggered runs
+  (`mageml-architecture` compares the three ways to run).
 
 ## More
 

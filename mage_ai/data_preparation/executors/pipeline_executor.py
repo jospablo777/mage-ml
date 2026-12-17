@@ -105,6 +105,7 @@ class PipelineExecutor:
                     max_parallel=kwargs.get('max_parallel'),
                     record_run=bool(kwargs.get('record_run')),
                     fuse=fusion.fusion_enabled(self.pipeline),
+                    retry=kwargs.get('retry', True),
                 )
             elif pipeline_run_id is None:
                 controlled = [
@@ -268,6 +269,8 @@ class PipelineExecutor:
             ]
         if kwargs.get('max_parallel') is not None:
             options += ['--max-parallel', f'{kwargs["max_parallel"]}']
+        if kwargs.get('retry') is False:
+            options.append('--no-retry')
         if pipeline_run_id is not None:
             options += [
                 '--pipeline-run-id',

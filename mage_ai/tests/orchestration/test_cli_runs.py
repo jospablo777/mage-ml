@@ -97,6 +97,44 @@ class CliRunsTest(DBTestCase):
         # Only the block's own frames, not MageML's.
         self.assertNotIn('mage_ai', errors['check'], errors['check'])
 
+    def flaky(self, retries):
+        """A block that fails its first attempt and passes the next, retried as asked."""
+        marker = Path(self.repo_path, f'{self.pipeline.uuid}_attempted')
+        self.addCleanup(marker.unlink, missing_ok=True)
+        self.block('flaky', 'data_loader', f'''
+            from pathlib import Path
+
+            @data_loader
+            def load(**kwargs):
+                marker = Path({str(marker)!r})
+                if not marker.exists():
+                    marker.touch()
+                    raise ConnectionError('the source was busy')
+                return {{'value': 1}}
+        ''')
+        self.pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
+        self.pipeline.retry_config = dict(retries=retries, delay=0)
+        self.pipeline.save()
+        self.pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
+
+    def test_mage_run_retries_a_block_as_its_retry_config_says(self):
+        # I-1098: mage run made one attempt while triggered runs retried.
+        self.flaky(retries=1)
+        self.assertIsNone(self.run_cli())
+        self.assertEqual(self.recorded().status, PipelineRun.PipelineRunStatus.COMPLETED)
+
+    def test_no_retry_runs_each_block_once(self):
+        self.flaky(retries=1)
+        try:
+            PipelineExecutor(self.pipeline).execute(
+                global_vars={}, record_run=True, update_status=False, retry=False,
+            )
+        except ConnectionError:
+            pass
+        else:
+            self.fail('without retries the first attempt fails the run')
+        self.assertEqual(self.recorded().status, PipelineRun.PipelineRunStatus.FAILED)
+
     def test_the_scheduler_does_not_run_a_recorded_run_again(self):
         from mage_ai.orchestration.pipeline_scheduler_original import schedule_all
 

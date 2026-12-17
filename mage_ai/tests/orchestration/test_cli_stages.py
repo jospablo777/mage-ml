@@ -39,7 +39,7 @@ class Recorder:
         self.partitions = []
 
     def __call__(self, pipeline, stage, global_vars, run_tests, update_status, partition=None,
-                 tracking=None, summary=None, statuses=None):
+                 tracking=None, summary=None, statuses=None, retry=True):
         statuses[stage[0]] = 'running'
         with self.lock:
             self.events.append(('start', stage[0]))

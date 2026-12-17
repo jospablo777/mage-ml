@@ -3013,6 +3013,13 @@
      "help": "record the run as a pipeline run of the \"Command line\" trigger when it ends, with its run record, for mage run-diff and mage reproduce.",
      "default": "True",
      "required": false
+    },
+    {
+     "name": "--retry, --no-retry",
+     "kind": "option",
+     "help": "retry a failed block as its retry_config says, as triggered runs do; --no-retry runs each block once.",
+     "default": "True",
+     "required": false
     }
    ],
    "examples": [

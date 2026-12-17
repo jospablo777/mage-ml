@@ -88,7 +88,8 @@ file you write, a `mage` command, and a page of the UI; the skill shows each one
   thing, three names.
 - **A block file is not inside a pipeline's folder.** Several pipelines can list one
   file; changing it changes them all (`mageml-reuse-blocks`).
-- **`mage run` is not a triggered run**: no scheduler, no retries, no approvals. What
+- **`mage run` is not a triggered run**: no scheduler, no timeouts, no approvals (it does
+  retry as `retry_config` says). What
   each way of running does: `mageml-architecture`.
 - **A profile is a section of `io_config.yaml`**, not a user's profile, and a secret is
   not a variable.

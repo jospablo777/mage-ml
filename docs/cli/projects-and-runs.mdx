@@ -695,6 +695,7 @@ mage run [OPTIONS] PROJECT_PATH PIPELINE_UUID
 | `--clean-after-success, --no-clean-after-success` | remove the outputs the run stored once it succeeds (a failed run keeps them for debugging). |
 | `--var` | a runtime variable, key=value; repeat for more. Values that read as JSON keep their type (2, true, [1, 2]); others are text. Overrides --runtime-vars. |
 | `--record, --no-record` | record the run as a pipeline run of the "Command line" trigger when it ends, with its run record, for mage run-diff and mage reproduce. (default `True`) |
+| `--retry, --no-retry` | retry a failed block as its retry_config says, as triggered runs do; --no-retry runs each block once. (default `True`) |
 
 **Run a pipeline, with its blocks' tests**
 

@@ -538,6 +538,15 @@ def _conditions_pass(block, global_vars: Dict, execution_partition: Optional[str
     return True
 
 
+def _retry_config(pipeline, block):
+    """The block's retry_config: the project's, the pipeline's and the block's."""
+    from mage_ai.data_preparation.shared.retry import RetryConfig, resolve_retry_config
+
+    return RetryConfig.load(config=resolve_retry_config(
+        pipeline.repo_config.retry_config, pipeline.retry_config, block.retry_config,
+    ))
+
+
 def error_text(error: BaseException, limit: int = 4000) -> str:
     """A failed block's error as a block run keeps it: the frames of the user's code (not
     MageML's own), then the error and its notes."""
@@ -557,7 +566,8 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
                           update_status: bool, execution_partition: Optional[str] = None,
                           tracking: Optional[Dict] = None,
                           summary: Optional[List] = None,
-                          statuses: Optional[Dict[str, str]] = None) -> None:
+                          statuses: Optional[Dict[str, str]] = None,
+                          retry: bool = True) -> None:
     """Runs a stage's blocks in order, each taking the previous block's output in memory;
     a Rust or R block followed by one of its language may plan (block/plans.py). Each
     block's status goes in statuses as a block run's would."""
@@ -601,25 +611,48 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
         end_transaction()
         statuses[uuid] = BlockRun.BlockRunStatus.RUNNING
         try:
-            with _block_tracking(tracking, uuid), plans.stage_context(next_block, None):
-                result = block.execute_sync(
-                    block_run_outputs_cache=outputs_cache,
-                    execution_partition=execution_partition,
-                    global_vars=variables,
-                    run_all_blocks=True,
-                    update_status=update_status,
-                )
-                # Without tests the data contract is still checked (contracts_only).
+            config = _retry_config(pipeline, block) if retry else None
+            attempts = (config.retries if config else 0) + 1
+            wait = config.delay if config else 0
+            for attempt in range(1, attempts + 1):
                 try:
-                    block.run_tests(
-                        contracts_only=not run_tests,
-                        execution_partition=execution_partition,
-                        global_vars=variables, update_tests=False,
-                    )
-                finally:
-                    row.update(seconds=time.monotonic() - started,
-                               tests=getattr(block, 'test_summary', None),
-                               completed_at=datetime.now(timezone.utc))
+                    with _block_tracking(tracking, uuid), \
+                            plans.stage_context(next_block, None):
+                        result = block.execute_sync(
+                            block_run_outputs_cache=outputs_cache,
+                            execution_partition=execution_partition,
+                            global_vars=variables,
+                            run_all_blocks=True,
+                            update_status=update_status,
+                        )
+                        # Without tests the data contract is still checked (contracts_only).
+                        try:
+                            block.run_tests(
+                                contracts_only=not run_tests,
+                                execution_partition=execution_partition,
+                                global_vars=variables, update_tests=False,
+                            )
+                        finally:
+                            row.update(seconds=time.monotonic() - started,
+                                       tests=getattr(block, 'test_summary', None),
+                                       completed_at=datetime.now(timezone.utc))
+                    break
+                except Exception as failure:
+                    # retry_config, as a triggered run applies it (I-1098): mage run made one
+                    # attempt, so a flaky block failed here and passed in production.
+                    if attempt == attempts or getattr(failure, 'retryable', True) is False:
+                        raise
+                    print(f'[WARNING] Block {uuid} failed (attempt {attempt} of {attempts}): '
+                          f'{type(failure).__name__}: {failure}. Trying again in {wait} s.')
+                    time.sleep(wait)
+                    if config.exponential_backoff:
+                        wait = min(wait * 2, config.max_delay)
+                    # A failed attempt may have changed its input in place: later attempts
+                    # read the stored outputs of the blocks before it, as a new process would.
+                    if previous:
+                        outputs_cache = None
+                    variables = member_variables(global_vars)
+                    started = time.monotonic()
         except BaseException as error:
             # Kept with the run's record: mage runs show prints it after the terminal's
             # output is gone (I-1055).
@@ -771,6 +804,7 @@ async def execute_in_stages(
     max_parallel: Optional[int] = None,
     record_run: bool = False,
     fuse: bool = True,
+    retry: bool = True,
 ) -> None:
     """
     `mage run` with block fusion (fuse), or with each block a stage of its own: the
@@ -856,7 +890,7 @@ async def execute_in_stages(
                     break
                 task = asyncio.ensure_future(asyncio.to_thread(
                     _run_stage_in_process, pipeline, stage, global_vars, run_tests,
-                    update_status, execution_partition, tracking, summary, statuses,
+                    update_status, execution_partition, tracking, summary, statuses, retry,
                 ))
                 running[task] = stage
                 pending.remove(stage)

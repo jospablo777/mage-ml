@@ -112,6 +112,7 @@ class RunTests(TestCase):
             run_tests=True,
             pipeline_run_id=None,
             update_status=mock.ANY,
+            retry=True,
         )
         assert result.exit_code == 0
         assert 'Pipeline run completed.' in result.output

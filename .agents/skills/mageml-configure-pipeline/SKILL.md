@@ -117,15 +117,15 @@ mage run-timeline <project> <run_id>          # how long each block waited, queu
 | Claim | Evidence |
 | --- | --- |
 | The settings are read | `mage pipelines show <project> <pipeline>` lists the retries in effect, where each is set, and the block timeouts |
-| A retry happens | In a triggered run, a block made to fail once shows a second attempt in `mage runs show <project> <run_id>`; `mage run` makes one attempt and can't show it |
+| A retry happens | A block made to fail once passes on its second attempt: `mage run` prints `failed (attempt 1 of 2)` and ends completed; in a triggered run `mage runs show <project> <run_id>` shows the attempt |
 | Runs don't overlap | With `pipeline_run_limit: 1`, a second triggered run stays `initial` while the first runs |
 | Resources are counted | A block waiting for memory or a limit says so in its status (`waiting for ...`) |
 | The time is known | `mage run-timeline <project> <run_id>` shows each block's wait, queue and run time |
 
 ## Gotchas
 
-- **`mage run` ignores `retry_config`**: it makes one attempt per block. Test retries with
-  a triggered run (`mage triggers run`).
+- **`mage run` retries as `retry_config` says** (since 0.9.3; it made one attempt before).
+  `mage run --no-retry` makes one attempt per block, to see a flaky block fail.
 - **`mage pipelines validate` checks wiring and code, not these keys**: `timeout` and
   `retry_config` go on the block (or pipeline), `resources` under a block's `configuration`,
   project limits in the project's `metadata.yaml`.

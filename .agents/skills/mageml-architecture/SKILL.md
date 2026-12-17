@@ -55,7 +55,8 @@ there" questions come from this table.
 | Approval steps | Run without asking | Run without asking | Wait for a person (`mageml-human-review`) |
 | Release checks for models | No | No | Yes (`mageml-release-model`) |
 | Reports `after:` and after-run triggers | No | No | Yes |
-| Retries and timeouts from settings | No | No | Yes (`mageml-configure-pipeline`) |
+| Retries from `retry_config` | No | Yes (`--no-retry` for one attempt) | Yes (`mageml-configure-pipeline`) |
+| Timeouts from settings | No | No | Yes |
 | Records (run, outputs, run record) | Outputs only | Yes (`mage runs list`) | Yes |
 
 Test what production does with a trigger run once (`mage triggers run`), not only with

@@ -111,6 +111,10 @@ RUN_PIPELINE_RUN_ID_DEFAULT = typer.Option(None, help='')
 
 
 RUN_SKIP_SENSORS_DEFAULT = typer.Option(False, help='specify if the sensors should be skipped.')
+RUN_RETRY_DEFAULT = typer.Option(
+    True, '--retry/--no-retry',
+    help='retry a failed block as its retry_config says, as triggered runs do; --no-retry '
+         'runs each block once.')
 
 
 RUN_VAR_DEFAULT = typer.Option(
@@ -260,6 +264,7 @@ def run(
     clean_after_success: bool = RUN_CLEAN_AFTER_SUCCESS_DEFAULT,
     var: Union[List[str], None] = RUN_VAR_DEFAULT,
     record: bool = RUN_RECORD_DEFAULT,
+    retry: bool = RUN_RETRY_DEFAULT,
 ):
     """
     Run pipeline.
@@ -424,6 +429,7 @@ def run(
                     run_sensors=not skip_sensors,
                     run_tests=test,
                     update_status=False,
+                    retry=retry,
                 )
             else:
                 ExecutorFactory.get_block_executor(
