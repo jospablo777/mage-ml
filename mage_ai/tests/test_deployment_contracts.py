@@ -580,8 +580,9 @@ class IntegrationPythonTest(unittest.TestCase):
         # setup-python put on PATH: a "(Python 3.14)" job could have run on 3.12.
         steps = self.workflow['jobs']['integration']['steps']
         names = [step.get('name') for step in steps]
-        python = next(step for step in steps
-                      if 'actions/setup-python' in (step.get('uses') or ''))['with']['python-version']
+        setup = next(step for step in steps
+                     if 'actions/setup-python' in (step.get('uses') or ''))
+        python = setup['with']['python-version']
         sync = steps[names.index('Install dependencies')]
         self.assertEqual(sync['env']['UV_PYTHON'], python)
         check = steps[names.index('The environment runs the chosen Python')]
