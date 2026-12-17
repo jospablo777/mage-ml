@@ -213,6 +213,33 @@ offline store through Feast, and the join runs in Polars. A view without a creat
 timestamp column counts its rows from their event time, as Feast does, and the command says
 which.
 
+### Values older than the TTL
+
+A view's TTL limits the training join: a training row gets no value older than the TTL
+before its time. The online store has no such limit. Feast serves the latest value however
+old it is (Feast 0.66 reports it as `PRESENT`), so a model can score on a value it never
+trained on. Two checks show it:
+
+- `skew` lists such entities as added: the online store has them, and the offline join as
+  of now does not.
+
+```text
+  driver_model: online differs from offline (offline is before, online now):
+    2 added, 0 removed, 0 changed, 0 unchanged, by driver_id
+  ```
+
+- `get_online_features(..., with_metadata=True)` gives each value's
+  `<feature>__event_timestamp`; a block can drop the values older than the TTL.
+
+`training-set` keeps every entity row, with NULLs where no value is within the TTL. Feast's
+own join with the file offline store drops those rows, and the command says how many:
+
+```text
+Wrote 2 rows to training.parquet.
+Feast's own join gives the same values.
+Feast's own join leaves out 1 of these rows (no value within the TTL); they are here with NULLs.
+```
+
 From Python, `mage_ai.feature_stores.parity` has `registry`, `signature`, `compare`,
 `skew` and `training_set`; a training pipeline can save the signature with the model, and a release check can
 compare it before the model serves.

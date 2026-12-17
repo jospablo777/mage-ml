@@ -181,6 +181,9 @@ def training_set_command(
             typer.echo(f'  {column}: {count}')
     else:
         typer.echo("Feast's own join gives the same values.")
+    if result.get('rows_left_out_by_feast'):
+        typer.echo(f"Feast's own join leaves out {result['rows_left_out_by_feast']} of these "
+                   'rows (no value within the TTL); they are here with NULLs.')
     for name in result['no_written_time']:
         typer.echo(f'{name} has no created timestamp column: its rows count from their event '
                    'time, as in Feast.')

@@ -240,7 +240,9 @@ def training_set(repo_path: str, service: str, entities: str, out: str,
     created timestamp column). A row counts at time t when it happened by t, was written by
     t, and is within the view's TTL; the latest such row wins. Feast's own join looks at the
     event time only, so a correction written after t still reaches the row at t; the answer
-    counts, per feature, the values Feast's join would give otherwise (`leaked`).
+    counts, per feature, the values Feast's join would give otherwise (`leaked`). Every
+    entity row is in the result; `rows_left_out_by_feast` counts those Feast's join leaves
+    out (the file offline store drops a row whose latest value is older than the TTL).
     """
     import column_atlas_native
     import polars as pl
@@ -294,4 +296,5 @@ def training_set(repo_path: str, service: str, entities: str, out: str,
         ))
     return dict(feature_service=service, rows=result.height, out=out,
                 leaked=diff.get('columns') or {}, rows_leaked=diff.get('changed') or 0,
+                rows_left_out_by_feast=diff.get('added') or 0,
                 no_written_time=unavailable, diff=diff)

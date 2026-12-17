@@ -30,7 +30,7 @@ from feast.types import Float64, Int64
 driver = Entity(name='driver', join_keys=['driver_id'])
 stats = FileSource(path='{data}', timestamp_field='event_timestamp')
 driver_stats = FeatureView(
-    name='driver_stats', entities=[driver], ttl=timedelta(days=3650),
+    name='driver_stats', entities=[driver], ttl=timedelta(days={ttl_days}),
     schema=[Field(name='trips', dtype={trips_type}), Field(name='rating', dtype=Float64)],
     source=stats,
 )
@@ -89,7 +89,7 @@ def feast_project(mage_project, tmp_path_factory):
         os.environ[environments.ENVIRONMENTS_DIR_ENV] = previous
 
 
-def file_repo(tmp_path, worker, trips_type='Int64'):
+def file_repo(tmp_path, worker, trips_type='Int64', ttl_days=3650):
     from mage_ai.data_preparation import environments
 
     repo = tmp_path / 'feature_repo'
@@ -104,7 +104,8 @@ def file_repo(tmp_path, worker, trips_type='Int64'):
           path: {repo}/online.db
         entity_key_serialization_version: 3
     '''))
-    (repo / 'definitions.py').write_text(DEFINITIONS.format(data=data, trips_type=trips_type))
+    (repo / 'definitions.py').write_text(
+        DEFINITIONS.format(data=data, trips_type=trips_type, ttl_days=ttl_days))
     (repo / 'setup_repo.py').write_text(SETUP)
     python = str(environments.ensure(worker, log=lambda _: None))
 
@@ -147,12 +148,49 @@ def test_a_file_registry_reads_signs_compares_and_finds_skew(feast_project, tmp_
 
     # The view changes the type of a feature the model reads.
     (repo / 'definitions.py').write_text(
-        DEFINITIONS.format(data=repo / 'stats.parquet', trips_type='Float64'))
+        DEFINITIONS.format(data=repo / 'stats.parquet', trips_type='Float64', ttl_days=3650))
     act('apply')
     compared = parity.compare(
         trained, parity.signature(parity.registry(project, str(repo), worker.alias),
                                   'driver_model'))
     assert compared['differences'] == ['feature driver_stats:trips is Float64, was Int64']
+
+
+def test_a_value_older_than_the_ttl_is_served_and_is_skew(feast_project, tmp_path):
+    """
+    Feast serves a value older than its view's TTL, and its training join gives none for
+    the same entity: the skew check names the entities a model would score on values it
+    never trained on.
+    """
+    from mage_ai.feature_stores import parity
+
+    project, worker = feast_project
+    # The rows are dated 2026-11-17; a TTL of one day makes them old.
+    repo, _ = file_repo(tmp_path, worker, ttl_days=1)
+    result = parity.skew(project, 'driver_model', [dict(driver_id=1), dict(driver_id=2)],
+                         str(repo), worker.alias)
+    assert not result['same']
+    # Online has both entities; the offline join, as of now, has neither.
+    assert result['diff']['rows'] == dict(baseline=0, candidate=2)
+    assert result['diff']['samples']['added'] == [dict(driver_id=1), dict(driver_id=2)]
+
+    # The training set keeps a row whose values are older than the TTL, with NULLs; the
+    # row inside the TTL has its value.
+    import pandas as pd
+
+    entities, out = tmp_path / 'rows.parquet', tmp_path / 'training.parquet'
+    pd.DataFrame({
+        'driver_id': [1, 1],
+        'event_timestamp': pd.to_datetime(['2026-11-17 12:30', '2026-11-25 00:00'], utc=True),
+    }).to_parquet(entities)
+    made = parity.training_set(project, 'driver_model', str(entities), str(out),
+                               str(repo), worker.alias)
+    assert made['rows'] == 2
+    training = pd.read_parquet(out).sort_values('event_timestamp')
+    # Feast's own join of the same rows has one row: it drops the other.
+    assert made['rows_left_out_by_feast'] == 1
+    assert training['driver_stats__trips'].tolist()[0] == 11
+    assert pd.isna(training['driver_stats__trips'].tolist()[1])
 
 
 def test_the_compose_feast_sql_registry_reads_through_the_sdk(feast_project, feast_url,
