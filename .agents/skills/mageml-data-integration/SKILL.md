@@ -143,8 +143,9 @@ CDC into a stream instead of scheduled syncs: `mageml-stream-pipeline`. Amplitud
 - **Select every column**, not just the stream: a stream with unselected columns is written
   without them, and a key column left out fails the destination ("column id named in key
   does not exist").
-- **The error of a failed sync is in the log's tail**, not at error level:
-  `mage logs <project> <run_id> --tail 40`.
+- **A failed sync's error is often the scheduler's, not a block's**: when its streams
+  can't start, the run has no block runs and the error is in the scheduler's log.
+  `mage logs <project> <run_id> --level error` prints it with its traceback.
 - **`INCREMENTAL` never sees deleted rows.** Use `LOG_BASED`, or a periodic `FULL_TABLE`
   reconcile.
 - **Engine connectors keep their old Python programs as an opt-in fallback**

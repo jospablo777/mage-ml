@@ -28,6 +28,9 @@ new engine.
 
 ### Fixes
 
+- `mage logs --level error` shows lines logged as EXCEPTION, with the traceback under each:
+  a sync whose streams could not start had its only error there, and `--level error`
+  printed nothing.
 - A failed `mage run` keeps each failed block's error (its own frames and the exception)
   in the run's record: `mage runs show` prints it and has it in `--json` as `error`, after
   the terminal's output is gone. `mage health` shows that error for runs of `mage run` and

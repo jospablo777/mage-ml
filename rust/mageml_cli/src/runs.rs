@@ -805,22 +805,54 @@ pub struct LogFilters {
     pub tail: Option<i64>,
 }
 
+/// A line's level among LEVELS; `logger.exception` writes EXCEPTION, an error (I-1059).
+fn rank(level: &str) -> Option<usize> {
+    let level = level.to_lowercase();
+    let level = if level == "exception" {
+        "error"
+    } else {
+        level.as_str()
+    };
+    LEVELS.iter().position(|x| *x == level)
+}
+
+/// Lines at the level or above, each with the plain lines that follow it in its file (a
+/// traceback written under its message), as `_at_level` in `mage_ai/cli/runs.py`.
+fn at_level(entries: Vec<Entry>, floor: usize) -> Vec<Entry> {
+    let mut last: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    entries
+        .into_iter()
+        .filter(|e| {
+            let (name, position) = &e.key;
+            let keep = rank(&e.level).is_some_and(|r| r >= floor)
+                || (e.level.is_empty()
+                    && position
+                        .checked_sub(1)
+                        .is_some_and(|p| last.get(name) == Some(&p)));
+            if keep {
+                last.insert(name.clone(), *position);
+            }
+            keep
+        })
+        .collect()
+}
+
 pub fn filter_logs(entries: Vec<Entry>, filters: &LogFilters, with_tail: bool) -> Vec<Entry> {
     let floor = filters
         .level
         .as_ref()
         .and_then(|l| LEVELS.iter().position(|x| x == l));
     let needle = filters.grep.as_ref().map(|g| g.to_lowercase());
-    let mut kept: Vec<Entry> = entries
+    let in_block: Vec<Entry> = entries
         .into_iter()
         .filter(|e| filters.block.is_none() || e.block == filters.block)
-        .filter(|e| match floor {
-            None => true,
-            Some(floor) => LEVELS
-                .iter()
-                .position(|x| *x == e.level.to_lowercase())
-                .is_some_and(|p| p >= floor),
-        })
+        .collect();
+    let at_level = match floor {
+        None => in_block,
+        Some(floor) => at_level(in_block, floor),
+    };
+    let mut kept: Vec<Entry> = at_level
+        .into_iter()
         .filter(|e| {
             needle
                 .as_ref()

@@ -132,6 +132,26 @@ class RunsCliTest(RunsFixture):
         self.assertEqual(missing.exit_code, 4)
         self.assertEqual(self.cli('runs', 'list', self.repo_path, '--status', 'x').exit_code, 2)
 
+    def test_an_exception_is_an_error_with_its_traceback(self):
+        # logger.exception writes EXCEPTION, then the traceback as plain lines: a failed
+        # sync's only error (I-1059).
+        with open(os.path.join(self.folder, 'scheduler.log'), 'a', encoding='utf-8') as file:
+            file.write(line(106.0, 'Fail to initialize block runs.', level='EXCEPTION'))
+            file.write('Traceback (most recent call last):\n')
+            file.write('SingerRuntimeError: the source is not reachable\n')
+            file.write(line(107.0, 'Pipeline is done.'))
+            file.write('a plain line after an info line\n')
+        args = ['logs', self.repo_path, str(self.done.id), '--level', 'error']
+        lines = self.cli(*args).output.splitlines()
+        self.assertEqual([text.split(': ', 1)[1] for text in lines], [
+            'it broke', 'Fail to initialize block runs.', 'Traceback (most recent call last):',
+            'SingerRuntimeError: the source is not reachable',
+        ])
+        self.assertIn('EXCEPTION', lines[1])
+        if self.binary is not None:
+            rust = self.rust(*args)
+            self.assertEqual((rust.returncode, rust.stdout), (0, '\n'.join(lines) + '\n'))
+
     def test_logs_in_time_order_over_rotated_segments(self):
         out = self.cli('logs', self.repo_path, str(self.done.id)).output.splitlines()
         messages = [o.split(': ', 1)[1] for o in out if ': ' in o]

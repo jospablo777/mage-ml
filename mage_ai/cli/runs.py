@@ -444,14 +444,33 @@ def read_logs(folder: str) -> List[Dict]:
     return [entry for *_, entry in entries]
 
 
+def _rank(level: str) -> Optional[int]:
+    """A line's level among LEVELS; logger.exception writes EXCEPTION, an error (I-1059)."""
+    level = level.lower()
+    level = 'error' if level == 'exception' else level
+    return LEVELS.index(level) if level in LEVELS else None
+
+
+def _at_level(entries: List[Dict], floor: int) -> List[Dict]:
+    """Lines at the level or above, each with the plain lines that follow it in its file
+    (a traceback written under its message)."""
+    kept, last = [], {}
+    for entry in entries:
+        name, position = entry['key']
+        rank = _rank(entry['level'])
+        if (rank is not None and rank >= floor) or (
+                not entry['level'] and last.get(name) == position - 1):
+            kept.append(entry)
+            last[name] = position
+    return kept
+
+
 def filter_logs(entries: List[Dict], block: Optional[str], level: Optional[str],
                 grep: Optional[str], tail: Optional[int]) -> List[Dict]:
     if block:
         entries = [e for e in entries if e['block'] == block]
     if level:
-        floor = LEVELS.index(level)
-        entries = [e for e in entries if e['level'].lower() in LEVELS
-                   and LEVELS.index(e['level'].lower()) >= floor]
+        entries = _at_level(entries, LEVELS.index(level))
     if grep:
         needle = grep.lower()
         entries = [e for e in entries if needle in e['message'].lower()]

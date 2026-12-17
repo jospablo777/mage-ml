@@ -91,7 +91,7 @@ destination does. Point `host` (or `url` for a sink, with `allow_private: true`)
 
 ```bash
 mage runs list <project> --pipeline <pipeline>     # the sync's runs
-mage logs <project> <run_id> --tail 40             # a failed sync's error is in the tail
+mage logs <project> <run_id> --level error        # a failed sync's error and traceback
 ```
 
 In the destination: `count(*)` equals `count(distinct uuid)` for events; metrics have one row
