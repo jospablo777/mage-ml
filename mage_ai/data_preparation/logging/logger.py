@@ -10,6 +10,16 @@ from mage_ai.shared.hash import merge_dict
 from mage_ai.shared.parsers import encode_complex
 
 
+def _formatted(message, args):
+    """
+    The message with logging's %-style arguments applied: logger.info('%d rows', n) raised
+    a TypeError in blocks, which get a DictLogger in runs.
+    """
+    if args and isinstance(message, str):
+        return message % args
+    return message
+
+
 class DictLogger():
     def __init__(self, logger: logging.Logger, logging_tags: Dict = None):
         self.logger = logger
@@ -17,32 +27,32 @@ class DictLogger():
             logging_tags = dict()
         self.logging_tags = logging_tags
 
-    def critical(self, message, **kwargs):
-        self.__send_message('critical', message, **kwargs)
+    def critical(self, message, *args, **kwargs):
+        self.__send_message('critical', _formatted(message, args), **kwargs)
 
-    def debug(self, message, **kwargs):
-        self.__send_message('debug', message, **kwargs)
+    def debug(self, message, *args, **kwargs):
+        self.__send_message('debug', _formatted(message, args), **kwargs)
 
-    def error(self, message, **kwargs):
-        self.__send_message('error', message, **kwargs)
+    def error(self, message, *args, **kwargs):
+        self.__send_message('error', _formatted(message, args), **kwargs)
 
-    def exception(self, message, **kwargs):
-        self.__send_message('exception', message, **kwargs)
+    def exception(self, message, *args, **kwargs):
+        self.__send_message('exception', _formatted(message, args), **kwargs)
 
-    def info(self, message, **kwargs):
-        self.__send_message('info', message, **kwargs)
+    def info(self, message, *args, **kwargs):
+        self.__send_message('info', _formatted(message, args), **kwargs)
 
-    def log(self, log_level, message, **kwargs):
-        self.__send_message('log', message, log_level=log_level, **kwargs)
+    def log(self, log_level, message, *args, **kwargs):
+        self.__send_message('log', _formatted(message, args), log_level=log_level, **kwargs)
 
-    def warning(self, message, **kwargs):
-        self.__send_message('warning', message, **kwargs)
+    def warning(self, message, *args, **kwargs):
+        self.__send_message('warning', _formatted(message, args), **kwargs)
 
-    def warn(self, message, **kwargs):
+    def warn(self, message, *args, **kwargs):
         """
         Same as warning, but in some cases we may need to use warn instead of warning
         """
-        self.__send_message('warning', message, **kwargs)
+        self.__send_message('warning', _formatted(message, args), **kwargs)
 
     def __send_message(
         self,
@@ -90,3 +100,45 @@ class DictLogger():
         ]:
             return getattr(self.logger, method_name)
         return getattr(self, method_name)
+
+
+class BlockPrintLogger():
+    """
+    The logger a block gets in runs that give it none (mage run): kwargs.get('logger') was
+    None there, so a block written for triggered runs failed on logger.info(...). Takes the
+    calls DictLogger takes and prints "LEVEL block: message" to the block's output.
+    """
+
+    def __init__(self, block_uuid: str, level: int = logging.INFO):
+        self.block_uuid = block_uuid
+        self.level = level
+
+    def _print(self, level: int, message, args, error=None, **kwargs) -> None:
+        if level < self.level:
+            return
+        print(f'{logging.getLevelName(level)} {self.block_uuid}: {_formatted(message, args)}')
+        if error is not None:
+            print(''.join(traceback.format_exception(error)), end='')
+
+    def critical(self, message, *args, **kwargs):
+        self._print(logging.CRITICAL, message, args, **kwargs)
+
+    def debug(self, message, *args, **kwargs):
+        self._print(logging.DEBUG, message, args, **kwargs)
+
+    def error(self, message, *args, **kwargs):
+        self._print(logging.ERROR, message, args, **kwargs)
+
+    def exception(self, message, *args, **kwargs):
+        self._print(logging.ERROR, message, args, **kwargs)
+
+    def info(self, message, *args, **kwargs):
+        self._print(logging.INFO, message, args, **kwargs)
+
+    def log(self, log_level, message, *args, **kwargs):
+        self._print(log_level, message, args, **kwargs)
+
+    def warning(self, message, *args, **kwargs):
+        self._print(logging.WARNING, message, args, **kwargs)
+
+    warn = warning

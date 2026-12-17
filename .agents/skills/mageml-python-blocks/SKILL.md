@@ -50,7 +50,8 @@ def test_every_order_has_a_region(output, *args) -> None:
   default)`), plus `execution_date` (the schedule's date; in `mage run` and the editor, the time the
   run starts, in UTC), `pipeline_uuid`, `block_uuid`
   and `configuration`. Read them with `.get()` and a default.
-- `print()` goes to the run's log.
+- `print()` goes to the run's log. `kwargs['logger']` logs with a level
+  (`logger.warning('%d rows without a region', n)`), in blocks and `@test` functions.
 
 ## Write the logic in the block
 

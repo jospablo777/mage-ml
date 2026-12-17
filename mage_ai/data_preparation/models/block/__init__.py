@@ -40,7 +40,7 @@ from mage_ai.cache.block import BlockCache
 from mage_ai.data.constants import InputDataType
 from mage_ai.data.tabular.models import BatchSettings
 from mage_ai.data_integrations.sources.constants import SQL_SOURCES_MAPPING
-from mage_ai.data_preparation.logging.logger import DictLogger
+from mage_ai.data_preparation.logging.logger import BlockPrintLogger, DictLogger
 from mage_ai.data_preparation.logging.logger_manager_factory import LoggerManagerFactory
 from mage_ai.data_preparation.models.block.content import hydrate_block_outputs
 from mage_ai.data_preparation.models.block.data_integration.mixins import (
@@ -2138,6 +2138,8 @@ class Block(
         if block_function is not None:
             if logger:
                 global_vars['logger'] = logger
+            elif (global_vars or {}).get('logger') is None:
+                global_vars = {**(global_vars or {}), 'logger': BlockPrintLogger(self.uuid)}
 
             track_spark = from_notebook and self.should_track_spark()
 
@@ -3579,6 +3581,8 @@ class Block(
 
         if logger and 'logger' not in global_vars:
             global_vars['logger'] = logger
+        elif global_vars.get('logger') is None:
+            global_vars = {**global_vars, 'logger': BlockPrintLogger(self.uuid)}
 
         with self._redirect_streams(
             build_block_output_stdout=build_block_output_stdout,

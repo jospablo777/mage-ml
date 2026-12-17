@@ -1,4 +1,6 @@
 import asyncio
+import contextlib
+import io
 import os
 from unittest.mock import patch
 
@@ -126,6 +128,32 @@ def test_rows(df):
 """)
             block.run_tests()
             read.assert_called_once()
+
+    def test_blocks_and_tests_get_a_logger_when_the_run_gives_none(self):
+        # mage run gave blocks no logger: kwargs['logger'].info(...) failed there and
+        # worked in triggered runs.
+        pipeline = Pipeline.create('logger pipeline', repo_path=self.repo_path)
+        block = Block.create('loader_logs', 'data_loader', self.repo_path, pipeline=pipeline)
+        with open(block.file_path, 'w') as file:
+            file.write("""import pandas as pd
+if 'data_loader' not in globals():
+    from mage_ai.data_preparation.decorators import data_loader
+@data_loader
+def load_data(*args, **kwargs):
+    kwargs['logger'].info('%d rows', 2)
+    return pd.DataFrame({'col1': [1, 2]})
+
+@test
+def test_logs(df, *args, **kwargs):
+    kwargs['logger'].info('test saw %d rows', len(df))
+""")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            block.execute_sync(global_vars={})
+            block.run_tests(global_vars={})
+
+        self.assertIn('INFO loader_logs: 2 rows', out.getvalue())
+        self.assertIn('INFO loader_logs: test saw 2 rows', out.getvalue())
 
     def test_outputs_not_stored_leave_no_variable_files(self):
         pipeline = Pipeline.create('no store pipeline', repo_path=self.repo_path)

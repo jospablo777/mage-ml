@@ -93,21 +93,25 @@ logging_config:
 Then you can run the command `mage clean-old-logs [project_path]` to clean up old logs.
 
 ### Block logging
-A logger is available in the block's context. You can use it to log messages to the block's log file. The logger is passed into
-each block as a keyword argument. You can retrieve the logger by calling `kwargs.get('logger')` within the block.
 
-Example:
+Blocks and their `@test` functions get a logger as the keyword argument `logger`. In
+triggered runs it writes to the block's log file; in `mage run` and the editor it prints
+`LEVEL block: message` to the block's output.
+
 ```python
 @data_loader
 def load_data(*args, **kwargs):
-    kwarg_logger = kwargs.get('logger')
+    logger = kwargs['logger']
 
-    kwarg_logger.info('Test logger info')
-    kwarg_logger.warning('Test logger warning')
-    kwarg_logger.error('Test logger error')
+    logger.info('%d rows from %s', 1200, 'orders')
+    logger.warning(f'{3} orders without a customer')
+    logger.error('the API returned no rows')
 
     ...
 ```
+
+Messages take logging's `%` arguments or are formatted beforehand. `print()` also goes to
+the block's output.
 
 ### Libraries' logs in block logs
 
