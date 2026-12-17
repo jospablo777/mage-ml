@@ -113,6 +113,17 @@ def normalized_environment(environment) -> Optional[Dict]:
     return normalized or None
 
 
+def _warn_unreadable(folder: str, name: str, block_uuid: str, error: Exception) -> None:
+    try:
+        with open(os.path.join(folder, PIPELINE_CONFIG_FILE), encoding='utf-8') as file:
+            mentioned = block_uuid in file.read()
+    except OSError:
+        return
+    if mentioned:
+        print(f'[WARNING] Pipeline {name} could not be read ({type(error).__name__}: '
+              f'{error}), so a change to block {block_uuid} leaves it as it was.')
+
+
 class Pipeline:
     def __init__(
         self,
@@ -845,8 +856,10 @@ class Pipeline:
                     mapping = p.widgets_by_uuid if widget else p.blocks_by_uuid
                     if block.uuid in mapping:
                         pipelines.append(p)
-                except Exception:
-                    pass
+                except Exception as error:
+                    # A pipeline that does not load is left out; say so when it names the
+                    # block, since a rename or delete then leaves that pipeline as it was.
+                    _warn_unreadable(entry.path, entry.name, block.uuid, error)
         return pipelines
 
     @classmethod
