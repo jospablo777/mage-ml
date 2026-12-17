@@ -25,7 +25,7 @@ class TestTableMySQL(DBTestCase):
             overwrite_types=overwrite_types,
         )
         self.assertEqual(
-            'CREATE TABLE `Test`.`Test` '
+            'CREATE TABLE IF NOT EXISTS `Test`.`Test` '
             '(`varchar_time` LONGTEXT NULL,`datetime_time` TIMESTAMP NULL);',
             query,
         )

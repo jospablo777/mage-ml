@@ -1,5 +1,14 @@
 # Release notes
 
+## MageML 0.9.4 (unreleased)
+
+### Fixes
+
+- MySQL exports that create the same table at once all write their rows. Each found no
+  table and ran `CREATE TABLE`, and every one but the first failed with "1050: Table ...
+  already exists": eight at once failed seven times in every round of twenty. The export
+  now creates the table if it is not there, and the others append to it (L-222).
+
 ## MageML 0.9.3 (2026-12-17)
 
 A patch release from the third round of the Linux test campaign (Ubuntu 24.04, x86_64, the
