@@ -201,7 +201,7 @@ class PipelineScheduleTests(DBTestCase):
             'test active schedule 2',
             self.repo_path,
         )
-        PipelineSchedule.create(
+        pipeline_schedule1 = PipelineSchedule.create(
             name='test active schedule 1',
             pipeline_uuid='test_active_schedule_1',
             schedule_interval='@daily',
@@ -216,7 +216,7 @@ class PipelineScheduleTests(DBTestCase):
             pipeline_uuid='test_active_schedule_2',
             schedule_interval='@daily',
         )
-        PipelineSchedule.create(
+        pipeline_schedule4 = PipelineSchedule.create(
             name='test active schedule 4',
             pipeline_uuid='test_active_schedule_2',
             schedule_interval='@daily',
@@ -229,7 +229,10 @@ class PipelineScheduleTests(DBTestCase):
         results2 = PipelineSchedule.active_schedules(
             pipeline_uuids=['test_active_schedule_2']
         )
-        results3 = PipelineSchedule.active_schedules()
+        # Of this test's triggers: another test's active ones may be there (L-175).
+        ours = {pipeline_schedule1.id, pipeline_schedule2.id, pipeline_schedule3.id,
+                pipeline_schedule4.id}
+        results3 = [r for r in PipelineSchedule.active_schedules() if r.id in ours]
         self.assertEqual(set([r.id for r in results1]), set([pipeline_schedule2.id]))
         self.assertEqual(set([r.id for r in results2]), set([pipeline_schedule3.id]))
         self.assertEqual(

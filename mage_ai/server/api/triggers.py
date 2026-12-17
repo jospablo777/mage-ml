@@ -23,6 +23,9 @@ class ApiTriggerPipelineHandler(BaseHandler):
 
     @safe_db_query
     def post(self, pipeline_schedule_id, token: str = None):
+        # The route takes any word: text failed in int() and answered 500.
+        if not str(pipeline_schedule_id).isdigit():
+            raise ApiError(ApiError.RESOURCE_NOT_FOUND)
         pipeline_schedule = PipelineSchedule.get_by_id(int(pipeline_schedule_id))
         if not pipeline_schedule:
             raise ApiError(ApiError.RESOURCE_NOT_FOUND)

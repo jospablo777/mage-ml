@@ -100,6 +100,25 @@ class DuckDBNullableIntegersTest(TestCase):
         for name in ('amount', 'name'):
             self.assertEqual(frame[name].dtype, default[name].dtype)
 
+    def test_zoned_timestamps_are_in_utc_whatever_the_session_zone(self):
+        # DuckDB hands TIMESTAMPTZ rows over in the session's zone, the host's own by
+        # default: the same SQL block gave other wall-clock times on another machine.
+        self.client.execute("SET TimeZone = 'America/Costa_Rica'")
+        query = """
+            SELECT * FROM (VALUES
+                (TIMESTAMPTZ '2024-01-01 12:00:00+00'), (NULL)
+            ) t(happened_at)
+        """
+
+        default = self.client.load(query, verbose=False)
+        frame = self.client.load(query, verbose=False, nullable_integers=True)
+
+        self.assertEqual(str(default['happened_at'].dtype), 'datetime64[us, UTC]')
+        self.assertEqual(frame['happened_at'].dtype, default['happened_at'].dtype)
+        self.assertEqual(frame['happened_at'][0], pd.Timestamp('2024-01-01 12:00:00', tz='UTC'))
+        self.assertEqual(frame['happened_at'][0].hour, 12)
+        self.assertTrue(pd.isna(frame['happened_at'][1]))
+
 
 class DuckDBRawStatementsTest(TestCase):
     """A raw SQL block's statements load without pandas.read_sql (I-1064)."""

@@ -102,6 +102,19 @@ class BaseHandler(tornado.web.RequestHandler):
         key = camel_to_snake_case(self.model_class.__name__) + 's'
         self.write({key: [m.to_dict() for m in models]})
 
+    @staticmethod
+    def json_object(body, what: str) -> dict:
+        """body parsed as a JSON object; anything else is a 400 that says what it got."""
+        try:
+            parsed = json.loads(body)
+        except (ValueError, UnicodeDecodeError) as error:
+            raise ApiError(dict(ApiError.RESOURCE_INVALID, message=(
+                f'{what} is not JSON: {error}.')))
+        if not isinstance(parsed, dict):
+            raise ApiError(dict(ApiError.RESOURCE_INVALID, message=(
+                f'{what} is a JSON object, not {type(parsed).__name__}.')))
+        return parsed
+
     def get_payload(self):
         key = ''
         if self.model_class:
@@ -110,9 +123,14 @@ class BaseHandler(tornado.web.RequestHandler):
         payload = {}
         body = self.request.body
         if body:
-            payload = json.loads(self.request.body)
+            # Odd bodies are a 400: json.loads, .get on a list and a member that is not an
+            # object answered 500 with the traceback (Linux campaign).
+            payload = self.json_object(body, 'The body')
             if key != '':
-                payload = payload.get(key, {})
+                payload = payload.get(key) or {}
+                if not isinstance(payload, dict):
+                    raise ApiError(dict(ApiError.RESOURCE_INVALID, message=(
+                        f'{key} in the body is a JSON object, not {type(payload).__name__}.')))
             for key in self.datetime_keys:
                 if payload.get(key) is not None:
                     payload[key] = dateutil.parser.parse(payload[key])
@@ -237,17 +255,27 @@ class EditorMixin(SignedInMixin):
 
 
 class BaseDetailHandler(BaseHandler):
+    def get_model(self, model_id):
+        """The record, or a 404: an id that is not a number failed in int(), and a record
+        that is not there failed on None, both answering 500 (Linux campaign)."""
+        model = None
+        if str(model_id).isdigit():
+            model = self.model_class.get_by_id(int(model_id))
+        if model is None:
+            raise ApiError(ApiError.RESOURCE_NOT_FOUND)
+        return model
+
     def get(self, model_id, **kwargs):
-        model = self.model_class.get_by_id(int(model_id))
+        model = self.get_model(model_id)
         self.write_model(model, **kwargs)
 
     def put(self, model_id, payload=None):
-        model = self.model_class.get_by_id(int(model_id))
+        model = self.get_model(model_id)
         payload = payload or self.get_payload()
         model.update(**payload)
         self.write_model(model)
 
     def delete(self, model_id):
-        model = self.model_class.get_by_id(int(model_id))
+        model = self.get_model(model_id)
         model.delete()
         self.write_model(model)

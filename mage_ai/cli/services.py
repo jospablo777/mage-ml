@@ -323,7 +323,7 @@ def _run_spark_service(project: str, name: str, env: str, pipeline_uuid: str) ->
         raise typer.Exit(code=1)
     typer.echo(f'{name} runs {pipeline_uuid} on {values["MAGE_SPARK_REMOTE"]} (environment '
                f'{env}); Ctrl+C stops it, and the next run continues from the checkpoint.')
-    run_on_spark(os.path.abspath(project), pipeline_uuid, values['MAGE_SPARK_REMOTE'],
+    run_on_spark(os.path.realpath(project), pipeline_uuid, values['MAGE_SPARK_REMOTE'],
                  values['MAGE_SPARK_CHECKPOINT'], dict(os.environ, **values))
 
 

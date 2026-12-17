@@ -80,3 +80,27 @@ class FreshDatabaseTest(unittest.TestCase):
         missing = mage('approvals', 'not_a_project')
         self.assertIn('not a MageML project', missing.stdout + missing.stderr)
         self.assertEqual(missing.returncode, 2)
+
+    def test_run_record_commands_in_a_project_whose_server_never_started(self):
+        """`mage golden record`, `golden compare`, `preview`, `run-diff` and `reproduce`
+        failed with SQLAlchemy's traceback "no such table: pipeline_run" (Linux campaign,
+        CLI odd input rerun in stage 3)."""
+        work = Path(tempfile.mkdtemp(prefix='fresh_db_'))
+        self.addCleanup(shutil.rmtree, work, True)
+        env = dict(os.environ, MAGE_DATA_DIR=str(work / 'data'),
+                   MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{work}/mage.db',
+                   DISABLE_AUTO_BROWSER_OPEN='1', PYTHONPATH=str(ROOT), COLUMNS='120')
+        env.pop('ENV', None)
+
+        def mage(*args):
+            return subprocess.run([sys.executable, '-m', 'mage_ai.cli.main', *args], cwd=work,
+                                  env=env, capture_output=True, text=True, timeout=300)
+
+        self.assertEqual(mage('init', 'demo').returncode, 0)
+        for command in (['golden', 'record'], ['golden', 'compare'], ['preview']):
+            result = mage(*command, 'demo', 'example_pipeline')
+            output = result.stdout + result.stderr
+            self.assertNotIn('no such table', output, command)
+            self.assertNotIn('Traceback', output, command)
+            self.assertIn('example_pipeline', output, command)
+        self.assertIn('pipeline_run', tables(work / 'mage.db'))

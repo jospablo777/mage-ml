@@ -25,7 +25,8 @@ To set up the PostgreSQL source, provide the following connection parameters:
 
 | Key                 | Description                                                                                      | Sample Value |
 | ------------------- | ------------------------------------------------------------------------------------------------ | ------------ |
-| `batch_fetch_limit` | Number of rows to fetch per batch (default is 50,000). Adjust if your instance has sufficient memory. | `50000`      |
+| `batch_fetch_limit` | Number of rows to fetch per batch (default is 50,000). Each batch is a query from the last bookmark; see [Batches](#batches). | `50000`      |
+| `logical_poll_total_seconds` | `LOG_BASED` streams: seconds a sync waits without a change before it stops (default 60). From PostgreSQL 14 a sync waits up to an hour, or this long when longer, for the changes committed before it started; see [How the source reads](#how-the-source-reads). | `60` |
 
 <br/>
 
@@ -41,15 +42,16 @@ same settings:
 | `filter_schemas` with one schema | `schema` (the source reads one schema; several are refused by name) |
 | `ssl` on | `sslmode: require` |
 
-A MageML name given as well wins. The tap's tuning of its own reads (`itersize`,
-`logical_poll_total_seconds`, `max_run_seconds`, `break_at_end_lsn`) is not needed and not
-read.
+A MageML name given as well wins. `logical_poll_total_seconds` is read under the same name.
+The tap's other tuning of its own reads (`itersize`, `max_run_seconds`, `break_at_end_lsn`)
+is not needed and not read.
 
 ## How the source reads
 
 The source runs on the engine (`mage-service`), installed with
 `uv pip install "mage-ml[integrations]"` (Linux x86_64 and aarch64, macOS on Apple
-silicon). Its output is, line for line, what MageML's Python program wrote, which it
+silicon). Its output is, line for line, what MageML's Python program wrote (but for the
+exact-number format of `numeric` and `decimal` columns, below), which it
 replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 columns
 (PostgreSQL 17 in Docker, Apple silicon):
 
@@ -74,6 +76,25 @@ replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 colum
   as objects); the Python source's sample failed on `uuid` and `bytea` columns.
 - `LOG_BASED` streams: see
   [How log-based replication works](#how-log-based-replication-works).
+
+### Batches
+
+An `INCREMENTAL` stream reads in batches of `batch_fetch_limit` rows, each a query ordered
+by the replication key from the last bookmark. With key properties, a batch after the first
+continues after the last row of the one before (the replication key, then the keys), so a
+row updated during the run moves no other row out of a batch; an index on the replication
+key then serves each batch from its start (a late batch of 2,000,000 rows: 14 ms, against
+160 ms at an offset). Without an index on the replication key,
+each batch reads the whole table, so a smaller batch multiplies the time; memory hardly
+depends on it. A PostgreSQL to PostgreSQL pipeline of 10,000,000 rows on one machine:
+
+| Batch | Index on the key | Time | Memory of the server and its processes |
+| --- | --- | --- | --- |
+| 50,000 (default) | no | 197 s | 1.31 GB |
+| 10,000 | no | 910 s | 1.29 GB |
+| 10,000 | yes | 427 s | 1.29 GB |
+
+Every row arrived once in each, and 1,000,000 rows peaked at 1.27 GB too.
 
 ## Change Data Capture (CDC)
 
@@ -198,6 +219,9 @@ replication method.
 
 #### How log-based replication works
 
+- Discovery gives `numeric` and `decimal` columns `"format": "decimal"` beside their
+  `number` type: the PostgreSQL destination makes such a column `numeric` in a new table,
+  so the copy keeps every digit; other destinations treat it as any number.
 - The first sync reads the whole table (with a replication key, as an `INCREMENTAL`
   stream) and bookmarks the slot's confirmed position as `lsn`. Each later sync reads the
   changes after the bookmark: inserts and updates, and deletes, which have
@@ -206,8 +230,10 @@ replication method.
 - A sync confirms to PostgreSQL only the bookmark it starts from, which the previous sync
   completed. If a destination fails, the next sync reads the same changes again.
 - From PostgreSQL 14, a sync stops as soon as it has read the changes committed before it
-  started. Older versions stop after `logical_poll_total_seconds` (default 60) without a
-  change.
+  started, however long the server takes to send them, up to an hour without a change
+  (`logical_poll_total_seconds` when longer): PostgreSQL decodes a transaction whole before
+  it sends any of its changes, and again for each new connection. Older versions stop after
+  `logical_poll_total_seconds` (default 60) without a change.
 - With unique constraints and the `UPDATE` conflict method, the destination keeps the
   last change of each key in a batch. A delete marks the row as deleted and keeps its
   values. When an update changes the stream's key, the row of the old key is marked as

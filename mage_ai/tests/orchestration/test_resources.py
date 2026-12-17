@@ -202,7 +202,17 @@ class AdmissionTest(DBTestCase):
             scheduler.start(should_schedule=False)
             scheduler.schedule()
         run.refresh()
+        # What this test's block runs hold is let go after it: queued, they held CPUs and
+        # memory that another test of the class then found taken (L-175).
+        self.addCleanup(self.release, run)
         return run.block_runs[0]
+
+    def release(self, run):
+        for block_run in BlockRun.query.filter(BlockRun.pipeline_run_id == run.id):
+            if block_run.status in (BlockRun.BlockRunStatus.QUEUED,
+                                    BlockRun.BlockRunStatus.RUNNING,
+                                    BlockRun.BlockRunStatus.INITIAL):
+                block_run.update(status=BlockRun.BlockRunStatus.COMPLETED)
 
     def reschedule(self, block_run):
         block_run.pipeline_run.refresh()

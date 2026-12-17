@@ -296,6 +296,24 @@ class AppProxyTest(AsyncHTTPTestCase, DBTestCase):
         self.assertIn('403', str(refused.exception))
 
 
+    @gen_test(timeout=30)
+    async def test_a_websocket_from_an_origin_of_mage_allowed_origins_opens(self):
+        """
+        Tornado lets an Origin that matches the Host through by itself; check_origin decides
+        the others, such as a UI behind a proxy listed in MAGE_ALLOWED_ORIGINS. A check that
+        refused every origin passed the tests, whose origins were the server's own or another
+        site's (mutation testing, Linux campaign).
+        """
+        listed = 'https://mage.example.com'
+        with mock.patch.dict('os.environ', {'MAGE_ALLOWED_ORIGINS': listed}):
+            connection = await self.socket(self.viewer, origin=listed)
+            opened = json.loads(await connection.read_message())
+            self.assertEqual(opened['opened'], '/apps/sales_app/socket')
+            connection.close()
+        with self.assertRaises(Exception) as refused:
+            await self.socket(self.viewer, origin=listed)
+        self.assertIn('403', str(refused.exception))
+
 class AppManagerTest(DBTestCase):
     def setUp(self):
         super().setUp()

@@ -49,6 +49,41 @@ class VersionControlCommandsTest(unittest.TestCase):
         self.assertFalse(os.path.exists(marker))
 
 
+    def test_a_file_named_with_a_space_or_a_quote_is_one_path(self):
+        # Names went into a command string that shlex split: "my notes.txt" was two paths,
+        # and a quote made "No closing quotation" (Linux campaign, L-158).
+        for name in ('my notes.txt', "it's.txt"):
+            with self.subTest(name=name):
+                path = os.path.join(self.repo, name)
+                with open(path, 'w') as file:
+                    file.write('first\n')
+                git(self.repo, 'add', name)
+                git(self.repo, 'commit', '-q', '-m', f'add {name}')
+                with open(path, 'w') as file:
+                    file.write('second\n')
+                vc_file = models.File(name=name, project=self.project)
+                vc_file.detail()
+                self.assertIn('+second', '\n'.join(vc_file.diff))
+                self.assertIn(name, models.File(name=name, project=self.project).diff_stats())
+                vc_file.create()
+                self.assertIn(name, git(self.repo, 'diff', '--cached', '--name-only'))
+                git(self.repo, 'reset', '-q', '--', name)
+                vc_file.delete()
+                with open(path) as file:
+                    self.assertEqual(file.read(), 'first\n')
+
+    def test_a_branch_named_with_a_space_is_one_name(self):
+        with open(os.path.join(self.repo, 'a.txt'), 'w') as file:
+            file.write('a\n')
+        git(self.repo, 'add', 'a.txt')
+        git(self.repo, 'commit', '-q', '-m', 'a')
+        current = git(self.repo, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
+        branch = models.Branch(name=f'-D {current}', project=self.project)
+        branch.create()
+        # One branch of that name, or a refusal by git; never "-D" read as an option.
+        self.assertIn(current, git(self.repo, 'branch', '--format=%(refname:short)'))
+
+
 class VersionControlProjectNameTest(unittest.TestCase):
     def test_a_project_is_a_folder_of_the_base_path(self):
         """POST /api/version_control_projects with uuid "../x" ran `git init` in a folder

@@ -17,13 +17,15 @@ class UserOperationTests(BaseApiTestCase):
         Role.create_default_roles()
 
     async def test_execute_create(self):
+        # Counted against what is there: another test's users may be (L-175).
+        count = User.query.count()
         email = self.faker.email()
         response = await self.base_test_execute_create(dict(
             email=email,
             password='water_lightning',
             password_confirmation='water_lightning',
             roles_new=[Role.get_role('Owner').id],
-        ))
+        ), after_create_count=count + 1, before_create_count=count)
         self.assertEqual(User.get_by_id(response['user']['id']).email, email)
 
     async def test_execute_create_unauthorized(self):

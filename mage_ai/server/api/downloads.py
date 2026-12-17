@@ -59,16 +59,31 @@ class ApiDownloadHandler(BaseHandler):
 
         repo_path = get_repo_path(user=user)
 
-        pipeline = Pipeline.get(pipeline_uuid, repo_path=repo_path)
+        # A pipeline, block or run that is not there answered 500 with the traceback, and
+        # the pipeline's error named the server's repository path.
+        from mage_ai.data_preparation.models.errors import PipelineNotFoundError
+
+        try:
+            pipeline = Pipeline.get(pipeline_uuid, repo_path=repo_path)
+        except PipelineNotFoundError:
+            return self.refuse(404, f'Pipeline {pipeline_uuid} does not exist.')
         block = pipeline.get_block(block_uuid)
+        if block is None:
+            return self.refuse(
+                404, f'Block {block_uuid} does not exist in pipeline {pipeline_uuid}.',
+            )
         pipeline_run_id = self.get_argument('pipeline_run_id', None)
         execution_partition = None
         if pipeline_run_id is not None:
-            pipeline_run = PipelineRun.get_by_id(pipeline_run_id)
+            pipeline_run = None
+            if str(pipeline_run_id).isdigit():
+                pipeline_run = PipelineRun.get_by_id(int(pipeline_run_id))
+            # A run of another pipeline has no outputs of this one.
+            if pipeline_run is None or pipeline_run.pipeline_uuid != pipeline.uuid:
+                return self.refuse(
+                    404, f'Pipeline {pipeline_uuid} has no run {pipeline_run_id}.',
+                )
             execution_partition = pipeline_run.execution_partition
-
-        if block is None:
-            raise Exception(f'Block {block_uuid} does not exist in pipeline {pipeline_uuid}')
 
         tables = block.get_outputs(
             execution_partition=execution_partition,

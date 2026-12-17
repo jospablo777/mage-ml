@@ -58,8 +58,22 @@ class DatabaseResource(BaseResource):
 
         query = self.model_class.query
 
+        # Columns only, a value list as IN: each name went to getattr(Model, name) == value,
+        # so another name answered 500 and a column, whose value comes as a list, failed in
+        # the driver.
+        from sqlalchemy import inspect as sa_inspect
+
+        columns = sorted(a.key for a in sa_inspect(self.model_class).mapper.column_attrs)
         for key, value in query_parameters.items():
-            query = query.filter(getattr(self.model_class, key) == value)
+            if key not in columns:
+                error = ApiError.RESOURCE_INVALID.copy()
+                error.update(message=(
+                    f'Filter by a column ({", ".join(columns)}), not {str(key)[:40]!r}.'
+                ))
+                raise ApiError(error)
+            column = getattr(self.model_class, key)
+            values = value if isinstance(value, list) else [value]
+            query = query.filter(column.in_(values) if len(values) != 1 else column == values[0])
 
         parent_model = kwargs.get('parent_model')
         if parent_model and self.parent_resource():
@@ -72,8 +86,35 @@ class DatabaseResource(BaseResource):
         return query
 
     @classmethod
+    def refuse_relationships(cls, payload) -> None:
+        """
+        A relationship (a permission's role, a role's permissions) is records of its own, not
+        a value: set from a payload, SQLAlchemy raised on the JSON it got ('str' object has
+        no attribute '_sa_instance_state') and the write answered 500 (Linux campaign,
+        L-129). Resources that take one through its ids pop it, or pass the records.
+        """
+        from sqlalchemy import inspect as sa_inspect
+
+        def records(value) -> bool:
+            # What a resource built itself (UserResource's roles_new), not a request's JSON.
+            items = value if isinstance(value, (list, tuple)) else [value]
+            return value is not None and all(
+                hasattr(item, '_sa_instance_state') for item in items)
+
+        names = {r.key for r in sa_inspect(cls.model_class).mapper.relationships}
+        found = sorted(k for k, v in (payload or {}).items() if k in names and not records(v))
+        if found:
+            error = ApiError.RESOURCE_INVALID.copy()
+            error.update(message=(
+                f'{", ".join(found)} cannot be set here: '
+                f'{"they are" if len(found) > 1 else "it is"} records of their own.'
+            ))
+            raise ApiError(error)
+
+    @classmethod
     @safe_db_query
     def create(self, payload, user, **kwargs):
+        self.refuse_relationships(payload)
         parent_model = kwargs.get('parent_model')
         column_name = None
         parent_class = None
@@ -155,8 +196,34 @@ class DatabaseResource(BaseResource):
 
             raise err
 
+    def keep_primary_key(self, payload) -> dict:
+        """
+        The payload without the record's own id, which pages send back with the rest; another
+        id is a 400. A trigger's update renumbered it, and on SQLite, which does not hold
+        foreign keys by default, its runs were left on the old number (Linux campaign, L-138).
+        """
+        from sqlalchemy import inspect as sa_inspect
+
+        keys = [c.key for c in sa_inspect(self.model_class).mapper.primary_key]
+        payload = dict(payload)
+        for key in keys:
+            if key not in payload:
+                continue
+            value = payload.pop(key)
+            current = getattr(self.model, key, None)
+            if value != current and not (
+                isinstance(value, str) and value.strip().isdigit() and
+                isinstance(current, int) and int(value) == current
+            ):
+                error = ApiError.RESOURCE_INVALID.copy()
+                error.update(message=f'{key} cannot be changed.')
+                raise ApiError(error)
+        return payload
+
     @safe_db_query
     def update(self, payload, **kwargs):
+        self.refuse_relationships(payload)
+        payload = self.keep_primary_key(payload)
         for k, v in payload.items():
             setattr(self.model, k, v)
         self.update_associated_resources(payload, **kwargs)

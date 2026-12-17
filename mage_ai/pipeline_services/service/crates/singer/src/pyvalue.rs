@@ -27,9 +27,22 @@ pub enum PyValue {
 impl PyValue {
     /// Reads one JSON value (surrounding whitespace allowed).
     pub fn parse(text: &str) -> Result<PyValue, SingerError> {
+        Self::parse_with(text, false)
+    }
+
+    /// [`PyValue::parse`], with a number a float cannot hold (more significant digits than
+    /// a float keeps, as `1234567890123456.78`, or past its range) kept as a
+    /// [`PyValue::Decimal`] of its text instead of rounded: for destinations that write the
+    /// text, so a `numeric` column gets every digit.
+    pub fn parse_exact(text: &str) -> Result<PyValue, SingerError> {
+        Self::parse_with(text, true)
+    }
+
+    fn parse_with(text: &str, exact: bool) -> Result<PyValue, SingerError> {
         let mut parser = Parser {
             bytes: text.as_bytes(),
             at: 0,
+            exact,
         };
         parser.skip_space();
         let value = parser.value(0)?;
@@ -363,6 +376,63 @@ pub fn decimal_string(negative: bool, digits: &str, exponent: i64) -> String {
     if negative { format!("-{body}") } else { body }
 }
 
+/// Whether `value`, the float a JSON number's `text` reads as, is that number: a text of 15
+/// significant digits or fewer always is; a longer one is when the float's shortest digits
+/// are its digits.
+fn holds(text: &str, value: f64) -> bool {
+    significant_digits(text) <= 15 || decimal_parts(text) == decimal_parts(&float_repr(value))
+}
+
+/// The mantissa of a decimal number's text (before any exponent), without its sign.
+fn mantissa(text: &str) -> &str {
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    unsigned
+        .find(['e', 'E'])
+        .map_or(unsigned, |at| &unsigned[..at])
+}
+
+/// How many significant digits a decimal number's text has: its digits from the first
+/// that is not zero to the last that is not zero.
+fn significant_digits(text: &str) -> usize {
+    let digits = mantissa(text).bytes().filter(u8::is_ascii_digit);
+    let mut count = 0;
+    let mut since_last = 0;
+    for digit in digits {
+        if count == 0 && digit == b'0' {
+            continue;
+        }
+        count += 1;
+        since_last = if digit == b'0' { since_last + 1 } else { 0 };
+    }
+    count - since_last
+}
+
+/// A decimal number's text as its sign, its significant digits and where the decimal point
+/// goes: the value is `0.digits` times ten to the `point`. Zero is `(false, "", 0)`.
+fn decimal_parts(text: &str) -> (bool, String, i64) {
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let exponent = unsigned
+        .find(['e', 'E'])
+        .map_or(0, |at| unsigned[at + 1..].parse::<i64>().unwrap_or(0));
+    let mantissa = mantissa(text);
+    let whole = mantissa
+        .split_once('.')
+        .map_or(mantissa, |(whole, _)| whole);
+    let all: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let leading = all.len() - all.trim_start_matches('0').len();
+    let digits = all.trim_start_matches('0').trim_end_matches('0');
+    if digits.is_empty() {
+        return (false, String::new(), 0);
+    }
+    let point =
+        i64::try_from(whole.len()).unwrap_or(i64::MAX) - i64::try_from(leading).unwrap_or(i64::MAX);
+    (
+        text.starts_with('-'),
+        digits.to_string(),
+        point.saturating_add(exponent),
+    )
+}
+
 pub fn float_str(f: f64) -> String {
     if f.is_nan() {
         return "nan".into();
@@ -471,6 +541,8 @@ const MAX_DEPTH: usize = 512;
 struct Parser<'a> {
     bytes: &'a [u8],
     at: usize,
+    /// Numbers a float cannot hold are read as their text ([`PyValue::parse_exact`]).
+    exact: bool,
 }
 
 impl Parser<'_> {
@@ -611,9 +683,11 @@ impl Parser<'_> {
         }
         let text = std::str::from_utf8(&self.bytes[start..self.at]).expect("ASCII");
         if float {
-            text.parse::<f64>()
-                .map(PyValue::Float)
-                .map_err(|_| self.error("a number"))
+            let value = text.parse::<f64>().map_err(|_| self.error("a number"))?;
+            if self.exact && !(value.is_finite() && holds(text, value)) {
+                return Ok(PyValue::Decimal(text.to_string()));
+            }
+            Ok(PyValue::Float(value))
         } else {
             let digits = &text[usize::from(negative)..];
             Ok(PyValue::Int(if negative && digits != "0" {
@@ -706,6 +780,77 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Numbers a float cannot hold keep their digits when read exactly; the others are
+    /// floats, as Python's json reads them. A plain read is as before.
+    #[test]
+    fn exact_reads_keep_the_digits_a_float_cannot_hold() {
+        let kept = [
+            "1234567890123456.78",
+            "9999999999999999.99",
+            "12345678901234567890.1234567890",
+            "-0.12345678901234567891",
+            "1e400",
+            "1.00000000000000000001",
+        ];
+        for text in kept {
+            assert_eq!(
+                PyValue::parse_exact(text).unwrap(),
+                PyValue::Decimal(text.into()),
+                "{text}"
+            );
+            assert!(
+                matches!(PyValue::parse(text).unwrap(), PyValue::Float(_)),
+                "{text}"
+            );
+        }
+        let floats = [
+            ("0.1", 0.1),
+            ("2.50", 2.5),
+            ("-0.07", -0.07),
+            ("1e-30", 1e-30),
+            ("1.7976931348623157e308", f64::MAX),
+            ("0.30000000000000004", 0.300_000_000_000_000_04),
+            ("12345678901234567000.0", 1.234_567_890_123_456_7e19),
+            ("123456789012345.6", 123_456_789_012_345.6),
+        ];
+        for (text, value) in floats {
+            assert_eq!(
+                PyValue::parse_exact(text).unwrap(),
+                PyValue::Float(value),
+                "{text}"
+            );
+        }
+        // Integers keep their digits in both reads.
+        assert_eq!(
+            PyValue::parse_exact("123456789012345678901234567890").unwrap(),
+            PyValue::Int("123456789012345678901234567890".into())
+        );
+        let record = PyValue::parse_exact(r#"{"a": [1.5, 1234567890123456.78]}"#).unwrap();
+        assert_eq!(
+            record.get("a"),
+            Some(&PyValue::List(vec![
+                PyValue::Float(1.5),
+                PyValue::Decimal("1234567890123456.78".into())
+            ]))
+        );
+    }
+
+    #[test]
+    fn significant_digits_and_decimal_parts() {
+        assert_eq!(significant_digits("0.000120"), 2);
+        assert_eq!(significant_digits("100"), 1);
+        assert_eq!(significant_digits("-1.0e5"), 1);
+        assert_eq!(significant_digits("0"), 0);
+        assert_eq!(decimal_parts("0.07"), (false, "7".into(), -1));
+        assert_eq!(decimal_parts("-123.450"), (true, "12345".into(), 3));
+        assert_eq!(decimal_parts("1e+16"), (false, "1".into(), 17));
+        assert_eq!(decimal_parts("0.0"), (false, String::new(), 0));
+        assert_eq!(
+            decimal_parts("12345678901234567000.0"),
+            decimal_parts("1.2345678901234567e+19")
+        );
+    }
 
     /// `str()` of every fixture value: lists and dicts as `repr()`.
     #[test]

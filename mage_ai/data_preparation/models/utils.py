@@ -468,6 +468,10 @@ def serialize_columns(df: pd.DataFrame, column_types: Dict) -> pd.DataFrame:
 
 def cast_column_types(df: pd.DataFrame, column_types: Dict):
     for column, column_type in column_types.items():
+        # The columns the frame has: a wide output's sample keeps 1,000 of them, and each
+        # other one printed a KeyError traceback, at each read (Linux campaign, L-172).
+        if df is not None and column not in df.columns:
+            continue
         if column_type in CAST_TYPE_COLUMN_TYPES:
             try:
                 if df is None or df.empty:
@@ -480,6 +484,8 @@ def cast_column_types(df: pd.DataFrame, column_types: Dict):
 
 def cast_column_types_polars(df: pl.DataFrame, column_types: Dict):
     for column, column_type in column_types.items():
+        if df is not None and column not in df.columns:
+            continue
         if column_type in POLARS_CAST_TYPE_COLUMN_TYPES:
             try:
                 if df is None or df.is_empty():

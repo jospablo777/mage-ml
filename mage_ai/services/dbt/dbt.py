@@ -1,4 +1,7 @@
+import time
 from datetime import datetime, timedelta
+from typing import Dict, List, Optional, Union
+
 from mage_ai.services.dbt.config import DbtConfig
 from mage_ai.services.dbt.constants import (
     DBT_CLOUD_BASE_URL,
@@ -6,8 +9,6 @@ from mage_ai.services.dbt.constants import (
     DbtCloudJobRunStatus,
 )
 from mage_ai.shared.http_client import HttpClient
-from typing import Dict, List, Optional, Union
-import time
 
 
 class DbtCloudClient(HttpClient):
@@ -137,6 +138,7 @@ class DbtCloudClient(HttpClient):
             method='POST',
             payload=dict(
                 cause=cause,
+                git_branch=git_branch,
                 git_sha=git_sha,
                 schema_override=schema_override,
                 dbt_version_override=dbt_version_override,

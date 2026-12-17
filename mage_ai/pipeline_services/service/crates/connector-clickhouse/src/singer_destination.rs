@@ -669,7 +669,29 @@ impl SingerClickHouse {
     }
 }
 
+/// A column type without its `Nullable(...)`, and whether it had one.
+fn without_nullable(kind: &str) -> (&str, bool) {
+    kind.strip_prefix("Nullable(")
+        .and_then(|inner| inner.strip_suffix(')'))
+        .map_or((kind, false), |inner| (inner, true))
+}
+
+/// Whether a number column of the stream (`Float64`) writes into a `Decimal` column made
+/// beforehand, of the same nullability: the numbers are sent with every digit
+/// ([`SdkWriter::exact_numbers`]), which ClickHouse reads into the column's scale.
+fn decimal_takes_numbers(have: &str, wanted: &str) -> bool {
+    let (have, have_null) = without_nullable(have);
+    let (wanted, wanted_null) = without_nullable(wanted);
+    have_null == wanted_null && wanted == "Float64" && have.starts_with("Decimal(")
+}
+
 impl SdkWriter for SingerClickHouse {
+    /// Values are sent as text (`write_value`): a number a float cannot hold keeps its
+    /// digits, for a `Decimal` column made beforehand.
+    fn exact_numbers(&self) -> bool {
+        true
+    }
+
     /// The URL's options left out, once (as the Python driver ignored them).
     fn notices(&mut self) -> Vec<String> {
         std::mem::take(&mut self.url.notes)
@@ -722,6 +744,7 @@ impl SdkWriter for SingerClickHouse {
                 Some((_, have))
                     if *name == VERSION_COLUMN
                         && have.trim_start_matches("Nullable(").starts_with("Int") => {}
+                Some((_, have)) if decimal_takes_numbers(have, kind) => {}
                 Some((_, have)) if have != kind => {
                     return Err(invalid(format!(
                         "Altering columns is not supported. Column '{}.{name}' is {have}, \
@@ -825,6 +848,29 @@ impl SdkWriter for SingerClickHouse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_decimal_column_takes_a_number_column_of_the_same_nullability() {
+        assert!(decimal_takes_numbers("Decimal(18, 2)", "Float64"));
+        assert!(decimal_takes_numbers(
+            "Nullable(Decimal(76, 30))",
+            "Nullable(Float64)"
+        ));
+        assert!(!decimal_takes_numbers(
+            "Decimal(18, 2)",
+            "Nullable(Float64)"
+        ));
+        assert!(!decimal_takes_numbers(
+            "Nullable(Decimal(18, 2))",
+            "Float64"
+        ));
+        assert!(!decimal_takes_numbers("Decimal(18, 2)", "Int64"));
+        assert!(!decimal_takes_numbers(
+            "Nullable(Decimal(18, 2))",
+            "Nullable(String)"
+        ));
+        assert!(!decimal_takes_numbers("Float32", "Float64"));
+    }
 
     #[test]
     fn urls_read_as_sqlalchemy_reads_them() {

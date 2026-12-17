@@ -86,6 +86,29 @@ class CgroupsTest(unittest.TestCase):
         with patch.object(cgroups, 'oom_kills', return_value=2):
             self.assertIn('may run out of memory', scheduler._crash_cause(dict(oom_kills=2)))
 
+    def test_a_block_that_died_on_a_full_disk_says_so(self):
+        # Two soak runs failed "may run out of memory" while /dev/shm, which held the
+        # project's data, was full: their processes could not start (L-216).
+        from mage_ai.orchestration import pipeline_scheduler_original as scheduler
+
+        with patch.object(cgroups, 'oom_kills', return_value=2):
+            message = scheduler._crash_cause(dict(oom_kills=2, disk_full='/data/mage'))
+        self.assertIn('the disk that holds /data/mage was full', message)
+        self.assertNotIn('memory', message)
+
+    def test_a_crash_records_a_full_disk(self):
+        from collections import namedtuple
+
+        from mage_ai.orchestration import pipeline_scheduler_original as scheduler
+
+        usage = namedtuple('usage', 'total used free')
+        with patch('shutil.disk_usage', return_value=usage(100 * GiB, 100 * GiB, 10 * 2**20)):
+            self.assertEqual(scheduler._full_disk('/data/mage'), '/data/mage')
+        with patch('shutil.disk_usage', return_value=usage(100 * GiB, 50 * GiB, 50 * GiB)):
+            self.assertIsNone(scheduler._full_disk('/data/mage'))
+        with patch('shutil.disk_usage', side_effect=OSError('gone')):
+            self.assertIsNone(scheduler._full_disk('/data/mage'))
+
 
 class CpuLimitTest(CgroupsTest):
     """A CPU quota (docker --cpus, a Kubernetes CPU limit, systemd's CPUQuota) leaves the

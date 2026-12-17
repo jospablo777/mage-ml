@@ -128,13 +128,17 @@ def test_128_bit_integers_are_exact(duckdb_client):
     assert exact['c_uhuge'].tolist() == [2**64 - 1, 2**128 - 1, None]
 
 
-@pytest.mark.parametrize('mode', ['exact_types', 'polars'])
+@pytest.mark.parametrize('mode', ['default', 'exact_types', 'nullable_integers', 'polars'])
 def test_zoned_timestamps_are_in_utc(duckdb_client, mode):
-    """DuckDB exports TIMESTAMPTZ in the session time zone."""
+    """
+    DuckDB exports TIMESTAMPTZ in the session time zone. nullable_integers is the load of
+    SQL blocks.
+    """
     duckdb_client.conn.execute("SET TimeZone = 'Asia/Kathmandu'")
 
     frame = duckdb_client.load(
-        'SELECT c_timestamptz FROM src WHERE id = 3', verbose=False, **MODES[mode],
+        'SELECT c_timestamptz FROM src WHERE id = 3', verbose=False,
+        **dict(MODES, nullable_integers=dict(nullable_integers=True))[mode],
     )
 
     value = canonical(frame['c_timestamptz'][0])

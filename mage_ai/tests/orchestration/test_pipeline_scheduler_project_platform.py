@@ -171,6 +171,10 @@ class PipelineSchedulerProjectPlatformTests(ProjectPlatformMixin, DBTestCase):
                 'mage_ai.data_preparation.models.pipeline.project_platform_activated',
                 lambda: True,
             ):
+                # Only this test's triggers are active: check_sla reads every active one,
+                # and another test's were left (L-175).
+                PipelineRun.query.delete()
+                PipelineSchedule.query.delete()
                 pipeline_schedules = []
                 pipeline_runs = []
                 for settings in self.repo_paths.values():

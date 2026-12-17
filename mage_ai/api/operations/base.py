@@ -23,6 +23,7 @@ from mage_ai.api.operations.constants import (
     DETAIL,
     FILE_KEY_NAME,
     LIST,
+    MAX_PAGE_SIZE,
     META_KEY_FORMAT,
     META_KEY_LIMIT,
     META_KEY_OFFSET,
@@ -116,9 +117,52 @@ def _field_of_wrong_type(member: Dict, text: str) -> Union[str, None]:
             f"'{type_name}' object" in text
             or f"type '{type_name}'" in text
             or f"type: '{type_name}'" in text
+            # Where a path goes: os.path.join's and os.fspath's (L-133), and int()'s (L-134).
+            or (
+                ('os.PathLike object, not ' in text or text.startswith('int() argument')) and (
+                    text.endswith(f"not '{type_name}'") or text.endswith(f'not {type_name}')
+                )
+            )
         ):
             return key
     return None
+
+
+def _field_not_a_number(member: Dict, error: Exception) -> Union[str, None]:
+    """
+    The request field whose text int() or float() could not read: "invalid literal for
+    int() with base 10: 'x'" names the value, and the field is the one that has it. A
+    block output's sample_count answered 500 (Linux campaign, L-134).
+    """
+    import re
+
+    if not isinstance(error, ValueError):
+        return None
+    found = re.match(
+        r"^(?:invalid literal for int\(\) with base \d+|could not convert string to float): "
+        r"(.*)$", str(error), re.S)
+    if not found:
+        return None
+    quoted = found.group(1)
+
+    def named(value: str) -> bool:
+        # int() quotes at most 200 characters of the text (%.200R): 100,000 characters of
+        # sample_count were not matched and answered 500 (L-140).
+        text = repr(value)
+        return text == quoted or (len(quoted) >= 200 and text.startswith(quoted))
+
+    return next((k for k, v in member.items() if isinstance(v, str) and named(v)), None)
+
+
+def _field_with_nul(member: Dict, error: Exception) -> Union[str, None]:
+    """
+    The request field with a NUL character, where the error is a path's ("lstat: embedded
+    null character in path"): folders, browser items and pipeline clones answered 500
+    (Linux campaign, L-133).
+    """
+    if not isinstance(error, ValueError) or 'embedded null' not in str(error):
+        return None
+    return next((k for k, v in member.items() if isinstance(v, str) and '\x00' in v), None)
 
 
 def _is_enum_lookup(error: Exception) -> bool:
@@ -147,6 +191,56 @@ def _is_unique_violation(error: Exception) -> bool:
         return False
     text = str(getattr(error, 'orig', error)).lower()
     return 'unique' in text or 'duplicate' in text
+
+
+def _refused_value(error: Exception) -> Union[str, None]:
+    """
+    The driver's first line when the database refused a value a write sent: one that does
+    not fit its column (class 22: a number out of range, text where a number goes, a string
+    too long), a row that breaks a constraint other than a unique one (class 23: not null,
+    foreign key, check), an object or list where the column takes a scalar (42804, 42883), or
+    a NUL character, which PostgreSQL text cannot hold. These answered 500 with the
+    statement's traceback (Linux campaign, L-127). Only the first line: the details can name
+    other rows' values.
+    """
+    try:
+        from sqlalchemy.exc import DataError, IntegrityError, ProgrammingError
+    except ImportError:
+        return None
+    if isinstance(error, ValueError) and 'cannot contain NUL (0x00) characters' in str(error):
+        return str(error)
+    # SQLAlchemy's Boolean type refusing a value while binding it: a run's passed_sla of 'x'
+    # or -1 (Linux campaign, L-148).
+    cause = getattr(error, 'orig', None)
+    if isinstance(cause, (TypeError, ValueError)) and (
+        str(cause).startswith('Not a boolean value')
+        or str(cause).endswith('is not None, True, or False')
+    ):
+        return str(cause)
+    cause = getattr(error, 'orig', None)
+    if isinstance(error, (DataError, IntegrityError)) or (
+        isinstance(error, ProgrammingError)
+        and getattr(cause, 'pgcode', None) in ('42804', '42883')
+    ):
+        lines = str(cause if cause is not None else error).strip().splitlines()
+        return lines[0] if lines else type(error).__name__
+    return None
+
+
+def _is_enum_value(error: Exception) -> bool:
+    """
+    A value that is none of an Enum's: Python's own "'x' is not a valid HookStage", raised in
+    enum.py. Global hooks answered 500 with it for a resource_type, operation_type, stage or
+    condition they do not have (Linux campaign, L-132).
+    """
+    import os
+
+    if not isinstance(error, ValueError) or ' is not a valid ' not in str(error):
+        return False
+    trace = error.__traceback__
+    while trace is not None and trace.tb_next is not None:
+        trace = trace.tb_next
+    return trace is not None and os.path.basename(trace.tb_frame.f_code.co_filename) == 'enum.py'
 
 
 def _git_command_error():
@@ -202,7 +296,9 @@ class BaseOperation:
             value = self.meta.get(key)
             if isinstance(value, list):
                 value = value[-1] if value else None
-            if value is None or value == '':
+            if value is None or str(value).strip() == '':
+                # Empty reads as not given: left in, each resource's int('') answered 500.
+                self.meta.pop(key, None)
                 continue
             try:
                 number = int(str(value).strip())
@@ -210,7 +306,39 @@ class BaseOperation:
                 error = ApiError(dict(ApiError.RESOURCE_INVALID))
                 error.message = f'{key} is a whole number, not {str(value)[:40]!r}.'
                 raise error
+            if key == META_KEY_OFFSET and number < 0:
+                # PostgreSQL refuses a negative OFFSET (500); SQLite reads it as 0.
+                number = 0
+            if key == META_KEY_LIMIT:
+                # At most a page: any limit up to 2^31 listed every record (the runs list
+                # with 100,000 runs took 18.9 s). A negative limit is 0: PostgreSQL refuses
+                # LIMIT -1 and less (500), and SQLite reads it as no limit.
+                number = min(max(number, 0), MAX_PAGE_SIZE)
             self.meta[key] = max(min(number, 2**31 - 1), -(2**31))
+
+    def __check_query_text(self) -> None:
+        """
+        A NUL character in a query value is a 400: PostgreSQL takes none in text, and lists
+        filtered by it (pipeline_uuid, a trigger's name) answered 500 with the traceback.
+        """
+        for key, values in (self.query or {}).items():
+            for value in values if isinstance(values, list) else [values]:
+                if isinstance(value, bytes):
+                    value = value.decode(errors='replace')
+                if isinstance(value, str) and '\x00' in value:
+                    error = ApiError(dict(ApiError.RESOURCE_INVALID))
+                    error.message = f'The query value of {key} holds a NUL character.'
+                    raise error
+
+    def __check_path_ids(self) -> None:
+        """
+        A NUL character in an id of the path is a 404: no record has one, and PostgreSQL,
+        which takes none in text, answered 500 with the traceback where the parent was
+        looked up (`/api/pipeline_schedules/%00/pipeline_runs/1`).
+        """
+        for value in (self.pk, self.resource_parent_id):
+            if isinstance(value, str) and '\x00' in value:
+                raise ApiError(dict(ApiError.RESOURCE_NOT_FOUND))
 
     def __check_payload_shape(self) -> None:
         """
@@ -292,6 +420,9 @@ class BaseOperation:
             ))
         parents = resource_class.create_parents
         given = singularize(self.resource_parent) if self.resource_parent else None
+        under = resource_class.create_under
+        if given and under is not None and given not in [singularize(p) for p in under]:
+            parents = under
         if parents and given not in [singularize(parent) for parent in parents]:
             # The same answer as shared/parents.py parent_of, for a create the parser or
             # the resource would have failed on before reaching parent_of.
@@ -320,6 +451,8 @@ class BaseOperation:
         request field became, and file errors carry the path the request named.
         Anything else stays a 500 and keeps its trace in the server log.
         """
+        if self.action in (LIST, DETAIL):
+            return self.__query_error(error)
         if self.action not in (CREATE, UPDATE, DELETE):
             return None
 
@@ -381,6 +514,15 @@ class BaseOperation:
         elif isinstance(error, InvalidValueError):
             code = 400
             message = str(error)
+        elif _optional_class('mage_ai.data_preparation.models.pipeline',
+                             'InvalidPipelineError') and isinstance(
+            error, _optional_class('mage_ai.data_preparation.models.pipeline',
+                                   'InvalidPipelineError'),
+        ):
+            # A change the pipeline refuses: a block or widget uuid it has, a cycle. It was
+            # saved as it was before; the request answered 500 (Linux campaign, L-149).
+            code = 400
+            message = str(error)
         elif isinstance(error, PipelineBusyError):
             # Another change to the project's pipelines held the lock too long; nothing was
             # changed (pipeline_changes.py, I-933).
@@ -392,6 +534,18 @@ class BaseOperation:
         elif _is_enum_lookup(error):
             code = 400
             message = str(getattr(error, 'orig', None) or error)
+        elif _field_not_a_number(member, error):
+            code = 400
+            message = f'{_field_not_a_number(member, error)} is a number.'
+        elif _field_with_nul(member, error):
+            code = 400
+            message = f'{_field_with_nul(member, error)} has a NUL character.'
+        elif _is_enum_value(error):
+            code = 400
+            message = str(error)
+        elif _refused_value(error) is not None:
+            code = 400
+            message = f'The database refused a value: {_refused_value(error)}'
         elif _statement_error_cause(error) is not None:
             cause = str(_statement_error_cause(error))
             field = _field_of_wrong_type(member, cause)
@@ -433,6 +587,47 @@ class BaseOperation:
         refused.message = message
         return refused
 
+    def __query_error(self, error: Exception) -> Union[ApiError, None]:
+        """
+        Errors a list or a record raises on a value of its query: a number that is none, a
+        value an enum lacks, one the database refuses, a pattern that is no regular
+        expression, a number too large. Each answered 500 with the traceback (Linux
+        campaign, L-161). Matched to a value the query has, as writes are (__request_error);
+        anything else still raises.
+        """
+        import re
+
+        query = {}
+        for key, value in (self.query or {}).items():
+            query[key] = value[0] if isinstance(value, list) and len(value) == 1 else value
+
+        message = None
+        field = _field_not_a_number(query, error)
+        if field:
+            message = f'{field} is a number.'
+        elif isinstance(error, re.error) and getattr(error, 'pattern', None) is not None:
+            field = next((k for k, v in query.items() if v == error.pattern), None)
+            if field:
+                message = f'{field} is not a regular expression: {error}.'
+        elif _is_enum_value(error) or _is_enum_lookup(error):
+            message = str(getattr(error, 'orig', None) or error)
+        elif _refused_value(error) is not None:
+            message = f'The database refused a value: {_refused_value(error)}'
+        elif isinstance(error, OverflowError) and any(
+            isinstance(v, str) and v.strip().lstrip('-').isdigit() and len(v.strip()) > 18
+            for v in query.values()
+        ):
+            message = f'A number of the query is too large: {error}.'
+        if message is None:
+            return None
+        try:
+            db_connection.session.rollback()
+        except Exception:
+            pass
+        refused = ApiError(dict(ApiError.RESOURCE_INVALID))
+        refused.message = message
+        return refused
+
     async def execute(self):
         db_connection.start_cache()
 
@@ -450,6 +645,8 @@ class BaseOperation:
             already_validated = False
 
             self.__check_paging()
+            self.__check_query_text()
+            self.__check_path_ids()
             self.__check_payload_shape()
             self.__check_create_requirements()
             self.__check_payload_types()
@@ -912,6 +1109,18 @@ class BaseOperation:
             return await self.__delete_show_or_update()
 
     async def __create_or_index(self) -> Union[BaseResource, Dict, List[BaseResource]]:
+        if LIST == self.action and self.resource_parent:
+            allowed = self.__resource_class().collection_parents
+            if allowed is not None and singularize(self.resource_parent) not in [
+                singularize(parent) for parent in allowed
+            ]:
+                # Before the parent is read or the policy runs: under a parent it is not
+                # listed under, a list failed on that parent's model (500, a traceback).
+                error = dict(ApiError.RESOURCE_NOT_FOUND)
+                error['message'] = (
+                    f'{inflection.humanize(self.resource)} are not listed under '
+                    f'{inflection.humanize(self.resource_parent).lower()}.')
+                raise ApiError(error)
         updated_options = await self.__updated_options()
 
         operation_resource = (None,)
@@ -1011,6 +1220,17 @@ class BaseOperation:
             )
 
     async def __delete_show_or_update(self) -> BaseResource:
+        if self.resource_parent:
+            allowed = self.__resource_class().member_parents
+            if allowed is not None and singularize(self.resource_parent) not in [
+                singularize(parent) for parent in allowed
+            ]:
+                # As for lists (__create_or_index): before the parent is read.
+                error = dict(ApiError.RESOURCE_NOT_FOUND)
+                error['message'] = (
+                    f'{inflection.humanize(self.resource)} are not found under '
+                    f'{inflection.humanize(self.resource_parent).lower()}.')
+                raise ApiError(error)
         updated_options = await self.__updated_options()
 
         if not self.user:

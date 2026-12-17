@@ -31,7 +31,7 @@ def _scan(project: Optional[str], older_than: float, everything: bool):
         # A wrong path showed the machine's areas and offered `clean --project` for it.
         typer.echo(f'Project {project} does not exist.', err=True)
         raise typer.Exit(code=2)
-    return usage.scan(os.path.abspath(project) if project else None, older_than, everything)
+    return usage.scan(os.path.realpath(project) if project else None, older_than, everything)
 
 
 @storage_app.command('show')
@@ -84,7 +84,7 @@ def storage_clean(
                    err=True)
         raise typer.Exit(code=2)
     report = usage.clean(areas, only=area, dry_run=dry_run,
-                         project=os.path.abspath(project) if project else None,
+                         project=os.path.realpath(project) if project else None,
                          older_than_days=older_than)
     verb = 'Would free' if dry_run else 'Freed'
     typer.echo(f'{verb} {usage.format_bytes(report["bytes_freed"])} '

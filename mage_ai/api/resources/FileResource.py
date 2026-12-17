@@ -7,6 +7,7 @@ from typing import Dict
 from mage_ai.api.errors import ApiError
 from mage_ai.api.file_executor import run_file_work
 from mage_ai.api.resources.GenericResource import GenericResource
+from mage_ai.api.utils import project_folder
 from mage_ai.cache.block import BlockCache
 from mage_ai.cache.block_action_object import BlockActionObjectCache
 from mage_ai.data_preparation.models.block import Block
@@ -89,7 +90,13 @@ class FileResource(GenericResource):
         if repo_path:
             repo_path = repo_path[0]
         if repo_path:
-            repo_path = urllib.parse.unquote(repo_path)
+            repo_path = project_folder(urllib.parse.unquote(repo_path))
+            if repo_path and not os.path.isdir(repo_path):
+                # A folder of the project that is not there: the scan failed on it, a 500
+                # (Linux campaign, L-162).
+                error = ApiError.RESOURCE_NOT_FOUND.copy()
+                error.update(message=f'No folder {repo_path} in the project.')
+                raise ApiError(error)
 
         flatten = query.get('flatten', [None])
         if flatten:

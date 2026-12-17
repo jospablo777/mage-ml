@@ -1,5 +1,6 @@
 from mage_ai.api import role_grants
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
+from mage_ai.api.utils import id_list
 from mage_ai.data_preparation.repo_manager import get_project_uuid
 from mage_ai.orchestration.constants import Entity
 from mage_ai.orchestration.db import db_connection, safe_db_query
@@ -98,7 +99,7 @@ class RoleResource(DatabaseResource):
         return super().delete(**kwargs)
 
     def __update_permissions(self, payload):
-        permission_ids = [int(i) for i in payload.get('permission_ids') or []]
+        permission_ids = id_list(payload.get('permission_ids'), 'permission_ids')
         role_permissions_mapping = index_by(lambda x: x.id, self.role_permissions or [])
 
         permission_ids_create = []
@@ -136,7 +137,7 @@ class RoleResource(DatabaseResource):
             db_connection.session.execute(delete_statement)
 
     def __update_users(self, payload):
-        user_ids = [int(i) for i in payload.get('user_ids') or []]
+        user_ids = id_list(payload.get('user_ids'), 'user_ids')
         user_role_mapping = index_by(lambda x: x.id, self.users or [])
 
         user_ids_create = []

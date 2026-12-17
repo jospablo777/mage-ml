@@ -1,11 +1,15 @@
 version: 1
 pipeline: shape_merge_customer_signals
-recorded_from_run: 7
+recorded_from_run: 11
 blocks:
   merge_customer_signals:
     output_0:
       kind: table
       rows: 1000
+      content: d0c526ec6cc9efbe667d5daa8df290a76f79a32e45bc03b3cdcf4dc5c9c22da6
+      order: 4183ee5e54e837ab44e4dd3cd9f60855e86ca3fc86302454666c79a3f9c392f2
+      content_9: d0c526ec6cc9efbe667d5daa8df290a76f79a32e45bc03b3cdcf4dc5c9c22da6
+      order_9: 4183ee5e54e837ab44e4dd3cd9f60855e86ca3fc86302454666c79a3f9c392f2
       columns:
       - - customer_id
         - integer
@@ -25,12 +29,14 @@ blocks:
         - integer
       - - engagement
         - float
-      content: d0c526ec6cc9efbe667d5daa8df290a76f79a32e45bc03b3cdcf4dc5c9c22da6
-      order: c49d00c0e9ca09e3d69aa2db88a0325874b3192a485c4f2a522f5356d9357d9c
   merge_customers:
     output_0:
       kind: table
       rows: 1000
+      content: c93a7ed0272b359f3adbb1fc9f82653277830718405264a4d4e478660be88a3b
+      order: 2e867cfc7d2f5e3049a87dc1904d77649f84c8e8455be48527db6abfe3926dc9
+      content_9: c93a7ed0272b359f3adbb1fc9f82653277830718405264a4d4e478660be88a3b
+      order_9: 2e867cfc7d2f5e3049a87dc1904d77649f84c8e8455be48527db6abfe3926dc9
       columns:
       - - customer_id
         - integer
@@ -40,13 +46,15 @@ blocks:
         - string
       - - is_active
         - boolean
-      content: c93a7ed0272b359f3adbb1fc9f82653277830718405264a4d4e478660be88a3b
-      order: 2e867cfc7d2f5e3049a87dc1904d77649f84c8e8455be48527db6abfe3926dc9
   merge_export_customer_signals: {}
   merge_order_stats:
     output_0:
       kind: table
       rows: 770
+      content: f13a36f0a5a3401de3ff2e6836f2f5b11dec6e6538edcfa88f55c1a3ea3f69d3
+      order: bb96f0d7db6ae0f3c82448ce4293e8678b65bc81bd91c0b3c6aa8e8f292c2515
+      content_9: f13a36f0a5a3401de3ff2e6836f2f5b11dec6e6538edcfa88f55c1a3ea3f69d3
+      order_9: bb96f0d7db6ae0f3c82448ce4293e8678b65bc81bd91c0b3c6aa8e8f292c2515
       columns:
       - - customer_id
         - integer
@@ -54,12 +62,14 @@ blocks:
         - integer
       - - last_order
         - datetime_tz
-      content: f13a36f0a5a3401de3ff2e6836f2f5b11dec6e6538edcfa88f55c1a3ea3f69d3
-      order: bb96f0d7db6ae0f3c82448ce4293e8678b65bc81bd91c0b3c6aa8e8f292c2515
   merge_web_stats:
     output_0:
       kind: table
       rows: 614
+      content: ecaf469a862c4dd94bd2b48f0cad42046344df941dd5d56821ef85d9632ac040
+      order: 1de3167ae954932b1cec142318fb8824831a9338890c7e729ff361771d11afaf
+      content_9: ecaf469a862c4dd94bd2b48f0cad42046344df941dd5d56821ef85d9632ac040
+      order_9: 1de3167ae954932b1cec142318fb8824831a9338890c7e729ff361771d11afaf
       columns:
       - - customer_id
         - integer
@@ -67,8 +77,6 @@ blocks:
         - integer
       - - events
         - integer
-      content: ecaf469a862c4dd94bd2b48f0cad42046344df941dd5d56821ef85d9632ac040
-      order: 1de3167ae954932b1cec142318fb8824831a9338890c7e729ff361771d11afaf
 effects:
   customer_signals:
     data_provider: postgres

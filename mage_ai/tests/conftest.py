@@ -2,6 +2,8 @@ import os
 import re
 import shutil
 import tempfile
+import time
+from pathlib import Path
 
 import freezegun
 import pytest
@@ -144,7 +146,43 @@ def pytest_runtest_call(item):
         )
 
 
+def remove_rust_blocks_built_since(target: Path, since: float) -> int:
+    """
+    Removes the Rust blocks built into the shared target directory since a time: the block
+    binaries, their dependency files, compiled crates and fingerprints, all named block_*.
+    The compiled dependencies stay, for the next run. Each test names its pipeline anew, so
+    each run built new blocks of about 90 MB each, and nothing removed them. A block of
+    another project built during the run is removed too; it builds again when it next runs.
+    """
+    removed = 0
+    release = Path(target) / 'release'
+    for folder in (release, release / 'deps', release / '.fingerprint', release / 'build'):
+        try:
+            entries = list(os.scandir(folder))
+        except FileNotFoundError:
+            continue
+        for entry in entries:
+            if not entry.name.startswith('block_'):
+                continue
+            try:
+                if entry.stat(follow_symlinks=False).st_mtime < since:
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(entry.path, ignore_errors=True)
+                else:
+                    os.remove(entry.path)
+                removed += 1
+            except FileNotFoundError:
+                pass
+    return removed
+
+
+_session_started = time.time()
+
+
 def pytest_sessionstart(session):
+    global _session_started
+    _session_started = time.time() - 1
     _entries_at_start.update(os.listdir())
 
 
@@ -169,3 +207,8 @@ def pytest_sessionfinish(session, exitstatus):
             )
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
     shutil.rmtree(MLFLOW_FOLDER, ignore_errors=True)
+    # Once, in the main process, after pytest-xdist's workers have ended.
+    if not hasattr(session.config, 'workerinput'):
+        from mage_ai.data_preparation.models.block.rust import workspace
+
+        remove_rust_blocks_built_since(workspace.target_dir(), _session_started)

@@ -6,6 +6,10 @@ blocks:
     output_0:
       kind: table
       rows: 16
+      content: e8f174e82c87056f2820c7bf5871ccbca2f08b840e1029316ecd7fd573d42eea
+      order: 0d491c2721195b53134c1f38eeef3d9d67d451b36db14bd34efc705e84c145e0
+      content_9: e8f174e82c87056f2820c7bf5871ccbca2f08b840e1029316ecd7fd573d42eea
+      order_9: 0d491c2721195b53134c1f38eeef3d9d67d451b36db14bd34efc705e84c145e0
       columns:
       - - segment
         - string
@@ -19,14 +23,16 @@ blocks:
         - float
       - - share_of_segment
         - float
-      content: e8f174e82c87056f2820c7bf5871ccbca2f08b840e1029316ecd7fd573d42eea
-      order: 0d491c2721195b53134c1f38eeef3d9d67d451b36db14bd34efc705e84c145e0
   py_export_churn_scores: {}
   py_export_churn_summary: {}
   py_load_customer_activity:
     output_0:
       kind: table
       rows: 770
+      content: 02808dbcfc575c3f16fddef166e63fdcc26a9665fefedad5c6ecc850248e0d06
+      order: bb1735701b28733c90559bc0267c1170d8093061874946e2bae33700af6a7681
+      content_9: 7e1bb4f5f13df622fb0a716b0d9d11252923d6894cdc5e54003c1a1aecf5498f
+      order_9: 9ed6fcb4c5186d7104ce49351101c2967beedecffde7a67b44c8303a6b20855e
       columns:
       - - customer_id
         - integer
@@ -42,12 +48,14 @@ blocks:
         - float
       - - mean_rating
         - float
-      content: 02808dbcfc575c3f16fddef166e63fdcc26a9665fefedad5c6ecc850248e0d06
-      order: bb1735701b28733c90559bc0267c1170d8093061874946e2bae33700af6a7681
   r_churn_scores:
     output_0:
       kind: table
       rows: 770
+      content: c7368bbda8d58979e15ee3cfd68179635c62f22ecc5e78a1830cc2300d64f695
+      order: 40f70d2bc0ccdbe7f057a7db6047f31cb2bb1bbd94774dec39d478baebbf62f2
+      content_9: b053f4ee2b9857ea5eeed63cf49b8202ef8e9e29e6302dcafb984f39bb8a355c
+      order_9: 831d6842b1715d377069b81fbd6110e218c056d4b6bf66eac29e0313f6ad343e
       columns:
       - - customer_id
         - integer
@@ -73,8 +81,6 @@ blocks:
         - integer
       - - churn_risk
         - string
-      content: c7368bbda8d58979e15ee3cfd68179635c62f22ecc5e78a1830cc2300d64f695
-      order: 40f70d2bc0ccdbe7f057a7db6047f31cb2bb1bbd94774dec39d478baebbf62f2
 effects:
   polyglot_churn_scores:
     data_provider: postgres

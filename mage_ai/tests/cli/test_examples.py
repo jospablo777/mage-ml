@@ -36,3 +36,20 @@ class ExamplesTest(unittest.TestCase):
 
         self.assertEqual(result.exit_code, 1)
         self.assertIn('is not a folder', result.output)
+
+    def test_commands_on_a_folder_that_is_no_project_say_so_and_write_nothing(self):
+        # The CLI odd-input rerun (stage 3): with the project left to the current folder, a
+        # folder that is no project, `examples stream` and `workers assign` went on and
+        # made that folder a data folder and database before failing on another argument.
+        import os
+
+        folder = Path(tempfile.mkdtemp())
+        before = sorted(p.name for p in folder.iterdir())
+        for args in (['examples', 'stream', 'orders', str(folder)],
+                     ['workers', 'assign', 'mage', 'example_pipeline', '--blocks', 'a',
+                      '--project', str(folder)]):
+            result = CliRunner().invoke(app, args)
+            self.assertEqual(result.exit_code, 2, (args, result.output))
+            self.assertIn('is not a MageML project', ' '.join(result.output.split()), args)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), before)
+        self.assertFalse(os.path.exists(os.path.join(folder, 'pipelines')))

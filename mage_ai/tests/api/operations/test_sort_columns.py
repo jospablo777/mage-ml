@@ -52,3 +52,24 @@ class SortColumnsTest(BaseApiTestCase):
         ):
             with self.subTest(resource=resource, value=value):
                 self.assertNotIn('error', await self.listed(resource, key, value))
+
+    async def test_the_direction_given_is_the_order(self):
+        """
+        The test above checked that a column sorts without an error, not that it sorts: a
+        sort_expression that returned nothing left the list in its default order, newest
+        first, and passed (mutation testing, Linux campaign).
+        """
+        pipeline = create_pipeline_with_blocks('sort columns order', self.repo_path)
+        for _ in range(3):
+            create_pipeline_run_with_schedule(pipeline_uuid=pipeline.uuid)
+        for resource, key, direction in (
+            ('pipeline_runs', 'order_by[]', 'asc'),
+            ('pipeline_runs', 'order_by[]', 'desc'),
+            ('block_runs', 'order_by', 'asc'),
+            ('block_runs', 'order_by', 'desc'),
+        ):
+            with self.subTest(resource=resource, direction=direction):
+                listed = await self.listed(resource, key, f'id {direction}')
+                ids = [record['id'] for record in listed[resource]]
+                self.assertGreater(len(ids), 1, listed)
+                self.assertEqual(ids, sorted(ids, reverse=direction == 'desc'))

@@ -150,6 +150,12 @@ unchanged for compatibility:
 - numeric becomes float64;
 - NaN and NULL in float columns both become NaN.
 
+timestamptz columns are in UTC, as in the exact loads. psycopg2's values carry the session
+time zone's offset, and read_sql kept it: on a server in a zone with daylight saving time,
+rows on both sides of a change made an object column, on which `.dt` failed, and other days
+a column in a fixed offset. Before 0.9.3 the default load returned those
+(`test_zoned_timestamps_are_in_utc_in_a_zone_with_daylight_saving`).
+
 Tests: `test_default_load_converts_integers_with_nulls_and_numerics_to_float` and the
 `pandas_default` cases in `test_export_roundtrip.py`, which pin exactly these four
 losses.

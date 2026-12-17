@@ -624,6 +624,9 @@ class BlockExecutor:
                     if type(retry_config) is not RetryConfig:
                         retry_config = RetryConfig.load(config=retry_config)
 
+                    if not input_from_output:
+                        self._check_upstream_outputs(pipeline_run, block_run_outputs_cache)
+
                     @retry(
                         retries=retry_config.retries if self.RETRYABLE else 0,
                         delay=retry_config.delay,
@@ -1452,6 +1455,48 @@ class BlockExecutor:
             execution_partition=self.execution_partition,
             code_digest=record.get('code'),
         )
+
+    def _check_upstream_outputs(
+        self, pipeline_run: Optional[PipelineRun], outputs_cache: Optional[Dict],
+    ) -> None:
+        """
+        Raises when an upstream block that completed in this run recorded outputs with data
+        (run records) and their data is gone: the block would read an empty input, as from
+        a block that returned None, and complete with wrong data.
+        """
+        from mage_ai.orchestration import run_records
+
+        if pipeline_run is None or self.execution_partition is None or \
+                not run_records.enabled():
+            return
+        upstream = set(self.block.upstream_block_uuids or []) - set(outputs_cache or {})
+        if not upstream or self.block.is_data_integration():
+            return
+        block_runs = BlockRun.query.filter(
+            BlockRun.pipeline_run_id == pipeline_run.id,
+            BlockRun.block_uuid.in_(sorted(upstream)),
+            BlockRun.status == BlockRun.BlockRunStatus.COMPLETED,
+        ).all()
+        removed = {}
+        for block_run in block_runs:
+            recorded = (block_run.metrics or {}).get('outputs')
+            upstream_block = self.pipeline.get_block(block_run.block_uuid)
+            if not isinstance(recorded, dict) or not recorded or upstream_block is None or \
+                    upstream_block.is_data_integration():
+                continue
+            names = run_records.removed_outputs(
+                self.pipeline, block_run.block_uuid, self.execution_partition, recorded,
+            )
+            if names:
+                removed[block_run.block_uuid] = names
+        if removed:
+            listed = '; '.join(
+                f'{uuid} ({", ".join(names)})' for uuid, names in sorted(removed.items())
+            )
+            raise run_records.UpstreamOutputsRemoved(
+                f'Outputs of upstream blocks were removed after they completed in this run: '
+                f'{listed}. Run those blocks again, then this one.',
+            )
 
     def _output_record(self) -> Optional[Dict]:
         """

@@ -25,6 +25,18 @@ def _e(value) -> str:
     return escape(str(value))
 
 
+def require_project(project_path: str) -> str:
+    """The project's real path, or exit 2 when the folder is no MageML project (no
+    metadata.yaml): commands wrote pipelines and a database into any folder they were given."""
+    import os
+
+    path = os.path.realpath(project_path)
+    if not os.path.isfile(os.path.join(path, 'metadata.yaml')):
+        rich.print(f'[red]{_e(path)} is not a MageML project.[/red]')
+        raise typer.Exit(code=2)
+    return path
+
+
 class OrderCommands(TyperGroup):
     def list_commands(self, ctx: Context):
         """Return list of commands in the order they appear."""

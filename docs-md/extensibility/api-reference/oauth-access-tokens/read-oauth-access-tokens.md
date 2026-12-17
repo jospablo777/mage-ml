@@ -4,7 +4,7 @@
 
 **`_limit`** (integer)
 
-Maximum number of tokens to be returned in the API response.
+Maximum number of tokens to be returned in the API response, at most 10,000.
 
 Example: `20`
 

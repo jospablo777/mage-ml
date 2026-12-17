@@ -143,3 +143,11 @@ def export_data_to_redshift(df: DataFrame, **kwargs) -> None:
 | create_schema           | Whether to create the schema if it does not exist.                                                                                                     | True/False (default: False) |
 | index                   | Whether to include the index in the exported table.                                                                                                    | True/False (default: False) |
 | overwrite_types         | Overwrite the column types                                                                                                                             | `{'column1': 'INTEGER', 'column2': 'VARCHAR(255)'}` |
+
+### Connections to a cluster that stops answering
+
+Connections send a TCP keepalive probe after 5 minutes without traffic, so a query waiting
+for a cluster that went away without closing the connection (a failover, a dropped network)
+fails instead of waiting for the system's default, about 2 hours on Linux. `Redshift(...)`
+takes redshift_connector's `tcp_keepalive_idle`, `tcp_keepalive_interval`,
+`tcp_keepalive_count` and `timeout` (seconds) to change it.

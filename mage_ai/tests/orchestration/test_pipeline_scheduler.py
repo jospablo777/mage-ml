@@ -267,6 +267,18 @@ class PipelineSchedulerTests(DBTestCase):
 
     @freeze_time('2023-10-11 12:13:14')
     def test_schedule_all_with_integration_pipeline(self):
+        # An integration pipeline runs one run at a time: runs other tests left going would
+        # hold this one back.
+        PipelineRun.query.filter(
+            PipelineRun.pipeline_uuid == 'test_integration_pipeline',
+            PipelineRun.status.in_([
+                PipelineRun.PipelineRunStatus.INITIAL,
+                PipelineRun.PipelineRunStatus.RUNNING,
+            ]),
+        ).update(
+            {PipelineRun.status: PipelineRun.PipelineRunStatus.CANCELLED},
+            synchronize_session=False,
+        )
         integration_pipeline_schedule = PipelineSchedule.create(
             name='integration trigger',
             pipeline_uuid='test_integration_pipeline',
@@ -295,6 +307,23 @@ class PipelineSchedulerTests(DBTestCase):
         self.assertEqual(
             PipelineRun.PipelineRunStatus.RUNNING,
             pipeline_schedule.pipeline_runs[0].status,
+        )
+
+        # An hour on, with the first still going: the integration pipeline's next run waits
+        # (its runs share the source's batch files), the other pipeline's starts.
+        with freeze_time('2023-10-11 13:13:20'):
+            with patch.object(PipelineScheduler, 'schedule') as _:
+                schedule_all()
+        integration_runs = sorted(
+            integration_pipeline_schedule.pipeline_runs, key=lambda r: r.id,
+        )
+        self.assertEqual(
+            [PipelineRun.PipelineRunStatus.RUNNING, PipelineRun.PipelineRunStatus.INITIAL],
+            [r.status for r in integration_runs],
+        )
+        self.assertEqual(
+            [PipelineRun.PipelineRunStatus.RUNNING] * 2,
+            [r.status for r in pipeline_schedule.pipeline_runs],
         )
 
     @freeze_time('2023-10-11 12:13:14')
@@ -946,6 +975,28 @@ class PipelineSchedulerTests(DBTestCase):
         block_run.refresh()
         self.assertEqual(block_run.status, BlockRun.BlockRunStatus.FAILED)
         self.assertIn('3 times', block_run.metrics['error']['message'])
+
+    def test_a_block_run_whose_process_died_on_a_full_disk_says_so(self):
+        """Two soak runs failed "may run out of memory" while the disk under the project's
+        data was full (L-216)."""
+        pipeline_run = create_pipeline_run_with_schedule(pipeline_uuid='test_pipeline')
+        pipeline_run.update(status=PipelineRun.PipelineRunStatus.RUNNING)
+        scheduler = PipelineScheduler(pipeline_run=pipeline_run)
+        block_run = BlockRun.get(pipeline_run_id=pipeline_run.id, block_uuid='block1')
+        fetch = scheduler._PipelineScheduler__fetch_crashed_block_runs
+        job_manager = pipeline_scheduler_original.get_job_manager()
+
+        with patch.object(job_manager, 'has_block_run_job', return_value=False), \
+                patch.object(pipeline_scheduler_original, 'DISK_FULL_BYTES', 2**62):
+            for _ in range(3):
+                block_run.update(status=BlockRun.BlockRunStatus.RUNNING)
+                fetch()
+
+        block_run.refresh()
+        self.assertEqual(block_run.status, BlockRun.BlockRunStatus.FAILED)
+        message = block_run.metrics['error']['message']
+        self.assertIn(f'the disk that holds {scheduler.pipeline.variables_dir} was full',
+                      message)
 
     def test_a_data_integration_controller_runs_again_without_counting_crashes(self):
         """

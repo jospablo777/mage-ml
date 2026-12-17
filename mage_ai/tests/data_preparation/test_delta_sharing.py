@@ -213,7 +213,11 @@ class DeltaSharingTest(DBTestCase):
             'GET', '/shares/partners/schemas/sales/tables/nope/metadata', token).status_code,
             404)
         query = '/shares/partners/schemas/sales/tables/customers/query'
-        for body, message in ((dict(version=1), 'only the latest version'),
+        # The version is the publishing block run's id: 1 when this test made the first block
+        # run of its database, so a version 1 was the latest and passed (L-145).
+        latest = int(self.call('GET', '/shares/partners/schemas/sales/tables/customers/metadata',
+                               token).headers['Delta-Table-Version'])
+        for body, message in ((dict(version=latest + 1), 'only the latest version'),
                               (dict(startingVersion=1), 'only the latest version'),
                               (dict(limitHint='ten'), 'limitHint')):
             with self.subTest(body=body):

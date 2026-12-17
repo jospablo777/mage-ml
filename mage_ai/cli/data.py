@@ -25,7 +25,7 @@ def data_sample(
     from mage_ai import data_samples
 
     try:
-        record = data_samples.run(os.path.abspath(project), name)
+        record = data_samples.run(os.path.realpath(project), name)
     except data_samples.SampleError as error:
         _service_error(error)
     for table in record['tables']:

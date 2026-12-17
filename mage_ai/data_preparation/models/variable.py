@@ -1186,7 +1186,10 @@ class Variable:
 
     def __write_resource_usage(self) -> None:
         if self.resource_usage:
-            os.makedirs(self.variable_dir_path, exist_ok=True)
+            if isinstance(self.storage, LocalStorage):
+                # Object storage needs no folder: os.makedirs made s3:/<bucket>/... folders
+                # in the working directory for each block of each run (L-108).
+                os.makedirs(self.variable_dir_path, exist_ok=True)
             self.storage.write_json_file(self.resource_usage_path(), self.resource_usage.to_dict())
 
     def __delete_dataframe_analysis(self) -> None:

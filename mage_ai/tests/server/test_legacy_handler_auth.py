@@ -46,10 +46,13 @@ class LegacyHandlerAuthTest(AsyncHTTPTestCase, DBTestCase):
         trigger.assert_not_called()
 
         self.assertEqual(self.fetch('/api/event_matchers').code, 401)
+        # Nothing made: counted against before, as another test of the class may have
+        # left a matcher (L-175).
+        before = EventMatcher.query.count()
         created = self.fetch('/api/event_matchers', method='POST', body=json.dumps(
             {'event_matcher': {'name': 'any', 'pattern': {}}}))
         self.assertEqual(created.code, 401)
-        self.assertEqual(EventMatcher.query.count(), 1)
+        self.assertEqual(EventMatcher.query.count(), before)
         deleted = self.fetch(f'/api/event_matchers/{matcher.id}', method='DELETE')
         self.assertEqual(deleted.code, 401)
         self.assertIsNotNone(EventMatcher.get_by_id(matcher.id))
@@ -119,6 +122,44 @@ class LegacyHandlerAuthTest(AsyncHTTPTestCase, DBTestCase):
         self.assertEqual(response.code, 403)
         self.assertNotIn(b'analyses', response.body)
 
+
+    def test_the_frontend_s_api_key_without_a_session_is_refused(self):
+        """
+        The tests above send no API key, so the middleware had already set an error; with
+        the frontend's key and no session there is no error and no user. A check that read
+        "an error and no user" let such a request through (mutation testing, Linux
+        campaign).
+        """
+        from mage_ai.orchestration.db.models.oauth import Oauth2Application
+        from mage_ai.settings import OAUTH2_APPLICATION_CLIENT_ID
+
+        if not Oauth2Application.query_client(OAUTH2_APPLICATION_CLIENT_ID):
+            Oauth2Application.create(client_id=OAUTH2_APPLICATION_CLIENT_ID, name='frontend')
+        response = self.fetch('/api/event_matchers',
+                              headers={'X-API-KEY': OAUTH2_APPLICATION_CLIENT_ID})
+        self.assertEqual(response.code, 401, response.body)
+        self.assertIn(b'Sign in first.', response.body)
+
+    def test_a_viewer_of_the_project_reads_a_pipeline_s_statistics(self):
+        """The allowed case of the test above: a check that refused everyone passed it."""
+        from mage_ai.api.middleware import OAuthMiddleware
+        from mage_ai.orchestration.db.models.oauth import Role
+        from mage_ai.tests.factory import create_pipeline_with_blocks, create_user
+
+        Role.create_default_roles()
+        viewer = create_user(roles_new=[Role.get_role('Viewer')])
+        pipeline = create_pipeline_with_blocks('viewer_statistics', self.repo_path)
+        block = pipeline.blocks_by_uuid[next(iter(pipeline.blocks_by_uuid))]
+
+        def prepare(handler):
+            handler.request.current_user = viewer
+            handler.request.error = None
+
+        with patch('mage_ai.api.utils.REQUIRE_USER_AUTHENTICATION', True), \
+                patch.object(OAuthMiddleware, 'prepare', prepare):
+            response = self.fetch(f'/api/pipelines/{pipeline.uuid}/blocks/{block.uuid}/analyses')
+        self.assertEqual(response.code, 200, response.body)
+        self.assertIn(b'analyses', response.body)
 
 class EventStreamAuthTest(AsyncHTTPTestCase, DBTestCase):
     """The editor kernel's execution results answered anyone who could reach the server."""

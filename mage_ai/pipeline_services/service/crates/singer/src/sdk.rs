@@ -99,21 +99,25 @@ fn version_number(stream: &str, version: &PyValue) -> Result<i64, SingerError> {
 /// Lines parsed at a time, on up to 8 threads.
 const PARSE_CHUNK: usize = 8192;
 
-/// Each line's JSON, in order, parsed on worker threads.
-fn parse_lines(lines: &[String]) -> Vec<Result<PyValue, SingerError>> {
+/// Each line's JSON, in order, parsed on worker threads; with `exact`, numbers a float
+/// cannot hold keep their digits ([`PyValue::parse_exact`]).
+fn parse_lines(lines: &[String], exact: bool) -> Vec<Result<PyValue, SingerError>> {
+    let parse = if exact {
+        PyValue::parse_exact
+    } else {
+        PyValue::parse
+    };
     let workers = std::thread::available_parallelism()
         .map_or(4, std::num::NonZero::get)
         .clamp(1, 8);
     let part = lines.len().div_ceil(workers).max(256);
     if lines.len() <= part {
-        return lines.iter().map(|l| PyValue::parse(l)).collect();
+        return lines.iter().map(|l| parse(l)).collect();
     }
     std::thread::scope(|scope| {
         let handles: Vec<_> = lines
             .chunks(part)
-            .map(|chunk| {
-                scope.spawn(move || chunk.iter().map(|l| PyValue::parse(l)).collect::<Vec<_>>())
-            })
+            .map(|chunk| scope.spawn(move || chunk.iter().map(|l| parse(l)).collect::<Vec<_>>()))
             .collect();
         handles
             .into_iter()
@@ -341,6 +345,11 @@ pub trait SdkWriter {
     fn notices(&mut self) -> Vec<String> {
         Vec::new()
     }
+    /// Whether records are read with numbers a float cannot hold kept as their digits, as
+    /// [`crate::destination::Writer::exact_numbers`]: for writers that send a number's text.
+    fn exact_numbers(&self) -> bool {
+        false
+    }
     /// A date-like value's text as the destination writes it.
     fn datelike(&self, column: &SdkColumn, text: &str) -> Result<PyValue, SingerError>;
     /// `ACTIVATE_VERSION`: the table keeps the rows of this version (and later ones); the
@@ -446,7 +455,7 @@ impl<'a> SdkRun<'a> {
             if chunk.is_empty() {
                 break;
             }
-            let parsed = parse_lines(&chunk);
+            let parsed = parse_lines(&chunk, self.writer.exact_numbers());
             for (line, parsed) in chunk.iter().zip(parsed) {
                 if let Some(kind) = self.handle(line, parsed)? {
                     *counts.entry(kind).or_default() += 1;

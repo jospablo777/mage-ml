@@ -79,6 +79,36 @@ class ChangePreviewTest(DBTestCase):
             log=lambda _line: None,
         )
 
+    def test_a_baseline_run_with_mage_run_is_previewed(self):
+        # `mage run` stores its outputs in no partition: the preview took None for the
+        # baseline's folder and failed (Linux campaign, L-139).
+        from typer.testing import CliRunner
+
+        from mage_ai.cli.main import app
+        from mage_ai.orchestration.db.models.schedules import PipelineRun
+
+        result = CliRunner().invoke(app, ['run', self.repo_path, self.pipeline.uuid])
+        self.assertEqual(result.exit_code, 0, result.output)
+        baseline = PipelineRun.query.filter(
+            PipelineRun.pipeline_uuid == self.pipeline.uuid,
+        ).order_by(PipelineRun.id.desc()).first()
+        self.assertIsNone(baseline.execution_partition)
+        self.set_transform(multiplier=3, rows=5)
+        preview = self.preview()
+        self.assertEqual(preview['state'], 'done', preview.get('error'))
+        blocks = {b['block_uuid']: b for b in preview['blocks']}
+        self.assertEqual(blocks[self.load_uuid]['status'], 'unchanged')
+        transform = blocks[self.transform_uuid]
+        self.assertEqual(transform['status'], 'previewed', transform.get('error'))
+        # Compared with the outputs `mage run` stored: the doubles became triples.
+        self.assertEqual(transform['outputs']['output_0']['result'], 'differs')
+        self.assertEqual(transform['outputs']['output_0']['diff']['columns'], {'double': 4})
+        # Those outputs are untouched.
+        stored = self.pipeline.variable_manager.get_variable(
+            self.pipeline.uuid, self.transform_uuid, 'output_0', partition=None,
+        )
+        self.assertEqual(list(stored['double']), [0, 20, 40, 60, 80])
+
     def test_a_changed_transformer_reruns_on_the_baseline_inputs_and_its_rows_compare(self):
         baseline = self.baseline()
         # Doubles become triples, and the last row is dropped; the exporter now raises.

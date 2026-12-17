@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from integration_tests.postgres.test_integrations import singer_binary
+from integration_tests.singer_expected import EXACT_NUMBER_FORMAT, without_exact_numbers
 
 PROGRAM = (Path(__file__).resolve().parents[2] / 'mage_integrations' / 'mage_integrations'
            / 'sources' / 'mssql' / '__init__.py')
@@ -114,6 +115,10 @@ def test_the_python_fallback_reads_what_the_engine_reads(mssql_settings, mssql_s
     python_catalog, engine_catalog = catalog('python'), catalog('rust')
     python_schema = python_catalog['streams'][0]['schema']['properties']
     engine_schema = engine_catalog['streams'][0]['schema']['properties']
+    # Exact columns carry the exact-number format on the engine (L-206), on purpose.
+    assert engine_schema['d'] == engine_schema['n'] == {
+        'format': EXACT_NUMBER_FORMAT, 'type': ['null', 'number']}
+    engine_schema = without_exact_numbers(engine_schema)
     differing = {k for k in python_schema if python_schema[k] != engine_schema.get(k)}
     assert differing == {'bt', 'm', 'sm'}
     assert engine_schema['bt'] == {'type': ['null', 'boolean']}

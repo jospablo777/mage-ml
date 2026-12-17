@@ -3,6 +3,7 @@ Stored outputs of editor and mage run runs are cleaned too (I-104): clean-cached
 only removed scheduled runs' old partitions, so outputs CLI runs stored (with the data they
 read) stayed on disk.
 """
+import datetime
 import os
 import textwrap
 import time
@@ -40,7 +41,10 @@ class VariableCleanupTest(DBTestCase):
         )
 
     def entries(self):
-        return sorted(os.listdir(self.variables)) if os.path.exists(self.variables) else []
+        """The stored outputs; the runs' lock (a dot file) is not one."""
+        if not os.path.exists(self.variables):
+            return []
+        return sorted(n for n in os.listdir(self.variables) if not n.startswith('.'))
 
     def clean(self, **kwargs):
         return self.manager.clean_variables(pipeline_uuid=self.pipeline.uuid, **kwargs)
@@ -90,3 +94,71 @@ class VariableCleanupTest(DBTestCase):
         self.assertEqual(self.entries(), [self.block.uuid])
         self.manager.clean_run_outputs(self.pipeline.uuid, [self.block.uuid])
         self.assertEqual(self.entries(), [])
+
+    def test_a_clean_during_a_run_keeps_the_outputs_the_run_reads(self):
+        # mage storage clean --older-than 0 during a mage run removed the outputs of the
+        # run's first block; the block that read them later got an empty list, 0 rows.
+        clean = Block.create(f'{self.pipeline.uuid}_clean', 'transformer', self.repo_path,
+                             language='python')
+        Path(clean.file_path).write_text(textwrap.dedent(f'''
+            @transformer
+            def clean(df, **kwargs):
+                from mage_ai.data_preparation.variable_manager import clean_variables
+                report = clean_variables(pipeline_uuid={self.pipeline.uuid!r},
+                                         older_than='0d')
+                return {{'removed': len(report['removed'])}}
+        '''))
+        self.pipeline.add_block(clean, upstream_block_uuids=[self.block.uuid])
+        use = Block.create(f'{self.pipeline.uuid}_use', 'transformer', self.repo_path,
+                           language='python')
+        Path(use.file_path).write_text(textwrap.dedent('''
+            @transformer
+            def use(df, report, **kwargs):
+                return {'rows': len(df), 'removed': report['removed']}
+        '''))
+        self.pipeline.add_block(use, upstream_block_uuids=[self.block.uuid, clean.uuid])
+        self.pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
+
+        self.run_cli()
+
+        result = self.pipeline.get_block_variable(use.uuid, 'output_0')
+        self.assertEqual(result, {'rows': 1, 'removed': 0})
+        # After the run, the same clean removes them.
+        self.assertEqual(len(self.clean(older_than='0d')['removed']), 3)
+
+    def test_a_scheduled_runs_partition_stays_while_it_runs(self):
+        from mage_ai.orchestration.db.models.schedules import (
+            PipelineRun,
+            PipelineSchedule,
+        )
+
+        schedule = PipelineSchedule.create(name='s', pipeline_uuid=self.pipeline.uuid)
+        partitions = {}
+        for status, date in ((PipelineRun.PipelineRunStatus.RUNNING,
+                              datetime.datetime(2026, 1, 2, 3, 4, 5)),
+                             (PipelineRun.PipelineRunStatus.COMPLETED,
+                              datetime.datetime(2026, 1, 1))):
+            run = PipelineRun.create(pipeline_schedule_id=schedule.id,
+                                     pipeline_uuid=self.pipeline.uuid,
+                                     execution_date=date, status=status)
+            partitions[status] = run.execution_partition
+            os.makedirs(os.path.join(self.variables, run.execution_partition, 'block'))
+
+        report = self.clean(older_than='0d')
+
+        running = os.path.join(self.variables, partitions[PipelineRun.PipelineRunStatus.RUNNING])
+        done = os.path.join(self.variables, partitions[PipelineRun.PipelineRunStatus.COMPLETED])
+        self.assertTrue(os.path.exists(running), report)
+        self.assertFalse(os.path.exists(done), report)
+        self.assertIn(running, report['kept'])
+
+    def test_outputs_in_use_are_seen_from_another_open_file(self):
+        from mage_ai.data_preparation.variable_manager import (
+            outputs_in_use,
+            outputs_in_use_by_a_run,
+        )
+
+        self.assertFalse(outputs_in_use_by_a_run(self.manager, self.pipeline.uuid))
+        with outputs_in_use(self.manager, self.pipeline.uuid):
+            self.assertTrue(outputs_in_use_by_a_run(self.manager, self.pipeline.uuid))
+        self.assertFalse(outputs_in_use_by_a_run(self.manager, self.pipeline.uuid))

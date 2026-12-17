@@ -26,7 +26,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use deltalake::arrow::array::{
-    Array, ArrayRef, AsArray, BooleanBuilder, Float64Builder, Int64Builder, StringBuilder,
+    Array, ArrayRef, AsArray, BooleanBuilder, Decimal128Builder, Float64Builder, Int64Builder,
+    StringBuilder,
 };
 use deltalake::arrow::compute::{CastOptions, cast_with_options, concat_batches};
 use deltalake::arrow::datatypes::{DataType as ArrowType, Field, Schema, SchemaRef};
@@ -183,6 +184,8 @@ impl Place {
 enum Kind {
     Long,
     Double,
+    /// A number column the table already has as `decimal(precision, scale)` (L-213).
+    Decimal(u8, i8),
     Boolean,
     Text,
 }
@@ -223,9 +226,88 @@ fn arrow_type(kind: Kind) -> ArrowType {
     match kind {
         Kind::Long => ArrowType::Int64,
         Kind::Double => ArrowType::Float64,
+        Kind::Decimal(precision, scale) => ArrowType::Decimal128(precision, scale),
         Kind::Boolean => ArrowType::Boolean,
         Kind::Text => ArrowType::Utf8,
     }
+}
+
+/// The stream's columns with the table's decimal columns: a number goes into a
+/// `decimal(p, s)` column from its digits (L-213). Through a double, `1234567890123456.78`
+/// was stored as `.80` and `9999999999999999.99` failed the batch.
+fn with_table_types(columns: Vec<(String, Kind)>, table: Option<&Schema>) -> Vec<(String, Kind)> {
+    let Some(table) = table else {
+        return columns;
+    };
+    columns
+        .into_iter()
+        .map(|(name, kind)| {
+            let decimal = match (kind, table.field_with_name(&name).map(Field::data_type)) {
+                (Kind::Double, Ok(ArrowType::Decimal128(precision, scale))) => {
+                    Some(Kind::Decimal(*precision, *scale))
+                }
+                _ => None,
+            };
+            (name, decimal.unwrap_or(kind))
+        })
+        .collect()
+}
+
+/// `text`, a number's digits as JSON writes them (`-1.5e3`), at `scale`: rounded half away
+/// from zero, as a double was cast; None when it is not a number or does not fit
+/// `precision` digits.
+fn scaled(text: &str, precision: u8, scale: i8) -> Option<i128> {
+    let (negative, unsigned) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (mantissa, exponent) = match unsigned.find(['e', 'E']) {
+        Some(at) => (&unsigned[..at], unsigned[at + 1..].parse::<i64>().ok()?),
+        None => (unsigned, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if whole.len() + fraction.len() == 0
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let digits = format!("{whole}{fraction}");
+    let digits = digits.trim_start_matches('0');
+    // The value is digits * 10^shift at the column's scale.
+    let fraction_len = i64::try_from(fraction.len()).ok()?;
+    let shift = exponent - fraction_len + i64::from(scale);
+    let magnitude: i128 = if digits.is_empty() {
+        0
+    } else if shift >= 0 {
+        if i64::try_from(digits.len()).ok()? + shift > i64::from(precision) {
+            return None;
+        }
+        let shift = u32::try_from(shift).ok()?;
+        digits
+            .parse::<i128>()
+            .ok()?
+            .checked_mul(10_i128.checked_pow(shift)?)?
+    } else {
+        let dropped = usize::try_from(-shift).unwrap_or(usize::MAX);
+        if dropped > digits.len() {
+            0
+        } else {
+            let (kept, rest) = digits.split_at(digits.len() - dropped);
+            let kept = if kept.is_empty() {
+                0
+            } else {
+                kept.parse::<i128>().ok()?
+            };
+            kept + i128::from(rest.as_bytes()[0] >= b'5')
+        }
+    };
+    if magnitude >= 10_i128.checked_pow(u32::from(precision))? {
+        return None;
+    }
+    Some(if negative { -magnitude } else { magnitude })
 }
 
 /// The stream's columns: (name, kind), in the schema's order.
@@ -270,6 +352,7 @@ const EXACT: i128 = 1 << 53;
 enum Builder {
     Long(Int64Builder),
     Double(Float64Builder),
+    Decimal(Decimal128Builder, u8, i8),
     Boolean(BooleanBuilder),
     Text(StringBuilder),
 }
@@ -279,6 +362,13 @@ impl Builder {
         match kind {
             Kind::Long => Builder::Long(Int64Builder::with_capacity(capacity)),
             Kind::Double => Builder::Double(Float64Builder::with_capacity(capacity)),
+            Kind::Decimal(precision, scale) => Builder::Decimal(
+                Decimal128Builder::with_capacity(capacity)
+                    .with_precision_and_scale(precision, scale)
+                    .expect("a table's decimal type"),
+                precision,
+                scale,
+            ),
             Kind::Boolean => Builder::Boolean(BooleanBuilder::with_capacity(capacity)),
             Kind::Text => Builder::Text(StringBuilder::with_capacity(capacity, capacity * 16)),
         }
@@ -291,12 +381,28 @@ impl Builder {
                 match self {
                     Builder::Long(b) => b.append_null(),
                     Builder::Double(b) => b.append_null(),
+                    Builder::Decimal(b, ..) => b.append_null(),
                     Builder::Boolean(b) => b.append_null(),
                     Builder::Text(b) => b.append_null(),
                 }
                 return Ok(());
             }
             Some(value) => value,
+        };
+        // A number read with every digit (exact_numbers) is, outside a decimal column, the
+        // double Python's json reads.
+        let float;
+        let value = match (&*self, value) {
+            (Builder::Decimal(..) | Builder::Text(_), _) => value,
+            (_, PyValue::Decimal(digits)) => {
+                float = PyValue::Float(
+                    digits
+                        .parse()
+                        .map_err(|_| refused(column, value, "double"))?,
+                );
+                &float
+            }
+            _ => value,
         };
         match (self, value) {
             (Builder::Long(b), PyValue::Int(digits)) => {
@@ -342,6 +448,28 @@ impl Builder {
                 }
             },
             (Builder::Double(_), _) => return Err(refused(column, value, "double")),
+            (Builder::Decimal(b, precision, scale), _) => {
+                let text = match value {
+                    PyValue::Decimal(digits) | PyValue::Int(digits) => digits.clone(),
+                    PyValue::Float(f) if f.is_finite() => format!("{f}"),
+                    PyValue::Bool(v) => u8::from(*v).to_string(),
+                    _ => {
+                        return Err(refused(
+                            column,
+                            value,
+                            &format!("decimal128({precision}, {scale})"),
+                        ));
+                    }
+                };
+                let scaled = scaled(&text, *precision, *scale).ok_or_else(|| {
+                    invalid(format!(
+                        "Column {column}: {} does not fit the table's decimal({precision}, \
+                         {scale}).",
+                        value.py_str_any()
+                    ))
+                })?;
+                b.append_value(scaled);
+            }
             (Builder::Boolean(b), PyValue::Bool(v)) => b.append_value(*v),
             (Builder::Boolean(_), _) => return Err(refused(column, value, "boolean")),
             (Builder::Text(b), PyValue::Str(s)) => b.append_value(s),
@@ -357,6 +485,7 @@ impl Builder {
         match self {
             Builder::Long(mut b) => Arc::new(b.finish()),
             Builder::Double(mut b) => Arc::new(b.finish()),
+            Builder::Decimal(mut b, ..) => Arc::new(b.finish()),
             Builder::Boolean(mut b) => Arc::new(b.finish()),
             Builder::Text(mut b) => Arc::new(b.finish()),
         }
@@ -453,6 +582,24 @@ fn table_of(records: &dyn Records, columns: &[(String, Kind)]) -> Result<RecordB
         .map(|(_, batch)| batch)
         .collect::<Result<Vec<_>, _>>()?;
     concat_batches(&schema, &batches).map_err(|e| invalid(format!("Delta Lake: {e}")))
+}
+
+/// The table's columns; None before its first commit.
+fn table_schema(table: &DeltaTable) -> Result<Option<Schema>, SingerError> {
+    if table.version().is_none() {
+        return Ok(None);
+    }
+    let snapshot = table
+        .snapshot()
+        .map_err(|e| delta_error("reading the table", &e))?;
+    let schema = snapshot
+        .metadata()
+        .parse_schema()
+        .map_err(|e| invalid(format!("Delta Lake: reading the table's schema: {e}")))?;
+    (&schema)
+        .try_into_arrow()
+        .map(Some)
+        .map_err(|e| invalid(format!("Delta Lake: {e}")))
 }
 
 fn cast_options() -> CastOptions<'static> {
@@ -560,7 +707,10 @@ fn predicate(batch: &RecordBatch, keys: &[String], rows: &[Vec<Option<String>>])
             batch.column_by_name(k).is_some_and(|c| {
                 !matches!(
                     c.data_type(),
-                    ArrowType::Int64 | ArrowType::Float64 | ArrowType::Boolean
+                    ArrowType::Int64
+                        | ArrowType::Float64
+                        | ArrowType::Decimal128(..)
+                        | ArrowType::Boolean
                 )
             })
         })
@@ -684,19 +834,25 @@ impl SingerDelta {
         Ok(())
     }
 
+    /// The table to write a batch to, after `clear_without_log`.
+    async fn ready_table(&self) -> Result<DeltaTable, SingerError> {
+        let table = self.load().await?;
+        if self.place.clears_without_log {
+            self.clear_without_log(&table).await?;
+            return self.load().await;
+        }
+        Ok(table)
+    }
+
     async fn write_batch(
         &mut self,
+        mut table: DeltaTable,
         stream: &str,
         batch: RecordBatch,
         keys: &[String],
         number: u64,
     ) -> Result<u64, SingerError> {
         let rows = batch.num_rows() as u64;
-        let mut table = self.load().await?;
-        if self.place.clears_without_log {
-            self.clear_without_log(&table).await?;
-            table = self.load().await?;
-        }
         let app_id = format!("{APP_PREFIX}{stream}");
         let version = self.run.saturating_add(number.cast_signed());
         let row_keys = if keys.is_empty() {
@@ -966,6 +1122,11 @@ impl Writer for SingerDelta {
         false
     }
 
+    /// Numbers come with every digit, for the table's decimal columns (L-213).
+    fn exact_numbers(&self) -> bool {
+        true
+    }
+
     fn write(
         &mut self,
         stream: &StreamSchema,
@@ -973,11 +1134,13 @@ impl Writer for SingerDelta {
         _prepare: bool,
         batch: u64,
     ) -> Result<u64, SingerError> {
-        let columns = columns(stream);
-        let table = table_of(records, &columns)?;
-        let keys = stream.partition_keys.clone();
         let handle = self.handle.clone();
-        handle.block_on(self.write_batch(&stream.name, table, &keys, batch))
+        let table = handle.block_on(self.ready_table())?;
+        let current = table_schema(&table)?;
+        let columns = with_table_types(columns(stream), current.as_ref());
+        let records = table_of(records, &columns)?;
+        let keys = stream.partition_keys.clone();
+        handle.block_on(self.write_batch(table, &stream.name, records, &keys, batch))
     }
 }
 

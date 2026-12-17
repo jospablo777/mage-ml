@@ -13,7 +13,7 @@ from mage_ai.cli.app import _e, app
 def _project(project_path: str) -> str:
     from mage_ai.settings.repo import set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     if not os.path.isfile(os.path.join(project_path, 'metadata.yaml')):
         print(f'[red]{_e(project_path)} is not a MageML project.[/red]')
         raise typer.Exit(code=2)

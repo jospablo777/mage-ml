@@ -40,6 +40,11 @@ def get_variable_value(
 
 
 class VariableResource(GenericResource):
+    create_under = ('pipelines',)
+    # Listed under a pipeline only: under another parent the policy read it as one, a
+    # 500 with sign-in on (L-160).
+    collection_parents = ('pipelines',)
+
     @classmethod
     @safe_db_query
     def collection(self, query, meta, user, **kwargs):

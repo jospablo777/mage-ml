@@ -110,12 +110,10 @@ fn write_float(out: &mut Vec<u8>, text: &str) {
     out.extend_from_slice(text.strip_suffix(".0").unwrap_or(text).as_bytes());
 }
 
+/// A JSON number, the whole text: any mix of digits, signs, dots and exponents passed before,
+/// `1-2` and `1e` too, and went into the message as it was (Linux campaign, stage 3).
 fn is_number(text: &[u8]) -> bool {
-    !text.is_empty()
-        && text
-            .iter()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'+' | b'.' | b'e' | b'E'))
-        && text.iter().any(u8::is_ascii_digit)
+    mage_num::is_json_number(text)
 }
 
 fn write_bits(out: &mut Vec<u8>, bytes: &[u8]) {
@@ -223,6 +221,8 @@ pub(crate) fn write_binlog(
         (Kind::Timestamp, Value::Int(seconds)) => write_timestamp(out, *seconds, 0),
         (_, Value::Int(n)) => out.extend_from_slice(n.to_string().as_bytes()),
         (_, Value::UInt(n)) => out.extend_from_slice(n.to_string().as_bytes()),
+        // As a double that is not finite: null, never NaN or inf in the message.
+        (_, Value::Float(f)) if !f.is_finite() => out.extend_from_slice(b"null"),
         (_, Value::Float(f)) => write_float(out, &f.to_string()),
         (_, Value::Double(f)) => match serde_json::Number::from_f64(*f) {
             Some(number) => write_float(out, &number.to_string()),
@@ -330,6 +330,87 @@ mod tests {
         let mut out = Vec::new();
         write_binlog(&mut out, kind, Some(&BinlogValue::Value(value))).unwrap();
         String::from_utf8(out).unwrap()
+    }
+
+    /// Values the text protocol could send, and some it could not, of every kind: each
+    /// becomes valid JSON and none panics (Linux campaign, stage 3).
+    #[test]
+    fn any_value_text_becomes_valid_json() {
+        const PIECES: [&[u8]; 24] = [
+            b"{",
+            b"}",
+            b"\"",
+            b"\\",
+            b",",
+            b"1",
+            b"-",
+            b"+",
+            b"e",
+            b"E",
+            b".",
+            b"0",
+            b"9",
+            b" ",
+            b":",
+            b"[",
+            b"]",
+            b"0000-00-00",
+            b"2024-02-30",
+            b"ab",
+            b"\xff\xfe",
+            b"\n",
+            b"NaN",
+            b"null",
+        ];
+        let kinds = [
+            Kind::Integer,
+            Kind::Float,
+            Kind::Decimal,
+            Kind::Date,
+            Kind::DateTime,
+            Kind::Timestamp,
+            Kind::Time,
+            Kind::Year,
+            Kind::Bit,
+            Kind::Json,
+            Kind::Text,
+            Kind::Binary,
+            Kind::Enum(vec!["a".to_string()]),
+            Kind::Set(vec!["a".to_string()]),
+        ];
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut pick = |len: usize| -> usize {
+            let len = u64::try_from(len).expect("a short list");
+            usize::try_from(next() % len).expect("less than the list's length")
+        };
+        for _ in 0..200_000 {
+            let kind = &kinds[pick(kinds.len())];
+            let mut value = Vec::new();
+            for _ in 0..pick(10) {
+                value.extend_from_slice(PIECES[pick(PIECES.len())]);
+            }
+            let mut out = Vec::new();
+            write_text(&mut out, kind, Some(&value));
+            assert!(
+                serde_json::from_slice::<serde_json::Value>(&out).is_ok(),
+                "{kind:?}, text {:?}: not JSON: {:?}",
+                String::from_utf8_lossy(&value),
+                String::from_utf8_lossy(&out),
+            );
+        }
+    }
+
+    #[test]
+    fn a_float_that_is_not_finite_is_null() {
+        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(binlog(&Kind::Float, Value::Float(value)), "null");
+        }
     }
 
     #[test]

@@ -915,6 +915,7 @@ them.
 | `MAGE_SERVICE_SCHEDULES` | `off` | `on` runs the time triggers |
 | `MAGE_SERVICE_MAX_RUNS` | `8` | Runs of all pipelines at once |
 | `MAGE_SERVICE_PYTHON_WORKERS` | CPUs, at most 8 | Python blocks at once |
+| `MAGE_SERVICE_PYTHON_MAX_BLOCKS` | `200` | Blocks a Python worker runs before a new process replaces it. The next block in the new process imports its packages and loads its models again: in the inference tutorial's service, one request in 100 took 2 s instead of 0.3 s. A scoring service whose memory stays flat can raise it |
 | `MAGE_SERVICE_RETENTION_DAYS` | `30` | Days runs and their outputs are kept |
 | `MAGE_SERVICE_SHUTDOWN_SECONDS` | `60` | Time running runs get to finish after SIGTERM |
 | `MAGE_SERVICE_LOG_FORMAT` | `text` | `json` for log collectors |

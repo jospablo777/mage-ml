@@ -13,9 +13,12 @@ differently compare equal:
     order     a hash of the rows in their order
 
 Floats are compared to 12 significant digits, so a different summation order does not count
-as a change; NaN equals NaN. A pandas index other than row numbers counts as columns.
-Outputs that are not tables or JSON (a model, an image) are compared by the SHA-256 of
-their stored files.
+as a change; NaN equals NaN. A last bit that puts a value on the other side of a 12-digit
+boundary would count, so content and order are hashed a second time with floats rounded to 9
+digits (content_9, order_9), and an output is equal when either pair is: a change of more than
+about 1e-9 of a value still shows. Files recorded before have no second pair. A pandas index
+other than row numbers counts as columns. Outputs that are not tables or JSON (a model, an
+image) are compared by the SHA-256 of their stored files.
 
 Effect counts: what the run left in the systems it writes to, from probes the golden file
 declares and `mage golden record` fills in:
@@ -46,6 +49,8 @@ GOLDEN_FOLDER = 'golden'
 FLOAT_DIGITS = 12
 FORMAT_VERSION = 1
 # The modulus of the multiset hash: rows' digests are added as 256-bit integers.
+# The second pair of hashes rounds floats to this many significant digits.
+COARSE_FLOAT_DIGITS = 9
 MODULUS = 1 << 256
 EQUAL = 'equal'
 DIFFERENT = 'different'
@@ -71,7 +76,7 @@ class GoldenError(Exception):
 # ---- fingerprints ---------------------------------------------------------------
 
 
-def _canonical(value: Any) -> Any:
+def _canonical(value: Any, digits: int = FLOAT_DIGITS) -> Any:
     """A value as JSON that compares equal across engines and storage formats."""
     if value is None:
         return None
@@ -84,11 +89,11 @@ def _canonical(value: Any) -> Any:
             return 'NaN'
         if math.isinf(value):
             return 'Infinity' if value > 0 else '-Infinity'
-        rounded = float(f'{value:.{FLOAT_DIGITS}g}')
+        rounded = float(f'{value:.{digits}g}')
         # 2.0 and 2 are the same number; an integer column read as float stays equal.
         return int(rounded) if rounded.is_integer() and abs(rounded) < 2 ** 53 else rounded
     if isinstance(value, decimal.Decimal):
-        return _canonical(float(value)) if value.is_finite() else str(value)
+        return _canonical(float(value), digits) if value.is_finite() else str(value)
     if isinstance(value, dt.datetime):
         if value.tzinfo is not None:
             value = value.astimezone(dt.timezone.utc)
@@ -100,17 +105,17 @@ def _canonical(value: Any) -> Any:
     if isinstance(value, (bytes, bytearray, memoryview)):
         return bytes(value).hex()
     if isinstance(value, dict):
-        return {str(k): _canonical(v) for k, v in value.items()}
+        return {str(k): _canonical(v, digits) for k, v in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
-        items = [_canonical(v) for v in value]
+        items = [_canonical(v, digits) for v in value]
         return sorted(items, key=_dumps) if isinstance(value, (set, frozenset)) else items
     if hasattr(value, 'tolist'):
-        return _canonical(value.tolist())
+        return _canonical(value.tolist(), digits)
     if hasattr(value, 'isoformat'):
-        return _canonical(value.to_pydatetime()) if hasattr(value, 'to_pydatetime') \
+        return _canonical(value.to_pydatetime(), digits) if hasattr(value, 'to_pydatetime') \
             else value.isoformat()
     if hasattr(value, 'item'):
-        return _canonical(value.item())
+        return _canonical(value.item(), digits)
     return str(value)
 
 
@@ -118,17 +123,45 @@ def _dumps(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
+class _Hasher:
+    """Row count, multiset hash and ordered hash of canonical rows, a row at a time."""
+
+    def __init__(self):
+        self.count = 0
+        self.total = 0
+        self.ordered = hashlib.sha256()
+
+    def add(self, row: Any) -> None:
+        digest = hashlib.sha256(_dumps(row).encode()).digest()
+        self.total = (self.total + int.from_bytes(digest, 'big')) % MODULUS
+        self.ordered.update(digest)
+        self.count += 1
+
+    def result(self) -> Tuple[int, str, str]:
+        return self.count, f'{self.total:064x}', self.ordered.hexdigest()
+
+
 def _hashes(rows: Iterable[Any]) -> Tuple[int, str, str]:
     """Row count, multiset hash and ordered hash of canonical rows."""
-    count = 0
-    total = 0
-    ordered = hashlib.sha256()
+    hasher = _Hasher()
     for row in rows:
-        digest = hashlib.sha256(_dumps(row).encode()).digest()
-        total = (total + int.from_bytes(digest, 'big')) % MODULUS
-        ordered.update(digest)
-        count += 1
-    return count, f'{total:064x}', ordered.hexdigest()
+        hasher.add(row)
+    return hasher.result()
+
+
+def _fingerprint_of(kind: str, items: Iterable[Any], canonical) -> Dict[str, Any]:
+    """
+    kind, rows, content and order of items, canonical(item, digits) each, with the second
+    pair of hashes at COARSE_FLOAT_DIGITS.
+    """
+    fine, coarse = _Hasher(), _Hasher()
+    for item in items:
+        fine.add(canonical(item, FLOAT_DIGITS))
+        coarse.add(canonical(item, COARSE_FLOAT_DIGITS))
+    count, content, order = fine.result()
+    _, content_9, order_9 = coarse.result()
+    return dict(kind=kind, rows=count, content=content, order=order, content_9=content_9,
+                order_9=order_9)
 
 
 def _kind(arrow_type) -> str:
@@ -201,23 +234,21 @@ def fingerprint(data: Any) -> Dict[str, Any]:
     table = _arrow(data)
     if table is not None:
         columns = [[field.name, _kind(field.type)] for field in table.schema]
-        rows = (
-            [_canonical(row[name]) for name, _ in columns]
-            for batch in table.to_batches()
-            for row in batch.to_pylist()
+        names = [name for name, _ in columns]
+        rows = (row for batch in table.to_batches() for row in batch.to_pylist())
+        found = _fingerprint_of(
+            'table', rows, lambda row, digits: [_canonical(row[n], digits) for n in names],
         )
-        count, content, order = _hashes(rows)
-        return dict(kind='table', rows=count, columns=columns, content=content, order=order)
+        return dict(found, columns=columns)
     if isinstance(data, (list, tuple)):
-        count, content, order = _hashes(_canonical(item) for item in data)
-        return dict(kind='list', rows=count, content=content, order=order)
+        return _fingerprint_of('list', data, _canonical)
     if isinstance(data, dict):
-        canonical = _canonical(data)
-        count, content, order = _hashes(sorted(canonical.items(), key=lambda kv: kv[0]))
-        return dict(kind='dict', rows=count, content=content, order=order)
+        return _fingerprint_of(
+            'dict', sorted(data.items(), key=lambda kv: str(kv[0])),
+            lambda kv, digits: (str(kv[0]), _canonical(kv[1], digits)),
+        )
     if data is None or isinstance(data, (str, int, float, bool)):
-        count, content, order = _hashes([_canonical(data)])
-        return dict(kind='value', rows=count, content=content, order=order)
+        return _fingerprint_of('value', [data], _canonical)
     raise GoldenError(f'{type(data).__name__} is not a table or JSON')
 
 
@@ -393,6 +424,14 @@ def record(pipeline, pipeline_run) -> Dict[str, Any]:
     return document
 
 
+def _same(expected: Dict, actual: Dict, key: str) -> bool:
+    """Equal hashes at 12 digits, or at 9 where the golden file has them."""
+    if expected.get(key) == actual.get(key):
+        return True
+    coarse = expected.get(f'{key}_9')
+    return coarse is not None and coarse == actual.get(f'{key}_9')
+
+
 def _output_differences(expected: Dict, actual: Dict, ordered: bool) -> List[str]:
     found = []
     if expected.get('kind') != actual.get('kind'):
@@ -410,12 +449,12 @@ def _output_differences(expected: Dict, actual: Dict, ordered: bool) -> List[str
             found.append(f'column {name} {before[name]} -> {after[name]}')
         if not found and list(before) != list(after):
             found.append('columns reordered')
-    if expected.get('content') != actual.get('content') and not found:
+    same_content = _same(expected, actual, 'content')
+    if not same_content and not found:
         found.append('values differ')
     if expected.get('sha256') != actual.get('sha256'):
         found.append('stored files differ')
-    if ordered and expected.get('order') != actual.get('order') and \
-            expected.get('content') == actual.get('content'):
+    if ordered and same_content and not _same(expected, actual, 'order'):
         found.append('row order differs')
     return found
 

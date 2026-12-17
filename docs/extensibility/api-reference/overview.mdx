@@ -189,6 +189,26 @@ Error codes:
 A `400` names the field: `{"block": {"configuration": "x"}}` answers
 `configuration is an object, not text.`
 
+### Pages
+
+A list answers one page: `_limit` records (each resource has its own default, such as 40),
+from `_offset` on. Its `metadata` has `count`, the number of records the list matches, and
+`next`, true when there are more after this page.
+
+A page holds at most 10,000 records. A larger `_limit` gets 10,000, with `next` true when
+there are more; read the rest with `_offset`. A negative `_limit` reads as 0.
+
+```python
+runs, offset = [], 0
+while True:
+    page = requests.get(f'{url}/api/pipeline_runs', headers=headers,
+                        params={'_limit': 10000, '_offset': offset}).json()
+    runs += page['pipeline_runs']
+    if not page['metadata']['next']:
+        break
+    offset += 10000
+```
+
 ### Declaring what a resource takes
 
 A resource declares what a create or update needs; the API checks it before the resource

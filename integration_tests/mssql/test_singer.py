@@ -90,6 +90,8 @@ def test_the_source_types_and_reads_every_value(mssql_settings, mssql_schema, tm
     assert properties['id']['type'] == ['integer']
     assert properties['flag']['type'] == ['null', 'boolean']
     assert properties['m']['type'] == ['null', 'number']
+    # DECIMAL(20, 4): an exact column (L-206).
+    assert properties['amount'] == {'format': 'decimal', 'type': ['null', 'number']}
     assert properties['zoned'] == {'format': 'date-time', 'type': ['null', 'string']}
     assert entry['key_properties'] == ['id']
     got = records(run('source', config, ['--catalog', path]))

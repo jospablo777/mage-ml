@@ -14,6 +14,8 @@
 //! ALTER TABLE each (Python's one statement for several failed); a connector that deletes
 //! no rows (memory) is truncated by TRUNCATE TABLE (Python's DELETE FROM failed).
 
+use std::collections::HashMap;
+
 use mage_singer::destination::{Records, StreamSchema, Writer};
 use mage_singer::names::clean_column_name;
 use mage_singer::records::{latest_by_key, literal_eval};
@@ -94,6 +96,48 @@ fn escaped(text: &str) -> String {
     text.replace('\'', "''")
 }
 
+/// A number's text without an exponent (`1.5e3` is `1500`, `1E-7` is `0.0000001`), for a
+/// DECIMAL cast, which takes none. The text as it is without an exponent, or with one past
+/// 1,000 (out of any DECIMAL's range: Trino refuses it).
+fn plain_number(text: &str) -> String {
+    let Some(at) = text.find(['e', 'E']) else {
+        return text.to_string();
+    };
+    let Ok(exponent) = text[at + 1..].parse::<i64>() else {
+        return text.to_string();
+    };
+    if exponent.abs() > 1000 {
+        return text.to_string();
+    }
+    let mantissa = &text[..at];
+    let (sign, mantissa) = match mantissa.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", mantissa.strip_prefix('+').unwrap_or(mantissa)),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    // Where the point falls in the digits.
+    let point = i64::try_from(whole.len()).unwrap_or(0) + exponent;
+    let body = match usize::try_from(point) {
+        Err(_) | Ok(0) => format!(
+            "0.{}{digits}",
+            "0".repeat(usize::try_from(-point).unwrap_or(0))
+        ),
+        Ok(point) if point >= digits.len() => {
+            format!("{digits}{}", "0".repeat(point - digits.len()))
+        }
+        Ok(point) => format!("{}.{}", &digits[..point], &digits[point..]),
+    };
+    format!("{sign}{body}")
+}
+
+/// Whether a column's Trino type is a DECIMAL (the table's own type, L-214).
+fn is_decimal(type_converted: &str) -> bool {
+    type_converted
+        .get(..8)
+        .is_some_and(|head| head.eq_ignore_ascii_case("decimal("))
+}
+
 /// The SQL expression of a value, as `build_insert_command` built it for Trino.
 fn value_sql(column: &Column, value: Option<&PyValue>, lake: bool) -> Result<String, SingerError> {
     let Some(value) = value.filter(|v| !v.is_null()) else {
@@ -131,6 +175,13 @@ fn value_sql(column: &Column, value: Option<&PyValue>, lake: bool) -> Result<Str
         matches!(value, PyValue::Dict(_) | PyValue::List(_)) || column.singer_type == "object";
     let text = if is_json {
         escaped(&value.dumps())
+    } else if is_decimal(&column.type_converted) {
+        // Every digit, as DECIMAL's cast reads it (L-214).
+        match value {
+            PyValue::Float(f) if f.is_finite() => format!("{f}"),
+            PyValue::Decimal(digits) => plain_number(digits),
+            other => escaped(&other.py_str_any()),
+        }
     } else {
         escaped(&value.py_str_any())
     };
@@ -153,6 +204,9 @@ pub struct SingerTrino {
     allow_reserved_words: bool,
     skip_schema_creation: bool,
     schema_created: bool,
+    /// The table's DECIMAL columns (lower-case name, type), from DESCRIBE: a number goes
+    /// into one with every digit (L-214).
+    decimals: HashMap<String, String>,
 }
 
 impl SingerTrino {
@@ -200,6 +254,7 @@ impl SingerTrino {
                 .is_some_and(PyValue::truthy),
             skip_schema_creation: config.get("skip_schema_creation") == Some(&PyValue::Bool(true)),
             schema_created: false,
+            decimals: HashMap::new(),
         })
     }
 
@@ -300,11 +355,20 @@ impl SingerTrino {
                 .execute(&self.create_table(&self.table, columns, false))?;
             return Ok(());
         }
-        let present: Vec<String> = self
+        let described = self
             .client
-            .execute(&format!("DESCRIBE {}", self.full_table(&self.table)))?
-            .into_iter()
+            .execute(&format!("DESCRIBE {}", self.full_table(&self.table)))?;
+        let present: Vec<String> = described
+            .iter()
             .filter_map(|row| row.first().and_then(|v| v.as_str()).map(str::to_lowercase))
+            .collect();
+        self.decimals = described
+            .iter()
+            .filter_map(|row| {
+                let name = row.first()?.as_str()?.to_lowercase();
+                let kind = row.get(1)?.as_str()?;
+                is_decimal(kind).then(|| (name, kind.to_string()))
+            })
             .collect();
         for column in columns {
             let name = self.name(&column.name);
@@ -322,6 +386,11 @@ impl SingerTrino {
 }
 
 impl Writer for SingerTrino {
+    /// Numbers come with every digit, for the table's DECIMAL columns (L-214).
+    fn exact_numbers(&self) -> bool {
+        true
+    }
+
     fn write(
         &mut self,
         stream: &StreamSchema,
@@ -329,9 +398,18 @@ impl Writer for SingerTrino {
         prepare: bool,
         _batch: u64,
     ) -> Result<u64, SingerError> {
-        let columns = columns(&stream.schema, self.dialect())?;
+        let mut columns = columns(&stream.schema, self.dialect())?;
         if prepare {
             self.prepare(&columns)?;
+        }
+        // A number column the table has as DECIMAL: values and the upsert's temporary table
+        // take its type (L-214).
+        for column in &mut columns {
+            if column.singer_type == "number"
+                && let Some(kind) = self.decimals.get(&self.name(&column.name).to_lowercase())
+            {
+                column.type_converted.clone_from(kind);
+            }
         }
         if records.is_empty() {
             return Ok(0);
@@ -453,5 +531,9 @@ pub(crate) mod tests_support {
 
     pub fn value(column: &Column, value: Option<&PyValue>, lake: bool) -> String {
         value_sql(column, value, lake).unwrap()
+    }
+
+    pub fn plain(text: &str) -> String {
+        plain_number(text)
     }
 }

@@ -18,6 +18,8 @@ from mage_ai.io.export_utils import to_pandas_frame
 TABLE_ENGINE = 'MergeTree ORDER BY tuple()'
 # The comment on a view a compiled chain made (block/plans.py); other views are the user's.
 CHAIN_VIEW_COMMENT = 'MageML compiled chain view'
+# How clickhouse-connect returns datetime columns (ClickHouse.__init__).
+TZ_MODE = 'schema'
 
 
 class ClickHouse(BaseSQLDatabase):
@@ -37,6 +39,10 @@ class ClickHouse(BaseSQLDatabase):
             kwargs.pop('verbose')
         super().__init__(verbose=kwargs.get('verbose', True))
         self.database = kwargs.get('database', 'default')
+        # Datetime columns come back as the table defines them: zoned when the column has a
+        # zone, UTC included, and naive when it has none. clickhouse-connect's default,
+        # naive_utc, dropped the zone of UTC columns only.
+        kwargs.setdefault('tz_mode', TZ_MODE)
         with self.printer.print_msg('Connecting to ClickHouse'):
             self.client = clickhouse_connect.get_client(**kwargs)
 

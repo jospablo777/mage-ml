@@ -191,3 +191,22 @@ class AtomicWriteTest(TestCase):
         self.assertTrue(is_partial_write(os.path.join('/x', partial[0])))
         for name in ('metadata.yaml', '.gitignore', 'a.writing', '.mage'):
             self.assertFalse(is_partial_write(name), name)
+
+
+class LongFileNameTest(TestCase):
+    def test_a_file_whose_name_is_near_the_limit_is_written(self):
+        # The temporary file is named after the target: a block whose name took 240 of the
+        # 255 bytes a name can have was created, and its code could never be saved
+        # ("File name too long" for the temporary name).
+        import tempfile
+
+        from mage_ai.shared.io import is_partial_write, safe_write
+
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, folder, True)
+        for name in ('b' * 252 + '.py', 'é' * 126 + '.py'):
+            path = os.path.join(folder, name)
+            safe_write(path, 'content')
+            with open(path) as file:
+                self.assertEqual(file.read(), 'content')
+        self.assertEqual([n for n in os.listdir(folder) if is_partial_write(n)], [])

@@ -10,7 +10,7 @@ Example: `example_pipeline`
 
 **`_limit`** (integer)
 
-Maximum number of logs to be returned in the API response.
+Maximum number of logs to be returned in the API response, at most 10,000.
 
 Example: `20`
 

@@ -73,11 +73,9 @@ pub(crate) fn array_element(type_oid: u32) -> Option<u32> {
     })
 }
 
+/// A JSON number, the whole text (`mage_num::is_json_number`).
 pub(crate) fn is_number(text: &[u8]) -> bool {
-    match text {
-        [b'-', rest @ ..] => rest.first().is_some_and(u8::is_ascii_digit),
-        _ => text.first().is_some_and(u8::is_ascii_digit),
-    }
+    mage_num::is_json_number(text)
 }
 
 pub(crate) fn write_string(out: &mut Vec<u8>, text: &[u8]) {

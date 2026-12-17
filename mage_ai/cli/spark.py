@@ -26,7 +26,7 @@ def spark_stream_run(
     source, Python stream blocks (by the engine's own worker code) and Kafka sink. Positions
     live in the checkpoint. Prints the query's progress until it fails or Ctrl-C stops it.
     """
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     environ = dict(os.environ)
     for text in env:
         name, equals, value = text.partition('=')

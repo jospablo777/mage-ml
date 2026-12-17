@@ -79,6 +79,20 @@ def load_data_from_clickhouse(**kwargs) -> DataFrame:
 
 ---
 
+## Date and time columns
+
+A SQL block or `ClickHouse.load()` returns each `DateTime` and `DateTime64` column as the
+table defines it: a column with a time zone, `'UTC'` included, comes back zoned in that zone,
+and a column without one comes back naive. The exporter writes zoned columns as
+`DateTime64(6, 'UTC')`, so a frame written with zoned timestamps comes back zoned in UTC.
+
+Before 0.9.3, a `'UTC'` column came back naive while columns in other zones kept their zone.
+Code that compares such a column with a naive timestamp now raises `TypeError`; compare with a
+zoned one, such as `pd.Timestamp('2024-01-01', tz='UTC')`. `ClickHouse(..., tz_mode='naive_utc')`
+returns UTC columns naive, as before.
+
+---
+
 ## Destination table in Data Exporter
 
 If the destination table does not exist, the data exporter creates a table in ClickHouse

@@ -1,9 +1,12 @@
+import datetime
+import hashlib
 import io
 import json
 import re
 from typing import Dict, List, Optional, Union
 
 import numpy as np
+import pandas as pd
 import polars as pl
 from pandas import DataFrame
 from psycopg2 import connect, errors
@@ -125,6 +128,29 @@ def _tls_settings(config: BaseConfigLoader) -> dict:
         settings['sslrootcert'] = ca_certificate_file(config[ConfigKey.POSTGRES_SSLROOTCERT])
     return settings
 
+
+
+def _zoned_timestamps_in_utc(frame):
+    """
+    read_sql's timestamptz columns in UTC, as exact_types and polars give them. psycopg2's
+    values carry the server's TimeZone offset, so on a server in a zone with daylight
+    saving time a column with rows on both sides of a change was an object column of
+    datetimes (.dt failed), and other days a column in a fixed offset. Chunked results
+    (an iterator) are returned as they are.
+    """
+    if not isinstance(frame, DataFrame):
+        return frame
+    for position in range(frame.shape[1]):
+        values = frame.iloc[:, position]
+        if isinstance(values.dtype, pd.DatetimeTZDtype):
+            frame.isetitem(position, values.dt.tz_convert('UTC'))
+        elif values.dtype == object:
+            present = values.dropna()
+            if len(present) and all(
+                isinstance(v, datetime.datetime) and v.tzinfo is not None for v in present
+            ):
+                frame.isetitem(position, pd.to_datetime(values, utc=True))
+    return frame
 
 class Postgres(BaseSQL):
     """
@@ -391,13 +417,13 @@ class Postgres(BaseSQL):
                     params=kwargs.get('params'),
                 )
             else:
-                frame = super().load(
+                frame = _zoned_timestamps_in_utc(super().load(
                     query_string,
                     limit=limit,
                     display_query=display_query,
                     verbose=verbose,
                     **kwargs,
-                )
+                ))
         except Exception:
             self._rollback()
             raise
@@ -522,6 +548,27 @@ class Postgres(BaseSQL):
                     (stored_name(table_name),),
                 )
             return bool(cur.rowcount)
+
+    def _lock_creation(self, cursor, schema_name: str, table_name: str) -> bool:
+        """
+        Exports that find no table wait here for each other until the one that creates it
+        commits. Both ran CREATE TABLE, and the second failed with "duplicate key value
+        violates unique constraint pg_type_typname_nsp_index" (L-217). A transaction lock,
+        released at the commit or rollback, taken only when the table is missing: an
+        export into a table that exists takes none. False when the server has no advisory
+        locks (a PostgreSQL-compatible database); the export goes on without it.
+        """
+        schema = stored_name(schema_name) if schema_name else self.default_schema()
+        name = f'mage export {schema}.{stored_name(table_name)}'.encode()
+        key = int.from_bytes(hashlib.blake2b(name, digest_size=8).digest(), 'big', signed=True)
+        cursor.execute('SAVEPOINT mage_table_creation')
+        try:
+            cursor.execute('SELECT pg_advisory_xact_lock(%s)', (key,))
+        except (errors.UndefinedFunction, errors.FeatureNotSupported):
+            cursor.execute('ROLLBACK TO SAVEPOINT mage_table_creation')
+            return False
+        cursor.execute('RELEASE SAVEPOINT mage_table_creation')
+        return True
 
     def _append_query(self, cursor, full_table_name: str, query_string: str) -> str:
         """
@@ -815,10 +862,12 @@ class Postgres(BaseSQL):
         def __process():
             nonlocal frame
             with self.conn.cursor() as cursor:
+                table_exists = self.table_exists(schema_name, table_name)
+                if not table_exists and self._lock_creation(cursor, schema_name, table_name):
+                    # Made by an export that held the lock and committed meanwhile.
+                    table_exists = self.table_exists(schema_name, table_name)
                 if schema_name:
                     cursor.execute(self.build_create_schema_command(schema_name))
-
-                table_exists = self.table_exists(schema_name, table_name)
                 create_table = not table_exists
                 if table_exists:
                     if ExportWritePolicy.FAIL == if_exists:

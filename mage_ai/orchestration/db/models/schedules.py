@@ -1528,6 +1528,9 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
             {PipelineRun.status: status}, synchronize_session=False
         )
         db_connection.session.commit()
+        # One statement leaves the loaded runs as they were: read them again
+        # (commits_keep_loaded_state keeps them past the commit).
+        db_connection.session.expire_all()
         # One statement, no attribute events: their lineage and spans are sent here.
         from mage_ai.orchestration import lineage, traces
 
@@ -1620,16 +1623,40 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
                     claimed_by=_claimant(),
                 )
 
+        with_block_runs = kwargs.get('pipeline_uuid') is not None and create_block_runs
+        if claim is None and with_block_runs:
+            return self._create_with_block_runs(kwargs)
         if claim is None:
             pipeline_run = super().create(**kwargs)
         else:
             pipeline_run = self._create_claimed(claim, kwargs)
             if pipeline_run is None:
                 return None
-        pipeline_uuid = kwargs.get('pipeline_uuid')
-        if pipeline_uuid is not None and create_block_runs:
+        if with_block_runs:
             pipeline_run.create_block_runs()
 
+        return pipeline_run
+
+    @classmethod
+    def _create_with_block_runs(cls, kwargs: Dict) -> 'PipelineRun':
+        """
+        The run and its block runs in one commit. The run was committed first: the
+        scheduler process read it before its block runs, created a second set, and both
+        ran; in the soak test a run's exporter wrote its rows four times and the run
+        failed (L-215). A run whose block runs fail to be created is kept without them,
+        as before, and the scheduler fails it with the error when it starts it.
+        """
+        kwargs.pop('commit', None)
+        session = db_connection.session
+        pipeline_run = cls(**kwargs)
+        try:
+            pipeline_run.save(commit=False)
+            session.flush()
+            pipeline_run.create_block_runs()
+        except Exception:
+            session.rollback()
+            super().create(**kwargs)
+            raise
         return pipeline_run
 
     @classmethod
@@ -1989,6 +2016,8 @@ class BlockRun(BlockRunProjectPlatformMixin, BaseModel):
             {BlockRun.status: status}, synchronize_session=False
         )
         db_connection.session.commit()
+        # As for runs: the loaded block runs are read again.
+        db_connection.session.expire_all()
 
     @classmethod
     def reset_for_retry(self, block_run_ids: List[int]) -> None:
@@ -2037,6 +2066,16 @@ class BlockRun(BlockRunProjectPlatformMixin, BaseModel):
 
         block = pipeline.get_block(self.block_uuid)
         block_uuid = self.block_uuid
+        if block is None:
+            # Deleted or renamed after the run: its outputs view answered 500.
+            return [
+                dict(
+                    text_data=f'Block {block_uuid} is no longer in pipeline {pipeline.uuid}, '
+                    'so its outputs of this run cannot be read.',
+                    type=DataType.TEXT,
+                    variable_uuid='missing_block',
+                ),
+            ]
 
         if self.metrics and block.is_data_integration():
             child = self.metrics.get('child')
@@ -2407,3 +2446,32 @@ def _pipeline_run_status_changed(target, value, oldvalue, initiator):
         lineage.pipeline_run_status(target, value)
     if traces.config() is not None:
         traces.pipeline_run_ended(target, value)
+
+
+def adopt_resolved_repo_paths(repo_path: str) -> int:
+    """
+    The paths stored through a symbolic link to this project (or a project in it), changed
+    to their resolved form: the project's path is resolved when it is opened (L-048), so
+    triggers and jobs made through the link were no longer its own. Paths that resolve
+    elsewhere, such as other projects on a shared database, are not changed. The number of
+    rows changed.
+    """
+    real = os.path.realpath(repo_path)
+    changed = 0
+    for model in (PipelineSchedule, GenericJob):
+        stored = [row[0] for row in db_connection.session.query(model.repo_path).distinct()]
+        for path in stored:
+            if not path:
+                continue
+            resolved = os.path.realpath(path)
+            if resolved == path or not (
+                resolved == real or resolved.startswith(real.rstrip(os.sep) + os.sep)
+            ):
+                continue
+            changed += db_connection.session.query(model).filter(
+                model.repo_path == path,
+            ).update({model.repo_path: resolved}, synchronize_session=False)
+    # Ended either way: a read left the session in a transaction, which held a connection
+    # ("idle in transaction" on PostgreSQL) from the start on.
+    db_connection.session.commit()
+    return changed

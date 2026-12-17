@@ -1486,6 +1486,9 @@ Initializes the ClickHouse data loading client.
     -   `secure (bool, optional)`: Enable SSL.
     -   `ca_cert (str, optional)`: Path to CA certificate.
     -   `verbose (bool)`: Enables verbose output printing. Defaults to `True`.
+    -   `tz_mode (str, optional)`: How datetime columns come back. Defaults to `'schema'`: zoned
+        when the column has a time zone, `'UTC'` included, and naive when it has none.
+        `'naive_utc'` returns UTC columns naive (the default before 0.9.3).
     -   `**kwargs`: Additional settings passed to ClickHouse client
 
 <h3> Factory Methods </h3>

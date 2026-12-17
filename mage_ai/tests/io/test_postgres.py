@@ -327,3 +327,102 @@ class ContextTest(unittest.TestCase):
             pass
 
         self.assertEqual(connection.commits, 0, 'an idle connection needs no commit')
+
+
+class DefaultLoadZoneTest(unittest.TestCase):
+    """
+    read_sql builds timestamptz columns from psycopg2's values, which carry the server's
+    TimeZone offset: on a server in a zone with daylight saving time, rows on both sides of
+    a change made an object column (.dt failed), and other days a column in a fixed offset.
+    """
+
+    def setUp(self):
+        import datetime as dt
+
+        self.loader = Postgres(
+            dbname='test', user='mage', password='password', host='db.internal', verbose=False,
+        )
+        self.loader._ctx = FakeConnection()
+        est = dt.timezone(dt.timedelta(hours=-5))
+        edt = dt.timezone(dt.timedelta(hours=-4))
+        self.mixed = pd.DataFrame({
+            'id': [1, 2, 3],
+            'at': pd.Series([dt.datetime(2026, 3, 8, 1, 59, 59, tzinfo=est),
+                             dt.datetime(2026, 3, 8, 3, 0, 0, tzinfo=edt), None], dtype=object),
+            'fixed': pd.to_datetime(
+                ['2026-01-05 07:00', '2026-01-06 07:00', None]).tz_localize(est),
+            'naive': pd.to_datetime(['2026-01-05 07:00', None, '2026-01-06 07:00']),
+            'note': ['a', None, 'c'],
+        })
+
+    def load(self, frame):
+        with patch('mage_ai.io.sql.BaseSQL.load', return_value=frame), \
+                patch.object(Postgres, '_transaction_idle', return_value=False):
+            return self.loader.load('SELECT 1', verbose=False)
+
+    def test_zoned_timestamps_are_in_utc(self):
+        frame = self.load(self.mixed)
+
+        self.assertEqual(str(frame['at'].dtype), 'datetime64[us, UTC]')
+        self.assertEqual(frame['at'].dt.hour.tolist()[:2], [6, 7])
+        self.assertTrue(pd.isna(frame['at'][2]))
+        self.assertEqual(str(frame['fixed'].dtype), 'datetime64[us, UTC]')
+        self.assertEqual(frame['fixed'][0], pd.Timestamp('2026-01-05 12:00', tz='UTC'))
+        self.assertEqual(str(frame['naive'].dtype), 'datetime64[us]')
+        self.assertEqual(frame['note'][0], 'a')
+        self.assertTrue(pd.isna(frame['note'][1]))
+
+    def test_text_and_chunks_are_left_alone(self):
+        text = pd.DataFrame({'at': ['2026-03-08 01:59:59-05', None]})
+        loaded = self.load(text)['at']
+        self.assertEqual(loaded[0], '2026-03-08 01:59:59-05')
+        self.assertTrue(pd.isna(loaded[1]))
+        chunks = iter([self.mixed])
+        self.assertIs(self.load(chunks), chunks)
+
+
+class TableCreationLockTest(unittest.TestCase):
+    """L-217: exports that find no table wait for the one that creates it."""
+
+    def setUp(self):
+        self.loader = Postgres(
+            dbname='test', user='mage', password='password', host='db.internal', verbose=False,
+        )
+        self.connection = FakeConnection()
+        self.loader._ctx = self.connection
+
+    def test_an_existing_table_takes_no_lock(self):
+        with patch.object(Postgres, 'table_exists', return_value=True), \
+                patch.object(Postgres, '_table_column_types', return_value=TABLE_TYPES):
+            self.loader.export(
+                pd.DataFrame({'case_id': [1]}), schema_name='analytics', table_name='t',
+                if_exists='append', verbose=False,
+            )
+        self.assertFalse(any('pg_advisory' in s for s in self.connection.statements))
+
+    def test_one_table_has_one_lock_key_however_named(self):
+        keys = []
+        with patch.object(FakeCursor, 'execute', lambda cursor, query, params=None:
+                          keys.append(params[0]) if params else None):
+            cursor = self.connection.cursor()
+            self.assertTrue(self.loader._lock_creation(cursor, 'Analytics', 'Daily'))
+            self.assertTrue(self.loader._lock_creation(cursor, 'analytics', 'daily'))
+            self.loader._lock_creation(cursor, 'analytics', 'other')
+        self.assertEqual(keys[0], keys[1])
+        self.assertNotEqual(keys[0], keys[2])
+        self.assertTrue(-2**63 <= keys[0] < 2**63)
+
+    def test_a_server_without_advisory_locks_goes_on_without_one(self):
+        from psycopg2 import errors
+
+        statements = []
+
+        def execute(cursor, query, params=None):
+            statements.append(query)
+            if 'pg_advisory' in query:
+                raise errors.UndefinedFunction('function pg_advisory_xact_lock does not exist')
+
+        with patch.object(FakeCursor, 'execute', execute):
+            locked = self.loader._lock_creation(self.connection.cursor(), 'analytics', 't')
+        self.assertFalse(locked)
+        self.assertEqual(statements[-1], 'ROLLBACK TO SAVEPOINT mage_table_creation')

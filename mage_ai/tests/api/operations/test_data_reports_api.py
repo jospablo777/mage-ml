@@ -168,3 +168,20 @@ class DataReportsApiTest(BaseApiTestCase):
                 code, listed = await self.answer(action=constants.LIST, resource='data_reports',
                                                  user=user)
                 self.assertEqual('hunter2' in json.dumps(listed), shown)
+
+    def test_rendering_takes_an_editor_who_may_read_the_report(self):
+        # The resource asks may_read first and the policy lets only editors create, so
+        # through the API neither half of may_render is reached alone.
+        users = self.users()
+        expected = dict(
+            viewer=dict(open_report=False, team_report=False, board_report=False),
+            editor=dict(open_report=True, team_report=True, board_report=False),
+            admin=dict(open_report=True, team_report=True, board_report=True),
+            nobody=dict(open_report=False, team_report=False, board_report=False),
+        )
+        with patch('mage_ai.api.utils.REQUIRE_USER_AUTHENTICATION', True):
+            for role, allowed in expected.items():
+                for name, may in allowed.items():
+                    with self.subTest(role=role, report=name):
+                        report = reports.load(self.repo_path, name)
+                        self.assertEqual(reports.may_render(users[role], report), may)

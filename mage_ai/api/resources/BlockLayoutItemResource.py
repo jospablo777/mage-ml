@@ -28,6 +28,7 @@ from mage_ai.shared.hash import extract, merge_dict
 
 
 class BlockLayoutItemResource(GenericResource):
+    member_parents = ('page_block_layouts',)
     @classmethod
     async def member(self, pk, user, **kwargs):
         variables = {}

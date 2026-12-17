@@ -170,3 +170,54 @@ def test_a_key_column_that_allows_null(clickhouse_settings, clickhouse_database,
     assert result.returncode == 0, result.stderr[-3000:]
     assert sorted(ch.query('SELECT id FROM keyed').result_rows,
                   key=lambda r: (r[0] is None, r[0])) == [(1,), (None,)]
+
+
+def test_numbers_keep_every_digit_into_a_decimal_column(clickhouse_settings,
+                                                         clickhouse_database, ch, tmp_path):
+    """A Decimal column of a table made beforehand gets every digit of a number: the
+    destination read numbers through a 64-bit float, so 1234567890123456.78 was written as
+    .80 and 9999999999999999.99 as 10000000000000000, out of range for Decimal(18, 2)."""
+    ch.command(
+        'CREATE TABLE orders (id Int64, price Nullable(Decimal(18, 2)), '
+        'rate Nullable(Float64)) ENGINE = MergeTree ORDER BY id'
+    )
+    schema = {'type': 'SCHEMA', 'stream': 'orders', 'key_properties': ['id'],
+              'schema': {'properties': {
+                  'id': {'type': ['integer']},
+                  'price': {'type': ['null', 'number']},
+                  'rate': {'type': ['null', 'number']},
+              }}}
+    lines = [
+        json.dumps(schema),
+        '{"type": "RECORD", "stream": "orders", "record": '
+        '{"id": 1, "price": 1234567890123456.78, "rate": 0.1}}',
+        '{"type": "RECORD", "stream": "orders", "record": '
+        '{"id": 2, "price": 9999999999999999.99, "rate": 1234567890123456.78}}',
+        '{"type": "RECORD", "stream": "orders", "record": '
+        '{"id": 3, "price": 0.07, "rate": null}}',
+    ]
+    input_path = tmp_path / 'input.jsonl'
+    input_path.write_text('\n'.join(lines) + '\n')
+    settings = clickhouse_settings
+    config = json.dumps(dict(
+        sqlalchemy_url=(
+            f"clickhouse+http://{settings['username']}:{settings['password']}"
+            f"@{settings['host']}:{settings['port']}/{clickhouse_database}"
+        ),
+        table_name='orders',
+    ))
+    result = subprocess.run(
+        [*destination(), '--config_json', config,
+         '--input_file_path', str(input_path), '--state', str(tmp_path / 'state.json')],
+        capture_output=True, text=True, timeout=180,
+    )
+    assert result.returncode == 0, result.stderr[-3000:]
+
+    rows = ch.query(
+        'SELECT id, toString(price), rate FROM orders ORDER BY id',
+    ).result_rows
+    assert rows == [
+        (1, '1234567890123456.78', 0.1),
+        (2, '9999999999999999.99', 1234567890123456.8),
+        (3, '0.07', None),
+    ]

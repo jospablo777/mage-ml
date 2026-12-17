@@ -47,7 +47,7 @@ def contract_draft(
     """
     from mage_ai.data_preparation import contracts
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     block = _contract_block(project_path, pipeline_uuid, block_uuid)
     name = name or block.uuid.replace('/', '_')
     try:
@@ -82,7 +82,7 @@ def contract_check(
     """
     from mage_ai.data_preparation import contracts
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     block = _contract_block(project_path, pipeline_uuid, block_uuid)
     try:
         checked = contracts.check_output(block, execution_partition=partition)
@@ -115,7 +115,7 @@ def contract_compat(
     from mage_ai.data_preparation import contracts
 
     try:
-        result = contracts.compatibility(name, os.path.abspath(project_path), base=base)
+        result = contracts.compatibility(name, os.path.realpath(project_path), base=base)
     except contracts.ContractError as error:
         print(f'[red]{_e(error)}[/red]')
         raise typer.Exit(code=2)
@@ -144,7 +144,12 @@ def _run_records_setup(project_path: str, pipeline_uuid: str):
 
     from mage_ai.data_preparation.models.pipeline import Pipeline
     from mage_ai.orchestration.db import db_connection
+    from mage_ai.orchestration.db.database_manager import database_manager
 
+    # Its tables first: in a project whose server never started, golden, preview, run-diff
+    # and reproduce failed with SQLAlchemy's "no such table: pipeline_run" (a no-op when
+    # they are current).
+    database_manager.run_migrations(log_level=logging.WARNING)
     db_connection.start_session()
     pipeline = Pipeline.get(pipeline_uuid, repo_path=project_path, check_if_exists=True)
     if pipeline is None:
@@ -177,7 +182,7 @@ def run_diff(
     """
     from mage_ai.orchestration import run_records
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     pipeline = _run_records_setup(project_path, pipeline_uuid)
     runs = [_pipeline_run(pipeline, run_id) for run_id in (first_run_id, second_run_id)]
     try:
@@ -207,7 +212,7 @@ def reproduce(
     """
     from mage_ai.orchestration import run_records
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     pipeline = _run_records_setup(project_path, pipeline_uuid)
     original = _pipeline_run(pipeline, run_id)
     if not yes and not typer.confirm(
@@ -235,7 +240,7 @@ def reproduce_run(
     report: str = typer.Option(..., help='where to write the new run id.'),
 ):
     """The second half of `mage reproduce`, run in the restored copy of the project."""
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     # The restored code, not a project of the same name in the working folder.
     sys.path.insert(0, os.path.dirname(project_path))
     add_project_to_sys_path(project_path)
@@ -257,7 +262,7 @@ def reproduce_run(
 def _releases_setup(project_path: str):
     from mage_ai.settings.repo import set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
     return project_path
 
@@ -360,7 +365,7 @@ def monitor_status(
     """Show a monitor's checks for the latest pipeline runs it watched."""
     from mage_ai.orchestration import monitors
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     try:
         definition = monitors.load_monitor(monitor, project_path)
         pipeline = _run_records_setup(project_path, definition.pipeline)
@@ -391,7 +396,7 @@ def monitor_silence(
     """
     from mage_ai.orchestration import monitors
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     if clear == (hours is not None):
         print('[red]Pass --hours or --clear.[/red]')
         raise typer.Exit(code=2)
@@ -434,7 +439,7 @@ def partitions_command(
         return text if text in ('missing', 'stale', 'failed') else [
             v.strip() for v in text.split(',') if v.strip()]
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     # The project first: importing the models binds the database of the project set then.
     pipeline = _run_records_setup(project_path, pipeline_uuid)
     from mage_ai.orchestration import partition_state
@@ -497,7 +502,7 @@ def preview_change(
     """
     from mage_ai.orchestration import previews
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     pipeline = _run_records_setup(project_path, pipeline_uuid)
     keys = {}
     for text in key:
@@ -526,7 +531,7 @@ def _approvals_setup(project_path: str):
 
     from mage_ai.settings.repo import set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     if not os.path.isfile(os.path.join(project_path, 'metadata.yaml')):
         print(f'[red]{_e(project_path)} is not a MageML project.[/red]')
         raise typer.Exit(code=2)

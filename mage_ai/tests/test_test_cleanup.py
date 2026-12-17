@@ -174,3 +174,43 @@ class FrozenTimeImportTest(unittest.TestCase):
         result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
                                 timeout=300, cwd=tempfile.gettempdir())
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+
+
+class RustBlockArtifactsTest(unittest.TestCase):
+    """
+    Each Rust block test builds a block of a new name into the shared target directory
+    (~/.cache/mage/rust/target): about 90 MB a block, kept after the run. One machine held
+    698 of them, 62 GB, and a day of test runs wrote 88.7 GB there.
+    """
+
+    def test_a_run_removes_the_blocks_it_built_and_keeps_the_rest(self):
+        import time
+
+        from mage_ai.tests.conftest import remove_rust_blocks_built_since
+
+        target = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, target, True)
+        release = target / 'release'
+        for folder in (release / 'deps', release / '.fingerprint', release / 'build'):
+            folder.mkdir(parents=True)
+        old = [release / 'block_kept_1a2b', release / 'deps' / 'block_kept-1a2b',
+               release / 'deps' / 'libpolars-9f.rlib']
+        for path in old:
+            path.write_bytes(b'old')
+            os.utime(path, (time.time() - 3600, time.time() - 3600))
+        started = time.time() - 1
+        new = [release / 'block_adam_gordon_rust_11f3', release / 'block_adam_gordon_rust_11f3.d',
+               release / 'deps' / 'block_adam_gordon_rust_11f3-77aa']
+        for path in new:
+            path.write_bytes(b'new')
+        (release / '.fingerprint' / 'block_adam_gordon_rust_11f3-77aa').mkdir()
+        (release / 'deps' / 'libserde-1c.rlib').write_bytes(b'a dependency built now')
+
+        removed = remove_rust_blocks_built_since(target, started)
+
+        self.assertEqual(removed, 4)
+        self.assertFalse(any(path.exists() for path in new))
+        self.assertFalse((release / '.fingerprint' / 'block_adam_gordon_rust_11f3-77aa').exists())
+        self.assertTrue(all(path.exists() for path in old))
+        self.assertTrue((release / 'deps' / 'libserde-1c.rlib').exists())
+        self.assertEqual(remove_rust_blocks_built_since(target / 'missing', started), 0)

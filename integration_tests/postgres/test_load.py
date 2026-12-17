@@ -300,3 +300,24 @@ def test_limit_is_applied(mage_postgres, schema, source_table):
     frame = mage_postgres.load(query(schema), verbose=False, exact_types=True, limit=7)
 
     assert len(frame) == 7
+
+
+@pytest.mark.parametrize('mode', ['default', 'exact_types', 'polars'])
+def test_zoned_timestamps_are_in_utc_in_a_zone_with_daylight_saving(mage_postgres, mode):
+    """
+    psycopg2's timestamptz values carry the session's offset. With rows on both sides of a
+    daylight saving change, read_sql made an object column, on which .dt failed.
+    """
+    mage_postgres.execute("SET TIME ZONE 'America/New_York'")
+    frame = mage_postgres.load(
+        "SELECT * FROM (VALUES (TIMESTAMPTZ '2026-03-08 06:59:59+00'), "
+        "(TIMESTAMPTZ '2026-03-08 07:00:00+00'), (NULL)) AS t(at)",
+        verbose=False,
+        **{'default': {}, 'exact_types': dict(exact_types=True), 'polars': dict(polars=True)}[mode],
+    )
+    if isinstance(frame, pl.DataFrame):
+        frame = frame.to_pandas()
+
+    assert str(frame['at'].dtype) in ('datetime64[us, UTC]', 'datetime64[ns, UTC]')
+    assert frame['at'].dt.hour.tolist()[:2] == [6, 7]
+    assert pd.isna(frame['at'][2])

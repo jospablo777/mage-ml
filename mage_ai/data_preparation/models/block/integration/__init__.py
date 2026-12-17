@@ -6,7 +6,7 @@ import subprocess
 import sys
 from contextlib import contextmanager, redirect_stdout
 from logging import Logger
-from typing import Callable, Dict, Generator, List
+from typing import Callable, Dict, Generator, List, Optional
 
 from mage_ai.data_integrations.destinations.truncate import (
     should_truncate,
@@ -147,6 +147,16 @@ class IntegrationBlock(Block):
                     not stream_catalog.get('bookmark_properties')
                 ):
                     query_data['_offset'] = batch_fetch_limit * index
+                    # The engine's SQL sources continue after the last row of the batch before,
+                    # in the read's order, where the stream has key properties: at an offset, a
+                    # row updated between two batches moved the next boundary's row out of
+                    # both (the other sources read at the offset).
+                    if index:
+                        after_line = last_record_line(
+                            self.pipeline.source_output_file_path(stream, index - 1),
+                        )
+                        if after_line:
+                            query_data['_after_line'] = after_line
                 if not is_last_block_run:
                     query_data['_limit'] = batch_fetch_limit
 
@@ -378,6 +388,30 @@ class IntegrationBlock(Block):
             outputs.append(proc)
 
         return outputs
+
+
+def last_record_line(path: str, chunk: int = 1 << 16) -> Optional[str]:
+    """The last RECORD line of a batch's Singer output, read from its end."""
+    if not os.path.exists(path):
+        return None
+    with open(path, 'rb') as file:
+        file.seek(0, os.SEEK_END)
+        end = file.tell()
+        tail = b''
+        while end > 0:
+            start = max(0, end - chunk)
+            file.seek(start)
+            tail = file.read(end - start) + tail
+            end = start
+            lines = tail.split(b'\n')
+            # The first piece may be part of a longer line, unless the file's start is read.
+            complete = lines if end == 0 else lines[1:]
+            for line in reversed(complete):
+                if line.startswith(b'{"type": "RECORD"'):
+                    return line.decode('utf-8')
+            if end > 0:
+                tail = lines[0]
+    return None
 
 
 class SourceBlock(IntegrationBlock):

@@ -122,3 +122,40 @@ class ApiTriggerBodyTest(AsyncHTTPTestCase):
             {'pipeline_run': {'variables': {'top': '20'}}},
         ), pipeline=pipeline)
         self.assertEqual(payload['variables'], {'top': 20})
+
+
+class ApiTriggerRefusalTest(AsyncHTTPTestCase):
+    """
+    A refused call says so with its own code: a wrong token, a trigger that is not an API
+    trigger and a schedule id that is not a number answered 500 with the traceback, so a
+    caller could not tell a bad token from a server failure (Linux campaign).
+    """
+
+    def get_app(self):
+        return tornado.web.Application([
+            (r'/api/pipeline_schedules/(?P<pipeline_schedule_id>\w+)/api_trigger',
+             ApiTriggerPipelineHandler),
+        ])
+
+    def post(self, schedule_id='1', token='secret', schedule_type=ScheduleType.API):
+        schedule = SimpleNamespace(schedule_type=schedule_type, token='secret')
+        with patch('mage_ai.server.api.triggers.PipelineSchedule.get_by_id',
+                   return_value=schedule):
+            response = self.fetch(
+                f'/api/pipeline_schedules/{schedule_id}/api_trigger', method='POST', body='{}',
+                headers={'Authorization': f'Bearer {token}'},
+            )
+        return json.loads(response.body)['error']
+
+    def test_a_wrong_token_is_a_401_without_a_traceback(self):
+        error = self.post(token='other')
+        self.assertEqual(error['code'], 401, error)
+        self.assertNotIn('Traceback', json.dumps(error))
+
+    def test_a_trigger_that_is_not_an_api_trigger_is_a_401(self):
+        error = self.post(schedule_type=ScheduleType.TIME)
+        self.assertEqual(error['code'], 401, error)
+
+    def test_a_schedule_id_that_is_not_a_number_is_a_404(self):
+        error = self.post(schedule_id='no_such')
+        self.assertEqual(error['code'], 404, error)

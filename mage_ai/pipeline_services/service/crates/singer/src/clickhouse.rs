@@ -113,9 +113,9 @@ pub fn write_value(value: &PyValue, out: &mut String) {
         PyValue::Bool(false) => out.push_str("False"),
         PyValue::Int(digits) => out.push_str(digits),
         PyValue::Float(f) => out.push_str(&crate::pyvalue::float_str(*f)),
-        PyValue::Decimal(text) => out.push_str(&crate::pyvalue::float_str(
-            text.parse::<f64>().unwrap_or(f64::NAN),
-        )),
+        // A number a float cannot hold, as the stream wrote it: a Decimal column reads
+        // every digit, a Float64 column rounds it as before.
+        PyValue::Decimal(text) => out.push_str(text),
         PyValue::Str(text) => escape_string(text, out),
         PyValue::List(_) | PyValue::Dict(_) => escape_string(&value.dumps(), out),
     }
@@ -179,6 +179,16 @@ mod tests {
             out,
             r#"NULL,True,-12,1e+16,nan,'it\'s \\ \t\n\0ü','{"a": [1, "\\u00e9"]}',"#
         );
+    }
+
+    #[test]
+    fn a_number_a_float_cannot_hold_is_written_with_every_digit() {
+        let mut out = String::new();
+        for text in ["1234567890123456.78", "-0.10000000000000000001", "1e400"] {
+            write_value(&PyValue::parse_exact(text).unwrap(), &mut out);
+            out.push(',');
+        }
+        assert_eq!(out, "1234567890123456.78,-0.10000000000000000001,1e400,");
     }
 
     #[test]

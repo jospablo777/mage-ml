@@ -634,6 +634,14 @@ async fn write_batch(
 }
 
 impl Writer for SingerMySql {
+    /// Values go to MySQL as text (`load_text`, `write_value`), and staged rows take the
+    /// table's own column types: a DECIMAL column gets every digit of a number, which a float
+    /// cut (1234567890123456.78 was written as .80, and 9999999999999999.99 was out of range
+    /// for DECIMAL(18, 2)).
+    fn exact_numbers(&self) -> bool {
+        true
+    }
+
     fn reconnect(&mut self) -> Result<(), SingerError> {
         close(&self.handle, self.conn.take());
         let settings = self.settings.clone();

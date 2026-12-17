@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mage-ml"
-version = "0.9.2"
+version = "0.9.3"
 description = "Data and ML pipelines in Python, R, Rust and SQL, built for ML engineers. Based on Mage."
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
@@ -135,7 +135,7 @@ chroma = [
   "meteorjson[orjson]>=3.13,<4",
 ]
 clickhouse = [
-  "clickhouse-connect>=0.10.0",
+  "clickhouse-connect>=0.14.0",
 ]
 dbt = [
   "dbt-adapters>=1.22.5,<2",

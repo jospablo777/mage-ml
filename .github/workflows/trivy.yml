@@ -103,7 +103,7 @@ jobs:
       - name: Install browser test dependencies
         working-directory: mage_ai/frontend
         run: |
-          yarn install --frozen-lockfile --non-interactive
+          "$GITHUB_WORKSPACE/scripts/ci/yarn_install.sh"
           yarn playwright install --with-deps chromium
 
       - name: Check application startup and browser workflows

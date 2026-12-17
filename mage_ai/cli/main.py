@@ -221,7 +221,7 @@ def start(
     from mage_ai.settings.repo import set_repo_path
 
     # Set repo_path before intializing the DB so that we can get correct db_connection_url
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
 
     from mage_ai.server.server import start_server
@@ -267,7 +267,7 @@ def run(
     from mage_ai.settings.repo import set_repo_path
 
     # Set repo_path before intializing the DB so that we can get correct db_connection_url
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     if not os.path.isdir(project_path):
         print(f'[red]Project {_e(project_path)} does not exist.[/red]')
         raise typer.Exit(code=2)
@@ -356,15 +356,21 @@ def run(
 
         from mage_ai.data_preparation.models.constants import PipelineType
 
-        if (pipeline.type == PipelineType.INTEGRATION and pipeline_run_id is None
-                and template_runtime_configuration is None):
-            # Its blocks run stream by stream with the runtime configuration the scheduler
-            # gives each; run here they failed with an UnboundLocalError (I-1057).
+        if (
+            pipeline.type == PipelineType.INTEGRATION
+            and pipeline_run_id is None
+            and (block_uuid is None or template_runtime_configuration is None)
+        ):
+            # Its blocks read each stream in batches that a trigger's run sets up, with the
+            # run's bookmarks: without one, the source block failed at once with an
+            # UnboundLocalError (I-1057, L-210). An executor runs each block run with its
+            # batch given.
             project, name = _e(project_path), _e(pipeline_uuid)
             print(
-                f'[red]mage run does not run data integration pipelines: the server\'s '
-                f'scheduler runs them stream by stream. With the server running (mage start '
-                f'{project}), run one through an API trigger:[/red]\n'
+                f'[red]{name} is a data integration pipeline, and mage run does not run data '
+                f'integration pipelines: the server\'s scheduler runs them stream by stream. '
+                f'With the server running (mage start {project}), run one through an API '
+                f'trigger:[/red]\n'
                 f'  mage triggers create {project} {name} --name manual --type api '
                 f'--status active\n'
                 f'  mage triggers run {project} manual --pipeline {name}\n'
@@ -475,7 +481,7 @@ def clean_cached_variables(
     """
     from mage_ai.settings.repo import set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
 
     from mage_ai.data_preparation.variable_manager import clean_variables
@@ -504,7 +510,7 @@ def clean_old_logs(
     """
     from mage_ai.settings.repo import set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
 
     from mage_ai.data_preparation.logging.logger_manager_factory import (
@@ -525,7 +531,7 @@ def create_spark_cluster(
     """
     from mage_ai.services.aws.emr.launcher import create_cluster
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     create_cluster(project_path)
 
 

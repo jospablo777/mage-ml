@@ -380,3 +380,45 @@ class FailingTestOutputTests(TestCase):
         self.assertIn('Pipeline run failed.', output)
         self.assertNotIn('orchestration/fusion.py', output)
         self.assertNotIn('Exception: Failed to pass tests', output)
+
+
+class IntegrationPipelineRunTests(TestCase):
+    """mage run of a data integration pipeline: its blocks read a stream in batches that only
+    a trigger's run sets up, and mage run failed at once with an UnboundLocalError."""
+
+    def setUp(self):
+        super().setUp()
+        self.project = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.project, True)
+
+    @mock.patch('mage_ai.data_preparation.models.pipeline.Pipeline')
+    @mock.patch('mage_ai.data_preparation.executors.executor_factory.ExecutorFactory')
+    def test_mage_run_says_a_trigger_runs_it(self, mock_executor_factory, mock_pipeline):
+        from mage_ai.data_preparation.models.constants import PipelineType
+
+        mock_pipeline.get_all_pipelines.return_value = ['copy_orders']
+        mock_pipeline.get.return_value.type = PipelineType.INTEGRATION
+        for extra in ([], ['--block-uuid', 'orders_source']):
+            result = runner.invoke(app, ['run', self.project, 'copy_orders', *extra])
+            assert result.exit_code == 2, result.output
+            output = ' '.join(result.output.split())
+            assert 'copy_orders is a data integration pipeline' in output
+            assert 'mage triggers run' in output
+        mock_executor_factory.get_pipeline_executor.assert_not_called()
+        mock_executor_factory.get_block_executor.assert_not_called()
+
+    @mock.patch('mage_ai.data_preparation.models.pipeline.Pipeline')
+    @mock.patch('mage_ai.data_preparation.executors.executor_factory.ExecutorFactory')
+    def test_a_block_run_of_a_trigger_runs(self, mock_executor_factory, mock_pipeline):
+        """An executor (Kubernetes, ECS) runs each block run of a trigger's run with mage
+        run, the block run's batch in --template-runtime-configuration."""
+        from mage_ai.data_preparation.models.constants import PipelineType
+
+        mock_pipeline.get_all_pipelines.return_value = ['copy_orders']
+        mock_pipeline.get.return_value.type = PipelineType.INTEGRATION
+        result = runner.invoke(app, [
+            'run', self.project, 'copy_orders', '--block-uuid', 'orders_source',
+            '--template-runtime-configuration', '{"index": 0}',
+        ])
+        assert result.exit_code == 0, result.output
+        mock_executor_factory.get_block_executor.return_value.execute.assert_called_once()

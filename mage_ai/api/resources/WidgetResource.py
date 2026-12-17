@@ -1,5 +1,5 @@
 import asyncio
-from typing import Dict
+from typing import Dict, List
 
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
@@ -12,7 +12,20 @@ from mage_ai.settings.repo import get_repo_path
 
 
 class WidgetResource(GenericResource):
+    create_under = ('pipelines',)
+    # Listed under a pipeline only: under another parent the policy read it as one, a
+    # 500 with sign-in on (L-160).
+    collection_parents = ('pipelines',)
     create_requires = (('name', 'uuid'),)
+    # As blocks declare theirs: a configuration that was text, a null name, a list of
+    # blocks with a number in it answered 500 (Linux campaign, L-155).
+    payload_nonempty = ('configuration', 'name')
+    payload_types = dict(
+        configuration=dict,
+        downstream_blocks=List[str],
+        name=str,
+        upstream_blocks=List[str],
+    )
     @classmethod
     @safe_db_query
     async def collection(self, query, meta, user, **kwargs):

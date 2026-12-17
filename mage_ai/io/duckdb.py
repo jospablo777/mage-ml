@@ -683,6 +683,10 @@ def _nullable_integer_frame(names: List[str], kinds: List[str], rows: List[tuple
             frame.isetitem(position, pd.Series(
                 [row[position] for row in rows], index=frame.index, dtype=object,
             ))
+        elif kind == 'TIMESTAMP WITH TIME ZONE':
+            # DuckDB's rows are in the session zone, the host's own by default; read_sql and
+            # the Arrow paths give UTC (L-191).
+            frame.isetitem(position, pd.to_datetime(frame.iloc[:, position], utc=True))
     return frame
 
 

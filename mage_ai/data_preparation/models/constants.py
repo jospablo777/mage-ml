@@ -1,4 +1,5 @@
 import os
+import sys
 
 from mage_ai.data_preparation.models.variables.constants import (
     VariableAggregateDataType,
@@ -161,7 +162,10 @@ NON_PIPELINE_EXECUTABLE_BLOCK_TYPES = [
     BlockType.SCRATCHPAD,
 ]
 
-PYTHON_COMMAND = 'python3'
+# The Python MageML runs on, which has the connectors' libraries. python3 from PATH was
+# another Python wherever MageML's virtual environment was not activated (uv tool install,
+# a service), and every Python connector failed with ModuleNotFoundError.
+PYTHON_COMMAND = sys.executable or 'python3'
 
 
 SINGULAR_FOLDER_BLOCK_TYPES = [

@@ -1,4 +1,5 @@
 import os
+import shutil
 from unittest.mock import patch
 
 import yaml
@@ -267,6 +268,11 @@ class PlatformSettingsTest(ProjectPlatformMixin):
     def test_get_variables_dir(self):
         from mage_ai.settings.repo import get_variables_dir
 
+        # get_variables_dir makes the folder; a project folder left behind changes which
+        # project the other tests find first.
+        folder = os.path.join(base_repo_path(), 'mage_data')
+        if not os.path.exists(folder):
+            self.addCleanup(shutil.rmtree, folder, True)
         self.assertEqual(get_variables_dir(), os.path.join(base_repo_path(), 'mage_platform'))
         self.assertEqual(
             get_variables_dir(os.path.join(base_repo_path(), 'mage_data/platform')),

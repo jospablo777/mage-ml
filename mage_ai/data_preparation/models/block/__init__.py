@@ -167,7 +167,7 @@ from mage_ai.shared.utils import is_spark_env
 from mage_ai.system.memory.wrappers import execute_with_memory_tracking
 from mage_ai.system.models import ResourceUsage
 
-PYTHON_COMMAND = 'python3'
+PYTHON_COMMAND = sys.executable or 'python3'
 BLOCK_EXISTS_ERROR = '[ERR_BLOCK_EXISTS]'
 
 
@@ -3247,6 +3247,10 @@ class Block(
             self.executor_type = data['executor_type']
             self.__update_pipeline_block()
 
+        if 'executor_config' in data and data['executor_config'] != self.executor_config:
+            self.executor_config = data['executor_config']
+            self.__update_pipeline_block()
+
         if 'has_callback' in data and data['has_callback'] != self.has_callback:
             self.has_callback = data['has_callback']
             if self.has_callback:
@@ -4352,6 +4356,24 @@ class Block(
         block_content = self.content
 
         new_uuid = clean_name(name)
+        # Checked before anything changes: a rename that failed later left the block renamed
+        # in the pipeline held in memory, and the next save wrote it (Linux campaign, L-153).
+        if '/' in new_uuid:
+            from mage_ai.orchestration.db.errors import InvalidValueError
+
+            raise InvalidValueError(
+                f'A block is renamed to a name, not a path: {name!r}.'
+            )
+        if self.pipeline is not None and new_uuid in {
+            # Every uuid of the pipeline, as adding a block checks: a block renamed to a
+            # widget's uuid was saved, and the pipeline no longer loaded ("duplicate blocks
+            # with uuid"): every read of it failed (Linux campaign, L-152).
+            config.get('uuid') for config in self.pipeline.all_block_configs
+            if config.get('uuid') != old_uuid
+        }:
+            raise AlreadyExistsError(
+                f'Block {new_uuid} already exists in pipeline. Please use a different name.'
+            )
         self.name = name
         self.uuid = new_uuid
 
@@ -4487,9 +4509,14 @@ class Block(
                     self.pipeline.repo_path,
                 )
 
-    def __update_pipeline_block(self, widget=False) -> None:
+    def __update_pipeline_block(self, widget: Optional[bool] = None) -> None:
         if self.pipeline is None:
             return
+        if widget is None:
+            # A chart is a widget: updated as a block, it was put among the pipeline's blocks
+            # too, and the pipeline no longer loaded ("duplicate blocks with uuid"). Changing a
+            # chart's configuration, color or settings did it (Linux campaign, L-154).
+            widget = BlockType.CHART == self.type
         self.pipeline.update_block(self, widget=widget)
 
     def __update_type(self, block_type) -> None:

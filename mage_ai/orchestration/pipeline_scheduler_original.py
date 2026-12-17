@@ -1,5 +1,6 @@
 import collections
 import os
+import shutil
 import time
 import traceback
 from dataclasses import dataclass
@@ -36,7 +37,11 @@ from mage_ai.data_preparation.sync.git_sync import get_sync_config
 from mage_ai.orchestration import attempt_fence
 from mage_ai.orchestration.after_runs import start_followers
 from mage_ai.orchestration.concurrency import ConcurrencyConfig, OnLimitReached
-from mage_ai.orchestration.db import db_connection, safe_db_query
+from mage_ai.orchestration.db import (
+    db_connection,
+    keeps_loaded_state,
+    safe_db_query,
+)
 from mage_ai.orchestration.db.models.schedules import (
     Backfill,
     BlockRun,
@@ -89,11 +94,30 @@ logger = Logger().new_server_logger(__name__)
 
 
 
+# Free space under which a disk counts as full: a block's process could not start or write
+# its logs and outputs (L-216).
+DISK_FULL_BYTES = 64 * 2**20
+
+
+def _full_disk(path: str) -> Optional[str]:
+    """The path, when the disk that holds it has less than DISK_FULL_BYTES free."""
+    try:
+        return path if shutil.disk_usage(path).free < DISK_FULL_BYTES else None
+    except OSError:
+        return None
+
+
 def _crash_cause(metrics: Dict) -> str:
     """Why a block's process died, when the control group's counter of out-of-memory kills
-    says: the kernel kills such a process without a word in its log."""
+    says: the kernel kills such a process without a word in its log. Or when the disk that
+    holds the project's data was full as it died: the process could not start or write, and
+    its logs are empty (L-216)."""
     from mage_ai.shared import cgroups
 
+    if metrics.get('disk_full'):
+        return (f'When it died, the disk that holds {metrics["disk_full"]} was full: a block '
+                'cannot start or write its logs and outputs without space. Free space there '
+                'and run it again.')
     before, now = metrics.get('oom_kills'), cgroups.oom_kills()
     if before is None or now is None or now <= before:
         return ('It may run out of memory or crash in native code; its logs show how far it '
@@ -160,6 +184,7 @@ class PipelineScheduler:
         ) or continues_after_failure(self.pipeline)
 
     @safe_db_query
+    @keeps_loaded_state
     def start(self, should_schedule: bool = True) -> bool:
         """Start the pipeline run.
 
@@ -313,6 +338,7 @@ class PipelineScheduler:
         )
 
     @safe_db_query
+    @keeps_loaded_state
     def schedule(self, block_runs: List[BlockRun] = None) -> None:
         # Held for the tick and released after it, renewed while the tick runs: it used to
         # expire after 10 seconds without a release, which skipped every tick in between,
@@ -328,11 +354,14 @@ class PipelineScheduler:
         The run's block runs as the database has them now, in one query. Each was read again
         on its own, twice a pass: 2,000 queries a pass with 200 runs of 5 blocks in progress.
         """
-        block_runs = self.pipeline_run.block_runs
-        if block_runs:
-            BlockRun.query.filter(
-                BlockRun.id.in_([b.id for b in block_runs]),
-            ).populate_existing().all()
+        # One query: the relationship's load and then a second read of the same rows were
+        # two (workers change the block runs, so they are read fresh each tick).
+        from sqlalchemy.orm.attributes import set_committed_value
+
+        block_runs = BlockRun.query.filter(
+            BlockRun.pipeline_run_id == self.pipeline_run.id,
+        ).order_by(BlockRun.id).populate_existing().all()
+        set_committed_value(self.pipeline_run, 'block_runs', block_runs)
 
     def __schedule(self, block_runs: List[BlockRun] = None) -> None:
         self.__run_heartbeat()
@@ -962,8 +991,16 @@ class PipelineScheduler:
         except Exception:
             session.rollback()
             raise
+        if result.rowcount == 1:
+            # The row has what was written: set on the object, a reload saved. Not updated
+            # means another process changed it: read it again.
+            from sqlalchemy.orm.attributes import set_committed_value
+
+            for key, value in values.items():
+                set_committed_value(block_run, key, value)
+            return True
         session.expire(block_run)
-        return result.rowcount == 1
+        return False
 
     def __fail_admission(self, block_run: BlockRun, metrics: Dict, message: str) -> None:
         metrics = dict(metrics)
@@ -1244,6 +1281,9 @@ class PipelineScheduler:
                     # native code, or a kill. Such a block was run again with no limit, so
                     # one that runs out of memory restarted forever.
                     metrics['crashes'] = int(metrics.get('crashes') or 0) + 1
+                    disk_full = _full_disk(self.pipeline.variables_dir)
+                    if disk_full:
+                        metrics['disk_full'] = disk_full
             if message is None and int(metrics.get('crashes') or 0) >= BLOCK_RUN_MAX_CRASHES:
                 message = (
                     f'The process died while this block ran, {metrics["crashes"]} times. '
@@ -2420,6 +2460,20 @@ def check_reports():
         logger.warning(f'Checking the scheduled reports failed: {error}')
 
 
+def pipeline_run_limit(pipeline, concurrency_config: ConcurrencyConfig) -> Optional[int]:
+    """
+    How many runs of the pipeline go at once, across its triggers (None: no limit). A data
+    integration pipeline runs one at a time, whatever its concurrency config says: its runs
+    share the source's batch files and bookmarks, and two runs of 200,000 rows started together
+    left 1,999 rows in neither, both completed. A run past the limit waits, or is cancelled
+    with on_pipeline_run_limit_reached: skip.
+    """
+    limit = concurrency_config.pipeline_run_limit_all_triggers
+    if getattr(pipeline, 'type', None) == PipelineType.INTEGRATION:
+        return 1 if limit is None else min(int(limit), 1)
+    return limit
+
+
 def schedule_all():
     """One pass of the scheduler, reading each pipeline and the project config once
     (read_cache.py)."""
@@ -2724,13 +2778,13 @@ def _schedule_all():
             finally:
                 lock.release_lock(lock_key)
 
-        pipeline_run_limit = concurrency_config.pipeline_run_limit_all_triggers
+        run_limit = pipeline_run_limit(pipeline, concurrency_config)
         if restarted_streaming_pipeline_run_for_pipeline:
             pipeline_runs_by_pipeline[pipeline_uuid] = PipelineRun.active_runs_for_pipelines([
                 pipeline_uuid,
             ])
-        if pipeline_run_limit is not None:
-            pipeline_quota = pipeline_run_limit - len(
+        if run_limit is not None:
+            pipeline_quota = run_limit - len(
                 pipeline_runs_by_pipeline.get(pipeline_uuid, [])
             )
         else:

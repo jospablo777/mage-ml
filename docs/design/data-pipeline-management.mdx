@@ -277,6 +277,13 @@ The default value of `block_run_limit` and `pipeline_run_limit` can be set via e
 * `pipeline_run_limit_all_triggers`: limit the concurrent pipeline runs across all triggers in a pipeline.
 * `on_pipeline_run_limit_reached`: choose whether to `wait` or `skip` when the pipeline run limit is reached.
 
+A data integration pipeline runs one run at a time, across its triggers, whatever
+`pipeline_run_limit_all_triggers` says: its runs share the source's batch files and
+bookmarks, and two runs at once lost rows (two runs of 200,000 rows started together: 1,999
+rows in neither, both completed). A run started while one is going waits, or is cancelled
+with `on_pipeline_run_limit_reached: skip`. A run stuck as running holds the next ones back
+until it is cancelled.
+
 ## Variable storage
 MageML automatically persists the output of block runs on disk. You can specify the path or the storage for block output variables
 in the following ways.

@@ -38,7 +38,7 @@ def resolved(project_path: str) -> Dict[str, Optional[str]]:
     """The settings as MageML resolves them for the project."""
     from mage_ai.settings.repo import get_variables_dir, set_repo_path
 
-    project_path = os.path.abspath(project_path)
+    project_path = os.path.realpath(project_path)
     set_repo_path(project_path)
     from mage_ai.orchestration.db import db_connection_url
 
@@ -55,7 +55,7 @@ def config(project_path: str = PROJECT, as_json: bool = JSON_OUTPUT):
     and logs, the metadata database (password hidden), the Python the CLI uses.
     """
     if not os.path.isdir(project_path):
-        error(f'No project at {os.path.abspath(project_path)}.', 'config')
+        error(f'No project at {os.path.realpath(project_path)}.', 'config')
         raise typer.Exit(code=4)
     found = resolved(project_path)
     if as_json:

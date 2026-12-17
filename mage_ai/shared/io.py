@@ -59,6 +59,9 @@ def copy_tree_as_new(
 
 # safe_write's file in progress: ".<name>.<random>.writing" beside the target.
 PARTIAL_WRITE_SUFFIX = '.writing'
+# Bytes of the target's name a temporary file name keeps (with a dot, 8 random characters and
+# the suffix, well under the 255 bytes of a name).
+TEMPORARY_NAME_BYTES = 200
 
 
 def is_partial_write(name: str) -> bool:
@@ -76,8 +79,12 @@ def _prepare_temporary(filepath: str, write_mode: str):
 
     target = os.path.realpath(filepath)
     directory = os.path.dirname(target) or '.'
+    # The target's name, cut to leave room for the random part and the suffix: a file whose
+    # name took most of the 255 bytes a name can have could not be written at all.
+    name = os.fsencode(os.path.basename(target))[:TEMPORARY_NAME_BYTES]
     descriptor, temporary = tempfile.mkstemp(
-        prefix=f'.{os.path.basename(target)}.', suffix=PARTIAL_WRITE_SUFFIX, dir=directory,
+        prefix=f'.{name.decode("utf-8", "ignore")}.', suffix=PARTIAL_WRITE_SUFFIX,
+        dir=directory,
     )
     os.close(descriptor)
     if os.path.isfile(target):

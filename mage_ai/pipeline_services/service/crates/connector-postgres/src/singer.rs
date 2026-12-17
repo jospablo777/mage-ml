@@ -118,9 +118,10 @@ fn env(key: &str) -> Option<String> {
 /// singer-io tap-postgres's names for settings MageML has under its own (`SINGER_GAPS` E2):
 /// `dbname` as `database`, `user` as `username`, one schema in `filter_schemas` as `schema`
 /// (MageML's source reads one schema, so several are refused by name), `ssl` on as
-/// `sslmode` require, as the tap connects. A MageML name given too wins. The tap's tuning
-/// of its own reads (`itersize`, `logical_poll_total_seconds`, `max_run_seconds`,
-/// `break_at_end_lsn`) is not needed and not read.
+/// `sslmode` require, as the tap connects. A MageML name given too wins.
+/// `logical_poll_total_seconds` is read under the same name (`singer_log.rs`); the tap's other
+/// tuning of its own reads (`itersize`, `max_run_seconds`, `break_at_end_lsn`) is not needed
+/// and not read.
 pub fn tap_postgres_config(mut config: PyValue) -> Result<PyValue, SingerError> {
     let missing = |config: &PyValue, key: &str| match config.get(key) {
         None | Some(PyValue::Null) => true,
@@ -557,12 +558,18 @@ impl Target<'_> {
     /// table's own type (Python wrote array text the column read as it is).
     fn staging_type(&self, column: &Column) -> String {
         let clean = self.naming.clean(&column.name);
+        let table_type = self.shape.types.get(&clean);
         if column.is_array() {
-            self.shape
-                .types
-                .get(&clean)
+            table_type
                 .cloned()
                 .unwrap_or_else(|| column.type_converted.clone())
+        } else if let Some(numeric) = table_type.filter(|t| {
+            t.starts_with("numeric") && matches!(column.singer_type.as_str(), "number" | "integer")
+        }) {
+            // A number into a numeric column keeps every digit: staged as double precision,
+            // as Python's CAST was, 1234567890123456.78 was written as .80 and
+            // 9999999999999999.99 overflowed numeric(18, 2).
+            numeric.clone()
         } else {
             column.type_converted.clone()
         }
@@ -580,11 +587,19 @@ impl Target<'_> {
                 if column.is_array() {
                     return true;
                 }
-                self.shape
+                let canonical = self
+                    .shape
                     .canonical
                     .get(&column.type_converted)
-                    .and_then(Option::as_ref)
-                    == Some(table_type)
+                    .and_then(Option::as_ref);
+                // A number's text reads into a float or numeric column as it would through a
+                // numeric staging column: a stream whose exact numbers (NUMERIC) go into a
+                // table made with double precision before is copied straight in too.
+                canonical == Some(table_type)
+                    || (canonical.is_some_and(|c| c == "numeric")
+                        && (table_type == "double precision"
+                            || table_type == "real"
+                            || table_type.starts_with("numeric")))
             })
     }
 }
@@ -992,6 +1007,13 @@ impl Drop for StopOnDrop<'_> {
 }
 
 impl Writer for SingerPostgres {
+    /// Values go to PostgreSQL as text ([`mage_singer::records::write_cell`]): a numeric
+    /// column gets every digit of a number, which a float cut (1234567890123456.78 was
+    /// written as .80, and 9999999999999999.99 overflowed a numeric(18, 2) column).
+    fn exact_numbers(&self) -> bool {
+        true
+    }
+
     fn reconnect(&mut self) -> Result<(), SingerError> {
         self.client = self.handle.block_on(connect(&self.config))?;
         Ok(())

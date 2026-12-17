@@ -34,6 +34,7 @@ import importlib.metadata
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import threading
@@ -56,6 +57,11 @@ SKIPPED_FOLDERS = {
 # Catalogs at the project's root that no run reads: registering a dataset or a data product
 # changes no pipeline's code, and must not make every partition stale.
 SKIPPED_FILES = {'datasets.yaml', 'global_data_products.yaml'}
+# Files that hold credentials, at any depth: kept with each run they put the passwords in
+# the data folder in clear, a rotated one too, and in comparisons of runs (Linux campaign,
+# L-170). Not code: a restored copy gets the project's own (restore_code).
+CREDENTIAL_FILES = {'io_config.yaml', 'io_config.yml', 'profiles.yml', 'profiles.yaml',
+                    'secrets.toml'}
 MAX_FILE_BYTES = 1024 * 1024
 MAX_FILES = 5000
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
@@ -134,6 +140,8 @@ def _project_files(repo_path: str) -> Iterable[str]:
         ]
         for name in files:
             if root == repo_path and name in SKIPPED_FILES:
+                continue
+            if name in CREDENTIAL_FILES:
                 continue
             if os.path.splitext(name)[1].lower() in CODE_SUFFIXES:
                 yield os.path.join(root, name)
@@ -253,6 +261,83 @@ def _save_code(pipeline, root: str, digest: str, code: Dict[str, str],
             known.add(file_digest)
     storage.makedirs(os.path.dirname(set_path), exist_ok=True)
     storage.write_json_file(set_path, dict(format=CODE_FORMAT, files=code))
+
+
+# Written in a records folder once the copies of credential files that records made before
+# 0.9.3 kept are removed (remove_kept_credentials).
+CREDENTIALS_REMOVED = 'credentials-removed.json'
+# The cleanup of each records folder this process started: one per folder.
+_credential_cleanups: Dict[str, threading.Thread] = {}
+_credential_cleanups_lock = threading.Lock()
+
+
+def _is_credential(relative: str) -> bool:
+    return os.path.basename(relative) in CREDENTIAL_FILES
+
+
+def remove_kept_credentials(pipeline) -> int:
+    """
+    Removes the copies of credential files (CREDENTIAL_FILES) that records made before 0.9.3
+    kept, with their passwords in clear: the blobs only such files use, and their entries in
+    code sets stored whole. A restore writes the project's own files (restore_code). Returns
+    how many copies went. A blob another file has the same content as stays.
+    """
+    root = _root(pipeline)
+    storage = _storage(pipeline)
+    code_dir = os.path.join(root, 'code')
+    credential_digests, other_digests = set(), set()
+    removed = 0
+    names = storage.listdir(code_dir) if storage.path_exists(code_dir) else []
+    for name in sorted(names):
+        if not name.endswith('.json'):
+            continue
+        path = os.path.join(code_dir, name)
+        stored = storage.read_json_file(path)
+        if not isinstance(stored, dict):
+            continue
+        if stored.get('format') == CODE_FORMAT:
+            for relative, digest in (stored.get('files') or {}).items():
+                (credential_digests if _is_credential(relative) else other_digests).add(digest)
+            continue
+        kept = {r: e for r, e in stored.items() if not _is_credential(r)}
+        if len(kept) != len(stored):
+            storage.write_json_file(path, kept)
+            removed += len(stored) - len(kept)
+    only_credentials = credential_digests - other_digests
+    for digest in sorted(only_credentials):
+        blob = _blob_path(root, digest)
+        if storage.path_exists(blob):
+            storage.remove(blob)
+            removed += 1
+    with _known_blobs_lock:
+        _known_blobs.get(os.path.realpath(root), set()).difference_update(only_credentials)
+    storage.makedirs(root, exist_ok=True)
+    storage.write_json_file(
+        os.path.join(root, CREDENTIALS_REMOVED),
+        dict(removed=removed, at=datetime.now(timezone.utc).isoformat(timespec='seconds')),
+    )
+    return removed
+
+
+def _remove_kept_credentials_soon(pipeline) -> None:
+    """remove_kept_credentials once per records folder, beside the run that started it."""
+    root = _root(pipeline)
+    key = os.path.realpath(root)
+    with _credential_cleanups_lock:
+        if key in _credential_cleanups:
+            return
+
+        def clean():
+            try:
+                if not _storage(pipeline).path_exists(os.path.join(root, CREDENTIALS_REMOVED)):
+                    remove_kept_credentials(pipeline)
+            except Exception as error:
+                print(f'[run records] Removing old copies of credential files failed: {error}')
+
+        thread = threading.Thread(target=clean, name='mage-run-records-credentials',
+                                  daemon=True)
+        _credential_cleanups[key] = thread
+    thread.start()
 
 
 def _content(entry: Dict[str, str]) -> bytes:
@@ -459,6 +544,7 @@ def prepare(pipeline, variables: Dict[str, Any]) -> Dict[str, Any]:
     root = _root(pipeline)
     if not truncated:
         _save_code(pipeline, root, code_digest, code, files)
+    _remove_kept_credentials_soon(pipeline)
     _write_once(pipeline, os.path.join(root, 'environments', f'{env_digest}.json'), env)
     return dict(
         version=MANIFEST_VERSION,
@@ -585,10 +671,14 @@ def code_snapshot(pipeline, digest: str) -> Dict[str, Dict[str, str]]:
             'records keep, or the record was deleted).'
         )
     stored = storage.read_json_file(path)
+    # Records made before 0.9.3 list credential files; a restore writes the project's own
+    # (restore_code), and their copies are removed (remove_kept_credentials).
     if not (isinstance(stored, dict) and stored.get('format') == CODE_FORMAT):
-        return stored
+        return {r: e for r, e in stored.items() if not _is_credential(r)}
     snapshot = {}
     for relative, file_digest in sorted(stored['files'].items()):
+        if _is_credential(relative):
+            continue
         blob = _blob_path(root, file_digest)
         if not storage.path_exists(blob):
             raise RunRecordError(
@@ -639,6 +729,43 @@ def output_digests(pipeline, block_uuid: str, partition: Optional[str]) -> Dict[
                 size += os.path.getsize(path)
         digests[name] = dict(sha256=hasher.hexdigest(), bytes=size)
     return digests
+
+
+class UpstreamOutputsRemoved(Exception):
+    """A block's input from an upstream block run of its run was removed."""
+
+
+def removed_outputs(
+    pipeline, block_uuid: str, partition: Optional[str], recorded: Dict[str, Dict],
+) -> List[str]:
+    """
+    The outputs a completed block run recorded with data (output_digests) that have no data
+    file left in their folder: removed after the block completed.
+    """
+    from mage_ai.data_preparation.storage.local_storage import LocalStorage
+
+    manager = pipeline.variable_manager
+    if not isinstance(manager.storage, LocalStorage):
+        return []
+    removed = []
+    for name, digest in sorted(recorded.items()):
+        if not isinstance(digest, dict) or not digest.get('bytes'):
+            continue
+        variable = manager.get_variable_object(
+            pipeline.uuid, block_uuid, name, partition=partition,
+        )
+        if not _has_data_file(variable.variable_path):
+            removed.append(name)
+    return removed
+
+
+def _has_data_file(folder: str) -> bool:
+    for _root, _folders, files in os.walk(folder):
+        if any(
+            name not in DERIVED_OUTPUT_FILES and not name.startswith('.') for name in files
+        ):
+            return True
+    return False
 
 
 # ---- comparing runs ---------------------------------------------------------------
@@ -802,6 +929,16 @@ def restore_code(pipeline, run_id: int, destination: str) -> Dict[str, Any]:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'wb') as file:
             file.write(content)
+    # The credentials as the project has them now: runs do not keep them (CREDENTIAL_FILES).
+    project = os.path.realpath(pipeline.repo_path)
+    for folder, _folders, names in os.walk(project):
+        _folders[:] = [f for f in _folders if not f.startswith('.') and f not in SKIPPED_FOLDERS]
+        for name in names:
+            if name in CREDENTIAL_FILES:
+                source = os.path.join(folder, name)
+                target = os.path.join(root, os.path.relpath(source, project))
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copyfile(source, target)
     return recorded
 
 

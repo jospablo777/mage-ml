@@ -1,5 +1,6 @@
 from mage_ai.api import role_grants
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
+from mage_ai.api.utils import id_list
 from mage_ai.orchestration.db import db_connection, safe_db_query
 from mage_ai.orchestration.db.models.oauth import Permission, Role, RolePermission
 from mage_ai.shared.hash import ignore_keys, index_by, merge_dict
@@ -51,7 +52,7 @@ class PermissionResource(DatabaseResource):
         if 'role_ids' not in payload:
             # Without role_ids, the links stay: a missing list unlinked every role.
             return super().update(payload, **kwargs)
-        role_ids = [int(i) for i in payload.get('role_ids') or []]
+        role_ids = id_list(payload.get('role_ids'), 'role_ids')
         roles_mapping = index_by(lambda x: x.id, self.roles or [])
 
         role_ids_create = []

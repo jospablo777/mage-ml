@@ -3,7 +3,9 @@ import subprocess
 
 import yaml
 
+from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.GenericResource import GenericResource
+from mage_ai.api.utils import project_folder
 from mage_ai.cache.block_action_object import BlockActionObjectCache
 from mage_ai.cache.file import FileCache
 from mage_ai.cache.ttl import async_ttl_cache
@@ -106,10 +108,17 @@ class ProjectResource(GenericResource):
     @safe_db_query
     async def create(self, payload, user, **kwargs):
         project_uuid = payload.get('uuid')
-        project_repo_path = payload.get('repo_path') or ''
         project_type = payload.get('type')
 
-        directory = os.path.join(base_repo_path(), project_repo_path)
+        # A folder inside the server's, and a name, not a path: either one made the project
+        # (or ran dbt init) in any folder the server can write (Linux campaign, L-126).
+        directory = project_folder(payload.get('repo_path')) or base_repo_path()
+        if not isinstance(project_uuid, str) or not project_uuid.strip() or \
+                project_uuid in ('.', '..') or '/' in project_uuid or \
+                os.sep in project_uuid or '\x00' in project_uuid:
+            error = ApiError.RESOURCE_INVALID.copy()
+            error.update(message='A project needs a uuid, a folder name without slashes.')
+            raise ApiError(error)
         if ProjectType.STANDALONE == project_type:
             init_repo(
                 os.path.join(directory, project_uuid),

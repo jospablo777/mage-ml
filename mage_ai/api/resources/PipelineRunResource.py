@@ -7,7 +7,11 @@ from sqlalchemy.orm import selectinload
 from mage_ai.api.errors import ApiError
 from mage_ai.api.operations.constants import META_KEY_LIMIT, META_KEY_OFFSET
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
-from mage_ai.api.utils import get_query_timestamps, sort_expression
+from mage_ai.api.utils import (
+    enum_filter_values,
+    get_query_timestamps,
+    sort_expression,
+)
 from mage_ai.cache.tag import TagCache
 from mage_ai.data_preparation.models.block.utils import get_all_descendants
 from mage_ai.data_preparation.models.constants import (
@@ -34,6 +38,7 @@ from mage_ai.settings.repo import get_repo_path
 
 
 class PipelineRunResource(DatabaseResource):
+    collection_parents = ('pipeline_schedules',)
     create_parents = ('pipeline_schedules',)
     payload_types = dict(event_variables=dict, variables=dict)
 
@@ -169,10 +174,12 @@ class PipelineRunResource(DatabaseResource):
 
         if status == PIPELINE_RUN_STATUS_LAST_RUN_FAILED:
             results = results.filter(PipelineRun.status == PipelineRun.PipelineRunStatus.FAILED)
-        elif status is not None:
+        elif status not in (None, ''):
+            [status] = enum_filter_values(PipelineRun.PipelineRunStatus, [status], 'status')
             results = results.filter(PipelineRun.status == status)
 
         if statuses:
+            statuses = enum_filter_values(PipelineRun.PipelineRunStatus, statuses, 'status[]')
             results = results.filter(PipelineRun.status.in_(statuses))
         if start_timestamp is not None:
             results = results.filter(PipelineRun.created_at >= start_timestamp)

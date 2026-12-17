@@ -50,3 +50,13 @@ class AnonymousLookupTest(BaseApiTestCase):
             user=create_user(_owner=True),
         ).execute()
         self.assertEqual(result['error']['code'], 404)
+
+    def test_an_action_open_to_callers_without_a_session_is_not_refused(self):
+        """
+        Signing in is open to a caller without a session (the public scope only): the
+        refusal checks the refused cases, and a check that also refused this one, every
+        sign-in, passed them (mutation testing, Linux campaign).
+        """
+        from mage_ai.api.policies.SessionPolicy import SessionPolicy
+
+        SessionPolicy.refuse_without_session(OperationType.CREATE)

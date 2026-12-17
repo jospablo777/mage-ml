@@ -13,6 +13,9 @@ from mage_ai.shared.utils import clean_name
 
 
 class InteractionResource(GenericResource):
+    create_parents = ('pipeline_interactions',)
+    member_parents = ('pipeline_interactions',)
+    collection_parents = ('pipeline_interactions',)
     @classmethod
     @safe_db_query
     async def collection(self, query, meta, user, **kwargs):

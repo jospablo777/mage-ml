@@ -73,7 +73,9 @@ Test: `test_values_match_duckdb`, `test_nanoseconds_are_kept`,
   largest arrives as `-1`. Polars rounds HUGEINT values of 39 digits to 38. The client
   reads these columns as text and rebuilds exact integers, `Int128` and `UInt128` in
   Polars. Test: `test_128_bit_integers_are_exact`.
-- TIMESTAMPTZ is exported in the session time zone. The client returns UTC.
+- TIMESTAMPTZ is exported in the session time zone, the host's own by default. The client
+  returns UTC in every load, SQL blocks' included; before 0.9.3 SQL blocks returned the
+  session zone, so the same block gave other wall-clock times on another machine.
   Test: `test_zoned_timestamps_are_in_utc`.
 - Polars cannot import Arrow intervals, neither through Mage nor through DuckDB's own
   `.pl()`. Intervals without months become nanosecond durations; intervals with months a

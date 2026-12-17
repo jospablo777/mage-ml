@@ -4740,7 +4740,7 @@ provides-extras = ["airtable", "bigquery", "couchbase", "doris", "facebook-ads",
 
 [[package]]
 name = "mage-ml"
-version = "0.9.2"
+version = "0.9.3"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -5093,7 +5093,7 @@ requires-dist = [
     { name = "cachetools" },
     { name = "chromadb", marker = "extra == 'chroma'", specifier = ">=0.4.17" },
     { name = "click", specifier = ">=8.3.3" },
-    { name = "clickhouse-connect", marker = "extra == 'clickhouse'", specifier = ">=0.10.0" },
+    { name = "clickhouse-connect", marker = "extra == 'clickhouse'", specifier = ">=0.14.0" },
     { name = "cloudpickle", specifier = ">=3" },
     { name = "column-atlas-native", editable = "rust/column_atlas" },
     { name = "confluent-avro", marker = "extra == 'streaming'", specifier = "~=1.8.0" },

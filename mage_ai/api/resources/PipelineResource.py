@@ -15,6 +15,7 @@ from mage_ai.api.operations.constants import (
     META_KEY_ORDER_BY,
 )
 from mage_ai.api.resources.BaseResource import BaseResource
+from mage_ai.api.utils import project_folder
 from mage_ai.authentication.operation_history.utils import (
     load_pipelines_detail,
     record_create_pipeline,
@@ -99,9 +100,12 @@ def query_pipeline_schedules(
 
 class PipelineResource(BaseResource):
     create_requires = (('name', 'clone_pipeline_uuid'),)
-    payload_nonempty = ('name', 'tags', 'type')
+    # Null, these answered 500 in an update ('NoneType' object has no attribute 'split',
+    # 'items'): Linux campaign, L-137.
+    payload_nonempty = ('add_upstream_for_block_uuid', 'extensions', 'name', 'tags', 'type')
     payload_choices = dict(type=tuple(PipelineType))
     payload_types = dict(
+        add_upstream_for_block_uuid=str,
         name=str,
         blocks=List[dict],
         callbacks=List[dict],
@@ -143,7 +147,7 @@ class PipelineResource(BaseResource):
 
         repo_path = query.get('repo_path', [None])
         if repo_path:
-            repo_path = repo_path[0]
+            repo_path = project_folder(repo_path[0])
         if not repo_path:
             repo_path = get_repo_path(
                 context_data=context_data,
@@ -603,6 +607,17 @@ class PipelineResource(BaseResource):
 
     @safe_db_query
     async def update(self, payload, **kwargs):
+        # The editor's save sends each block with its uuid: one that was not text failed in
+        # sorting the blocks, a 500 (Linux campaign, L-157).
+        for key in ('blocks', 'callbacks', 'conditionals', 'widgets'):
+            for index, item in enumerate(payload.get(key) or []):
+                uuid_value = item.get('uuid') if isinstance(item, dict) else None
+                if 'uuid' in (item or {}) and (
+                    not isinstance(uuid_value, str) or not uuid_value.strip()
+                ):
+                    error = ApiError.RESOURCE_INVALID.copy()
+                    error.update(message=f'{key}[{index}].uuid is a block uuid, text.')
+                    raise ApiError(error)
         context_data = kwargs.get('context_data')
         if 'add_upstream_for_block_uuid' in payload:
             # One change at a time, from the pipeline as saved (I-933): it saved the copy

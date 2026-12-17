@@ -1,10 +1,16 @@
 # Release notes
 
-## Unreleased
+## MageML 0.9.3 (unreleased)
 
-Skills for coding agents, and the fixes that writing and testing them found. mage-ml and
-mageml-engine 0.2.8 ship together: an exported service with typed run variables needs the
-new engine.
+A patch release from the third round of the Linux test campaign (Ubuntu 24.04, x86_64, the
+system's Python 3.12 and uv's Python 3.14): data integration pipelines that lost or changed
+rows, the API and the server's own handlers under odd input, zoned timestamps, and Python
+3.14. Upgrading from 0.9.2: read the upgrade notes, since several change what a pipeline
+returns or writes.
+
+It also ships skills for coding agents, and the fixes that writing and testing them found.
+mage-ml and mageml-engine 0.2.8 ship together: an exported service with typed run variables
+needs the new engine.
 
 ### Agent skills
 
@@ -26,8 +32,174 @@ new engine.
   writes, keeping edited files. `mage agents check` covers every folder and finds stray
   copies. `mage agents pack` zips each skill for agents in web apps.
 
+### Security
+
+- The runs and block runs lists sort by a column only: `order_by[]=query delete` ran a bulk
+  DELETE inside a GET (L-096; also in 0.9.2).
+- A project folder a request names (`repo_path`, a product's `project`) must be inside the
+  folder the server was started on: a viewer could list the files of any folder the server
+  can read, and read pipelines and global data products outside the project (L-123). An
+  editor could have a global data product's file written into any folder (L-124), a new
+  project made in any folder (L-126), and a trigger moved to any folder, where the scheduler
+  no longer ran it (L-146).
+- Run records no longer keep files that hold credentials (`io_config.yaml`, dbt's
+  `profiles.yml`, `secrets.toml`): their passwords went into the data folder with each run's
+  code, and stayed after a rotation. Reproducing a run uses the project's own (L-170). The
+  copies in records made before 0.9.3 are removed in the background (L-201).
+- A viewer can no longer fetch fresh samples of a data integration source (the source runs
+  with the project's credentials) or store them (L-141), or test a destination's connection
+  to a host of its choosing (L-142); both take an editor, as the pipeline editor does.
+- A server without `JWT_SECRET` signed session cookies with a fixed, public key, so anyone
+  could sign a cookie's expiry (the token inside still had to be valid). It now makes a
+  random key once and keeps it in `<MAGE_DATA_DIR>/secrets/jwt_secret`; every process and the
+  Rust gateway use it, and sessions survive restarts. Upgrading signs every user out once.
+  Servers on several hosts for one project set the same `JWT_SECRET` on each.
+- The frontend's build tools: semver 7.8.6 (GHSA-rfgr-cjwv-66j6) and vite 8.4.4
+  (GHSA-p4f5-76q4-ffq7).
+
+### Data integration
+
+- A PostgreSQL `LOG_BASED` sync waits for the changes committed before it started: a
+  transaction that took PostgreSQL longer to decode than `logical_poll_total_seconds` was
+  read by no sync, while the slot kept the server's log (L-204).
+- The PostgreSQL and MySQL destinations write numbers into `numeric` and `DECIMAL` columns
+  with every digit: they read each number as a 64-bit float, so `1234567890123456.78`
+  became `.80` and `9999999999999999.99` failed a `numeric(18, 2)` column (L-205, L-207).
+  The ClickHouse destination writes into a `Decimal` column made beforehand, which stopped
+  the sync before (L-211). The Delta Lake destinations write into a `decimal` column of a
+  table made beforehand with every digit: through a double, `1234567890123456.78` was
+  stored as `.80` without an error (L-213). So does the Trino destination into a
+  `DECIMAL` column (L-214).
+  Discovery marks `numeric` and `decimal` columns exact, and the PostgreSQL destination makes
+  such a column of a new table `numeric` (L-206).
+- The batches of one run of a stream with key properties read each row once while the table
+  changes: a row updated between two batches made the row at the next boundary miss both,
+  and later runs too. Late batches also read faster: 14 ms instead of 158 ms for a batch
+  near the end of 2,000,000 rows with an index on the key (L-208).
+- A data integration pipeline runs one run at a time across its triggers: two runs at once
+  shared the source's batch files, and two runs of 200,000 rows started together left 1,999
+  rows in neither, both completed (L-209).
+- `mage run` of a data integration pipeline says that a trigger runs it (`mage triggers
+  run`); it failed at once with "UnboundLocalError: cannot access local variable
+  'source_output_file_path'" (L-210).
+- Python data integration connectors run on the Python MageML runs on. They ran as `python3`
+  from PATH, another Python wherever MageML's virtual environment was not activated (`uv tool
+  install`, a service): every Python connector failed with `ModuleNotFoundError` (L-188).
+- The PostgreSQL and MySQL CDC sources write a value into a message as a number only when it
+  is a JSON number; a MySQL FLOAT that is NaN or infinite is null (L-173, L-174).
+- The guide says what a sync stopped by a crash writes again when it goes on: the batch it
+  was writing, updated in place with unique columns and twice without them (L-184).
+
+### Block outputs and timestamps
+
+- A block whose upstream block's outputs were removed after that block completed in the run
+  fails and names them; it read an empty input and could complete with wrong data (L-199).
+- `mage storage clean --older-than 0` and `mage clean-cached-variables --older-than 0d`
+  leave the outputs of runs that have not ended: during a `mage run` they removed its first
+  block's outputs, and the block that read them got no rows and no error (L-187).
+- Zoned timestamps come back in UTC from SQL blocks on DuckDB, Trino and ClickHouse, from
+  `Postgres.load()` and from `ClickHouse.load()`, as from read_sql, the Arrow loads, R and
+  Rust blocks: they came in the machine's zone, as mixed offsets in an object column, or
+  without their zone (L-182, L-183, L-191, L-198).
+- A worker passes pandas Timestamps in several zones with each zone and their nanoseconds;
+  they came back in the first one's zone (I-1052).
+- Golden files compare floats to 9 significant digits as well: a sum whose last bit
+  differed on a 12-digit boundary read as "values differ" (L-203).
+- Block outputs in object storage (`remote_variables_dir` s3:// or gs://) no longer leave
+  empty `s3:/...` folders in the server's working directory for each block of each run
+  (L-108).
+
+### API
+
+- Lists and records under a parent they are not made under, creates under a parent their
+  resource does not read, and odd query values (paging, NUL characters, statuses, sort
+  columns, filters, a value that is no number, an enum, a regular expression or a format)
+  are a 400 or a 404 instead of a 500 with the server's traceback (L-089 to L-100, L-105,
+  L-147, L-159 to L-166). `GET /api/users?_format=...` recursed without end.
+- The server's own handlers (events, event matchers, API triggers, block analyses) refuse
+  odd bodies and ids with a 400, 401 or 404; with sign-in on, a POST body that is JSON but
+  not an object failed every API request it reached (L-101 to L-104).
+- Writes with a field of the wrong kind (a relationship sent as JSON, role, permission or
+  user ids that are not ids, a value outside an enum, a boolean given `'x'` or 1.5, a path
+  that is not text or holds a NUL, text where a number goes, a block without a type, a
+  custom template of another kind, null where a pipeline or block update needs a value, a
+  widget's blocks that are not names, a pipeline saved with a block without a uuid) are a
+  400 that names the field; each was a 500 (L-129 to L-137, L-140, L-144, L-148, L-150,
+  L-155, L-157). A files list of a folder that is not there is a 404, and a log path
+  outside the pipeline's logs a 400 (L-162, L-165).
+- On PostgreSQL, a value the database refuses in a write (text where a number goes, a number
+  out of range, a string too long, a NUL character, a missing required value) is a 400 with
+  the reason; it was a 500 with the statement (L-127).
+- `PUT /api/pipelines/:id/blocks/:id` writes the `content` it is sent, as its reference says
+  (L-196), keeps the `executor_config` it is sent and refuses another `language` with 400
+  (L-200). A block whose name is near the 255-byte limit can have its code saved (L-197).
+
+### Python 3.14
+
+- A streaming source that reads with `read_async` runs on 3.14: `asyncio.get_event_loop()`
+  raises there when no loop is set, and the stream failed at once (L-106).
+
+### Performance
+
+- A scheduler pass on PostgreSQL makes about a third fewer round trips: 1,000 runs due
+  together, 45,010 statements before, 31,010 after (27.4 s to 25.5 s with the database on
+  the same machine; more with a database across a network) (L-109).
+- The server and the scheduler give the memory they freed back to the system. A list of
+  10,000 runs takes about 160 MB while the server builds it, and the server's memory stayed
+  near that mark afterwards: in the 72-hour soak it rose 25 MB a day. Every minute the
+  server checks its memory; after 16 MB of growth it runs a full garbage collection (about
+  40 ms) and glibc's `malloc_trim`. Reading a run list that grew to 10,000 runs, the server
+  ended at 266 MB, against 340 MB before. `MAGE_MEMORY_RELEASE_SECONDS` sets the interval;
+  `off` turns it off (L-212).
+
 ### Fixes
 
+- A run started by the API is written with its block runs, in one transaction. The run was
+  written first; a scheduler pass that read it in between made a second set of block runs,
+  both ran, and in the 72-hour soak test one run's exporter wrote its 1,000 rows four times,
+  then the run failed. Without Redis, the server and the scheduler took no lock against
+  each other here. Creating a run also takes one commit less (L-215).
+- A block whose process died while the disk that holds the project's data was full says
+  so; the error said it "may run out of memory or crash in native code" (L-216).
+- Two PostgreSQL exports that create the same table at once both write their rows. Both ran
+  `CREATE TABLE`, and the second failed with "duplicate key value violates unique
+  constraint pg_type_typname_nsp_index". An export that finds no table now takes a
+  transaction lock on the table's name and looks again; an export into a table that exists
+  takes no lock (L-217).
+- The audit log's download has every event the filters match: it asked for 10,000 once and a
+  longer log was cut without a word (L-110).
+- A server whose metadata database refuses its login stops at the start with the reason; it
+  said it was running and every request failed. A database not up yet is waited for, up to
+  `MAGE_DATABASE_WAIT_SECONDS` (60) (L-171).
+- An update of a global data product changes only the fields it sends: one that left out the
+  uuid renamed the product to null, which broke every create after it (L-125).
+- A trigger update that names a pipeline that is not there is refused before it is saved
+  (L-128). An update does not change a record's id: a trigger's update could renumber it,
+  and on SQLite its runs were left on the old number (L-138).
+- `mage preview` runs against a run made with `mage run`: it failed every time with
+  "join() argument must be str ... not 'NoneType'" (L-139).
+- Updating a chart no longer breaks its pipeline: the chart was also saved among the
+  pipeline's blocks, and the pipeline could no longer be opened or run ("Pipeline is invalid:
+  duplicate blocks with uuid") (L-154). A block rename is checked before anything changes
+  (L-153). A block cannot be renamed to the uuid of a widget, callback or conditional of its
+  pipeline (L-152), and a widget with a block's uuid or a cycle is a 400 (L-149). Saving a
+  trigger to a pipeline's triggers file takes one of that pipeline's triggers (L-151).
+- Version control: a file whose path has a space (or a quote) can be diffed, staged and
+  reverted, and branch and remote names are one argument to git (L-158).
+- A tag needs a name: one saved without it made the tags list fail for everyone (L-143).
+- Reading the sample of an output with more than 1,000 columns no longer prints a KeyError
+  traceback for each column the sample leaves out (L-172).
+- The dbt Cloud client sends the `git_branch` it is given when it triggers a job run; the
+  run used the job's default branch (L-176).
+- `mage golden`, `mage preview`, `mage run-diff` and `mage reproduce` work in a project
+  whose server never started (L-192). `mage examples stream` and `mage workers assign` say
+  when a folder is not a MageML project; the first wrote its pipeline into it (L-193).
+- Redshift connections send TCP keepalives after 5 minutes without traffic; a load from a
+  cluster gone without a reset waited about 2 hours (L-202).
+- Writing a float column with `inf` to MySQL says which column MySQL cannot store (L-195).
+- A block run's outputs after its block left the pipeline say so (L-090); an integration
+  source of a block the pipeline lacks is a 404 (L-092). A block output's CSV download of a
+  pipeline, block or run that is not there is a 404 (L-116).
 - `with MySQL.with_config(...) as loader: loader.execute(...)` saves the statement when the
   block ends without an error, as Postgres now does: MySQL, SQL Server, Oracle, Redshift
   and Db2 open a transaction for it, and closing the client rolled it back without a word.
@@ -72,9 +244,6 @@ new engine.
   it passed files with a syntax error or an unknown type.
 - `mage pipelines show` shows each pipeline's retries, concurrency and executor, with where
   each value is set.
-- `mage run` refuses an integration pipeline with how to run one (it crashed), runs blocks
-  that declare resources as stages and records the run, and its `execution_date` is UTC,
-  as in scheduled runs and the editor.
 - A streaming run whose settings read an unset environment variable stops with the
   variable's name instead of falling back to Python and retrying.
 - An exported service checks run variables against the pipeline's types (needs
@@ -91,20 +260,113 @@ new engine.
   function.
 - MLflow runs of a block run are found by all of MageML's tags, not the block run's id
   alone, which repeats across databases sharing a tracking server.
-- `mage preview` works on runs recorded by `mage run`, and its help says which SQL blocks
-  run in previews.
 - The local Amplitude server answers Event Segmentation, so the Amplitude tutorials run
   without an account.
 
-### Security
+### Release and packaging
 
-- A server without `JWT_SECRET` signed session cookies with a fixed, public key, so anyone
-  could sign a cookie's expiry (the token inside still had to be valid). It now makes a
-  random key once and keeps it in `<MAGE_DATA_DIR>/secrets/jwt_secret`; every process and the
-  Rust gateway use it, and sessions survive restarts. Upgrading signs every user out once.
-  Servers on several hosts for one project set the same `JWT_SECRET` on each.
-- The frontend's build tools: semver 7.8.6 (GHSA-rfgr-cjwv-66j6) and vite 8.4.4
-  (GHSA-p4f5-76q4-ffq7).
+- New versions of the engine (`mageml-engine` 0.2.8: the gateway's policy matrix, L-156; the
+  CDC number check, L-173; the PostgreSQL CDC wait, L-204; exact numbers, L-205 to L-207,
+  L-211, L-213 and L-214; batches after the last row, L-208) and ColumnAtlas
+  (`column-atlas-native` 0.2.11, the shared number check, L-178). The engine's object
+  storage connector no longer depends on `http` and `async-trait` (L-181).
+  `mage-ml[integrations]` and `mage-ml[services]` need the engine 0.2.8. clickhouse-connect
+  0.14.0 or later (L-198).
+
+### Upgrade notes
+
+- A project opened through a symbolic link is its real folder. Its data folder (the SQLite
+  database, the runs, the block outputs) was named after the path as given, so a project
+  opened as `shop_link` kept a history apart from the same project opened by its real path.
+  On the first start through the link, the folder kept under the link's name moves to the
+  real folder's name, with a link left in its place; if both folders have data, both stay
+  and the server's log names them. Triggers stored with the link's path take the real path
+  (L-048).
+- API lists answer at most 10,000 records a page. A larger `_limit` gets 10,000, with
+  `metadata.next` true when there are more: a script that asked for every record at once
+  now reads the rest with `_offset` (API reference, "Pages"). A negative `_limit` reads as
+  0; on PostgreSQL, -2 and less answered 500 (L-107).
+- Two triggers of one pipeline cannot have the same name: creating or renaming a trigger to a
+  name another trigger of the pipeline has answers 400. With two of one name, the trigger of
+  the same name in the pipeline's triggers.yaml was not applied (L-169).
+- Zoned timestamps come back in UTC from SQL blocks on DuckDB (`TIMESTAMP WITH TIME ZONE`;
+  they were in the machine's zone), from `Postgres.load()` (a column whose rows span a
+  daylight saving change was an object column of mixed offsets) and from Trino SQL blocks
+  (rows in two zones made an object column) (L-182, L-183, L-191). The instants are the same;
+  code that read the local wall time from them reads UTC.
+- ClickHouse SQL blocks and `ClickHouse.load()` return a `DateTime64(p, 'UTC')` column zoned
+  in UTC, as they already returned columns in other zones; it came back naive, so a frame
+  written with UTC timestamps came back without its zone. Code that compares such a column
+  with a naive timestamp raises `TypeError`: compare with a zoned one, or pass
+  `tz_mode='naive_utc'` to `ClickHouse(...)` for the previous result. Golden files recorded
+  from those blocks report the column as `datetime -> datetime_tz`: record them again.
+  clickhouse-connect 0.14.0 or later is required (L-198).
+- A block whose upstream block's outputs were removed after that block completed in the run
+  fails and names them, with the block to run again. It read an empty input, as from a block
+  that returned None, and could complete with wrong data: a retry after `mage storage
+  clean`, or an executor whose outputs were on a disk the next block did not see. The check
+  uses the output digests of run records: local outputs, `MAGE_RUN_RECORDS` on (L-199).
+- Run records made before 0.9.3 kept a copy of `io_config.yaml`, `profiles.yml` and
+  `secrets.toml` with each run's code, with their passwords in clear under `.run_records`.
+  The first run recorded after the upgrade removes those copies in the background, once per
+  records folder (`.run_records/credentials-removed.json` says when). Restoring an old run's
+  code writes the project's current credential files, as it already did (L-201).
+- Golden files hold a second pair of hashes with floats rounded to 9 significant digits, and
+  an output compares equal when either pair matches: a sum whose last bit differed on a
+  12-digit boundary read as "values differ". Files recorded before compare as they did;
+  `mage golden record` adds the pair (L-203).
+- A PostgreSQL `LOG_BASED` sync (PostgreSQL 14 and later) waits for the changes committed
+  before it started, up to an hour without a change, instead of stopping after
+  `logical_poll_total_seconds`. PostgreSQL decodes a transaction whole before sending any
+  of it, again for each new connection, so a transaction whose decoding took longer than
+  the window was never read: each sync stopped with no rows while the slot kept the
+  server's log. Nothing was lost; the changes waited (L-204).
+- The PostgreSQL destination writes numbers into `numeric` columns with every digit the stream
+  gives. It read each number as a 64-bit float and staged upserts as `double precision`, so
+  values with more than 15 significant digits changed (`1234567890123456.78` became `.80`)
+  or failed a `numeric(18, 2)` column with an overflow (`9999999999999999.99`) (L-205).
+- Discovery of PostgreSQL, MySQL and SQL Server sources marks `numeric` and `decimal` columns
+  exact (`"format": "decimal"` on the number), and the PostgreSQL destination makes such a
+  column of a new table `numeric`; it made `double precision`, which keeps 15 to 17
+  significant digits. Catalogs discovered before keep their schemas, and existing tables
+  their column types; a stream discovered again makes `numeric` columns in tables made from
+  then on. Code that reads such a table with psycopg2 gets `Decimal` values (MageML's
+  `Postgres.load()` returns floats unless `exact_numbers` is set) (L-206).
+- The MySQL destination writes numbers into `DECIMAL` columns with every digit; it read them
+  through a 64-bit float (`9999999999999999.99` was out of range for `DECIMAL(18, 2)`) (L-207).
+- The ClickHouse destination writes numbers into a `Decimal` column of a table made
+  beforehand, with every digit; such a column stopped the sync with "Altering columns is
+  not supported" (L-211).
+- The Delta Lake destinations (S3 and Azure) write numbers into a `decimal` column of a
+  table made beforehand with every digit. They cast a double to the column's type:
+  `1234567890123456.78` was stored as `1234567890123456.80` with no error, and
+  `9999999999999999.99` failed `decimal(18, 2)`. Digits past the scale are rounded half
+  away from zero, as before (L-213).
+- The Trino destination writes numbers into a `DECIMAL` column of a table made beforehand
+  with every digit. Each number was sent as a `DOUBLE`, which Trino converted to the
+  column's type: `1234567890123456.78` was stored as `.80`, and `9999999999999999.99`
+  failed `DECIMAL(18, 2)` (L-214).
+- The batches of one run of a data integration stream with key properties (a primary or
+  unique key) read each row once while the table changes (PostgreSQL, MySQL and SQL Server sources on the engine). Each
+  batch after the first read its slice at an offset: a row updated between two batches
+  moved to the end, the row at the next boundary was read by no batch, and the run's bookmark
+  went past it, so no later run read it. A batch now continues after the last row of the one
+  before; late batches also read faster (L-208).
+- A data integration pipeline runs one run at a time, across its triggers: a run started while
+  another is going waits for it (or is cancelled with `on_pipeline_run_limit_reached: skip`).
+  Two runs at once shared the source's batch files and bookmarks: two runs of 200,000 rows
+  started together left 1,999 rows in neither, both completed. A higher
+  `pipeline_run_limit_all_triggers` does not apply to these pipelines (L-209).
+- A server without `JWT_SECRET` now signs session cookies with a key it makes in
+  `<MAGE_DATA_DIR>/secrets/jwt_secret`: every user is signed out once after the upgrade.
+  Servers on several hosts for one project need the same `JWT_SECRET` on each.
+
+### Known issues
+
+- Numbers into the SQL Server and object store destinations still go through a 64-bit
+  float: a value with more than 15 significant digits can change. New MySQL, ClickHouse,
+  Delta Lake and Trino tables keep a double for numbers; make the table with decimal
+  columns first to keep every digit.
 
 ## MageML 0.9.2 (2026-12-13)
 

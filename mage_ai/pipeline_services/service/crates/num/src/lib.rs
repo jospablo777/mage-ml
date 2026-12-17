@@ -5,7 +5,8 @@
 //! Round first (`round`, `ceil`, `floor`) when the code wants another rounding.
 //!
 //! And [`hex`], the lowercase hex digits of bytes (digests, keys, ids), which every connector
-//! that signs or names things writes.
+//! that signs or names things writes; and [`is_json_number`], whether a database's text of a
+//! number may go into a JSON message as it is.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -67,9 +68,70 @@ pub fn hex(bytes: &[u8]) -> String {
     out
 }
 
+/// Whether `text` is a JSON number, the whole of it:
+/// `-? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?`. The CDC sources write a number
+/// column's text into the message as the database sent it, to keep every digit; a text
+/// that only began like a number made the message no JSON (Linux campaign, stage 3).
+#[must_use]
+pub fn is_json_number(text: &[u8]) -> bool {
+    fn digits(text: &[u8], at: &mut usize) -> usize {
+        let start = *at;
+        while text.get(*at).is_some_and(u8::is_ascii_digit) {
+            *at += 1;
+        }
+        *at - start
+    }
+    let mut at = usize::from(text.first() == Some(&b'-'));
+    match text.get(at) {
+        Some(b'0') => at += 1,
+        Some(b'1'..=b'9') => {
+            digits(text, &mut at);
+        }
+        _ => return false,
+    }
+    if text.get(at) == Some(&b'.') {
+        at += 1;
+        if digits(text, &mut at) == 0 {
+            return false;
+        }
+    }
+    if matches!(text.get(at), Some(b'e' | b'E')) {
+        at += 1;
+        if matches!(text.get(at), Some(b'+' | b'-')) {
+            at += 1;
+        }
+        if digits(text, &mut at) == 0 {
+            return false;
+        }
+    }
+    at == text.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn json_numbers_are_whole() {
+        for text in [
+            "0",
+            "-0",
+            "12",
+            "-12.50",
+            "1e+20",
+            "1.5E-7",
+            "0.001",
+            "123456789012345678901234567890",
+        ] {
+            assert!(is_json_number(text.as_bytes()), "{text}");
+        }
+        for text in [
+            "", "-", "01", "1.", ".5", "+1", "1e", "1e+", "1-2", "--1", "1.2.3", "NaN", "Infinity",
+            "1 ", "0x1f",
+        ] {
+            assert!(!is_json_number(text.as_bytes()), "{text}");
+        }
+    }
 
     #[test]
     fn conversions_round_toward_zero_and_saturate() {

@@ -325,9 +325,21 @@ first ones:
 | R (`score_churn_r`) | 391 ms | 416 ms |
 
 The Python worker stays loaded between requests, so `load_artifact` loads the model once.
-A Rust program starts for each run and loads the ONNX model, which adds about 15 ms. An R
-block starts an R session for each run. The first Python request took 1.6 s: the worker
-imported its packages and loaded the model.
+The first Python request took 1.6 s: the worker imported its packages and loaded the model.
+The table was measured before services kept their Rust programs and R sessions running
+between runs (`MAGE_SERVICE_RUST_RESIDENT` and `MAGE_SERVICE_R_RESIDENT`, on by default):
+then a Rust program started for each run and loaded the ONNX model, about 15 ms, and an R
+block started an R session for each run. With them, on a Linux machine (`mage service
+run`, Python 3.14), 30 requests one at a time: Python median 10 ms, p95 20 ms; R median
+50 ms, p95 50 ms; and 20 R requests at once, three times, median 0.3 s, all with the same
+answer.
+
+Under load (`mage service run` on a Linux machine, Python 3.14), 100 requests of two rows
+at once, ten times: every request completed with the same probabilities, median 0.25 s
+and p95 0.45 s, the service's processes at 890 MB throughout. A Python worker is replaced
+after 200 blocks (`MAGE_SERVICE_PYTHON_MAX_BLOCKS`), and the next request loads the model
+in the new process: one request in 100 took 2 s. With `MAGE_SERVICE_PYTHON_MAX_BLOCKS=100000`
+none did, and memory stayed at 890 MB.
 
 For online scoring with small requests, Python is the fastest of the three here. For
 large batches, Rust computes faster and with less memory; see

@@ -120,6 +120,74 @@ mod tests {
         assert_eq!(value(2950, "0000-0009"), "\"0000-0009\"");
     }
 
+    /// Values PostgreSQL could send, and some it could not, of every kind the decoder
+    /// handles: each becomes valid JSON and none panics (Linux campaign, stage 3). Not json
+    /// and jsonb, nor arrays of them (114, 3802, 199, 3807), which go into the message as
+    /// they are: PostgreSQL checks them when it stores them.
+    #[test]
+    fn any_value_text_becomes_valid_json() {
+        const TYPES: [u32; 23] = [
+            16, 17, 20, 21, 23, 25, 700, 701, 1000, 1005, 1007, 1009, 1015, 1016, 1021, 1022, 1082,
+            1083, 1114, 1184, 1186, 1700, 2950,
+        ];
+        const PIECES: [&[u8]; 28] = [
+            b"{",
+            b"}",
+            b"\"",
+            b"\\",
+            b",",
+            b"NULL",
+            b"null",
+            b"1",
+            b"-",
+            b"+",
+            b"e",
+            b"E",
+            b".",
+            b"0",
+            b"9",
+            b"NaN",
+            b"Infinity",
+            b"t",
+            b"f",
+            b" ",
+            b":",
+            b"[",
+            b"]",
+            b"=",
+            b"\\x",
+            b"ab",
+            b"\xff\xfe",
+            b"\n",
+        ];
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut pick = |len: usize| -> usize {
+            let len = u64::try_from(len).expect("a short list");
+            usize::try_from(next() % len).expect("less than the list's length")
+        };
+        for _ in 0..200_000 {
+            let type_oid = TYPES[pick(TYPES.len())];
+            let mut text = Vec::new();
+            for _ in 0..pick(12) {
+                text.extend_from_slice(PIECES[pick(PIECES.len())]);
+            }
+            let mut out = Vec::new();
+            write_value(&mut out, type_oid, &text);
+            assert!(
+                serde_json::from_slice::<serde_json::Value>(&out).is_ok(),
+                "type {type_oid}, text {:?}: not JSON: {:?}",
+                String::from_utf8_lossy(&text),
+                String::from_utf8_lossy(&out),
+            );
+        }
+    }
+
     #[test]
     fn arrays_become_json_arrays() {
         assert_eq!(

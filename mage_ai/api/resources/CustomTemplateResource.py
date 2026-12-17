@@ -29,6 +29,10 @@ OBJECT_TYPE_KEY = 'object_type'
 
 class CustomTemplateResource(GenericResource):
     create_requires = (('object_type',),)
+    # Another object_type made no template and presenting None answered 500 (L-136).
+    payload_choices = dict(
+        object_type=(DIRECTORY_FOR_BLOCK_TEMPLATES, DIRECTORY_FOR_PIPELINE_TEMPLATES),
+    )
 
     @classmethod
     def collection(self, query, meta, user, **kwargs):

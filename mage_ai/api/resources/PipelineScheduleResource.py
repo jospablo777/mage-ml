@@ -11,6 +11,7 @@ from sqlalchemy.sql.expression import func
 from mage_ai.api.errors import ApiError
 from mage_ai.api.resources.DatabaseResource import DatabaseResource
 from mage_ai.api.resources.shared.parents import parent_of
+from mage_ai.api.utils import enum_filter_values, project_repo_path
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.data_preparation.models.triggers import (
     ScheduleStatus,
@@ -35,6 +36,26 @@ from mage_ai.settings.platform import project_platform_activated
 from mage_ai.settings.repo import get_repo_path
 from mage_ai.settings.server import HIDE_API_TRIGGER_TOKEN
 from mage_ai.shared.hash import ignore_keys, merge_dict
+
+
+def _refuse_taken_name(pipeline_uuid: str, name, schedule_id: int = None) -> None:
+    """
+    One trigger of a name in a pipeline: the triggers in code (triggers.yaml) are matched by
+    pipeline and name, and with two of a name the match failed, a traceback in the log, and
+    the file's trigger was left as it was (Linux campaign, L-169).
+    """
+    if not isinstance(name, str) or not name:
+        return
+    query = PipelineSchedule.query.filter(
+        PipelineSchedule.pipeline_uuid == pipeline_uuid,
+        PipelineSchedule.name == name,
+    )
+    if schedule_id is not None:
+        query = query.filter(PipelineSchedule.id != schedule_id)
+    if query.first() is not None:
+        error = ApiError.RESOURCE_INVALID.copy()
+        error.update(message=f'Pipeline {pipeline_uuid} has a trigger named {name} already.')
+        raise ApiError(error)
 
 
 def check_after_run(pipeline_uuid, schedule_type, settings, schedule_id=None, repo_path=None):
@@ -66,6 +87,7 @@ def _typed_variables(pipeline, schedule_type, variables):
 
 
 class PipelineScheduleResource(DatabaseResource):
+    collection_parents = ('pipelines',)
     create_parents = ('pipelines',)
     payload_choices = dict(schedule_type=tuple(ScheduleType), status=tuple(ScheduleStatus))
     payload_types = dict(
@@ -121,7 +143,8 @@ class PipelineScheduleResource(DatabaseResource):
         if statuses:
             statuses = statuses[0]
         if statuses:
-            statuses = statuses.split(',')
+            statuses = enum_filter_values(
+                ScheduleStatus, statuses.split(','), 'status[]')
 
         if project_platform_activated():
             query = PipelineSchedule.query
@@ -312,12 +335,11 @@ class PipelineScheduleResource(DatabaseResource):
     def create(self, payload, user, **kwargs):
         pipeline = parent_of(kwargs, 'pipeline_schedules', 'pipelines')
         payload['pipeline_uuid'] = pipeline.uuid
+        _refuse_taken_name(pipeline.uuid, payload.get('name'))
 
-        if 'repo_path' not in payload:
-            payload['repo_path'] = (
-                (pipeline.repo_path if pipeline else None)
-                or get_repo_path(user=user)
-            )
+        own = (pipeline.repo_path if pipeline else None) or get_repo_path(user=user)
+        # The pipeline's project, or another of the server's projects (L-146).
+        payload['repo_path'] = project_repo_path(payload.get('repo_path'), user, own)
         if 'token' not in payload:
             payload['token'] = uuid.uuid4().hex
         if payload.get('status') == ScheduleStatus.ACTIVE and \
@@ -356,8 +378,41 @@ class PipelineScheduleResource(DatabaseResource):
             resource.update(dict(tags=tag_names))
         return resource
 
+    def __check_update(self, payload) -> None:
+        """
+        Fields the update reads by their kind, refused before anything is written: a string
+        of event matchers answered 500, and a pipeline_uuid that names no pipeline was saved
+        and then answered 404, the trigger left on a pipeline that is not there (Linux
+        campaign, L-128).
+        """
+        def refuse(message):
+            error = ApiError.RESOURCE_INVALID.copy()
+            error.update(message=message)
+            raise ApiError(error)
+
+        if 'repo_path' in payload:
+            payload['repo_path'] = project_repo_path(
+                payload['repo_path'], self.current_user, self.model.repo_path)
+        if 'name' in payload and payload['name'] != self.model.name:
+            _refuse_taken_name(self.model.pipeline_uuid, payload['name'], self.model.id)
+        matchers = payload.get('event_matchers')
+        if matchers is not None and (
+            not isinstance(matchers, list) or not all(isinstance(m, dict) for m in matchers)
+        ):
+            refuse('event_matchers is a list of objects.')
+        if 'pipeline_uuid' in payload and payload['pipeline_uuid'] != self.model.pipeline_uuid:
+            value = payload['pipeline_uuid']
+            if not isinstance(value, str) or not value.strip() or value in ('.', '..') or \
+                    '/' in value or '\\' in value or Pipeline.get(
+                        value,
+                        repo_path=self.model.repo_path or get_repo_path(user=self.current_user),
+                        check_if_exists=True,
+                    ) is None:
+                refuse('pipeline_uuid is the uuid of a pipeline of the project.')
+
     @safe_db_query
     def update(self, payload, **kwargs):
+        self.__check_update(payload)
         check_after_run(
             self.model.pipeline_uuid,
             payload.get('schedule_type', self.model.schedule_type),

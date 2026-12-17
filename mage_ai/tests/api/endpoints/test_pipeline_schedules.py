@@ -310,7 +310,8 @@ def _build_payload_update(self) -> Dict:
             ),
         ],
         name='new name',
-        repo_path='new repo_path',
+        # A folder of the project: another is refused (L-146).
+        repo_path=self.repo_path,
         schedule_interval=ScheduleInterval.DAILY,
         schedule_type=ScheduleType.API,
         settings=dict(

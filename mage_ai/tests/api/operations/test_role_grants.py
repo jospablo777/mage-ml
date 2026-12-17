@@ -65,6 +65,44 @@ class RoleGrantTests(BaseApiTestCase):
             RolePermission.query.filter(RolePermission.role_id == self.mine.id).count(), 0,
         )
 
+    async def test_an_admin_changes_neither_an_owners_nor_another_admins_roles(self):
+        # No test made the attempt: mutation testing removed both refusals unnoticed (L-167).
+        owner = create_user(_owner=True)
+        other_admin = create_user(roles_new=[Role.get_role('Admin')])
+        editor_role = Role.get_role('Editor')
+        for target in (owner, other_admin):
+            with self.subTest(target=target.id):
+                before = UserRole.query.filter(UserRole.user_id == target.id).count()
+                response = await self.call(
+                    constants.CREATE, 'user_roles', self.admin,
+                    user_id=target.id, role_id=editor_role.id,
+                )
+                self.assertIn('error', response, response)
+                self.assertEqual(
+                    UserRole.query.filter(UserRole.user_id == target.id).count(), before,
+                )
+
+    async def test_an_admin_gives_roles_without_admin_or_owner_access(self):
+        # The refusals are for those roles only: a role counted with another role's
+        # permissions refused these (L-167).
+        viewer = create_user(roles_new=[Role.get_role('Viewer')])
+        # Owner access linked to another role, through a role permission: not the given
+        # roles' own.
+        other = Role.create(name=f'other_{self.admin.id}')
+        RolePermission.create(role_id=other.id, permission_id=self.owner_access.id)
+        # And a role whose own linked permission is a viewer's.
+        harmless = Role.create(name=f'harmless_{self.admin.id}')
+        RolePermission.create(role_id=harmless.id, permission_id=Permission.create(
+            entity=Entity.GLOBAL, access=Permission.Access.VIEWER).id)
+        for target, role in ((viewer, harmless), (viewer, Role.get_role('Editor')),
+                             (self.admin, Role.get_role('Viewer'))):
+            with self.subTest(target=target.id, role=role.name):
+                response = await self.call(
+                    constants.CREATE, 'user_roles', self.admin,
+                    user_id=target.id, role_id=role.id,
+                )
+                self.assertNotIn('error', response, response)
+
     async def test_an_owner_gives_owner_access(self):
         owner = create_user(_owner=True)
         response = await self.call(

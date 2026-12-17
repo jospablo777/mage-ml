@@ -86,5 +86,6 @@ def test_the_tutorial_pipeline_copies_the_table(
     pg.rollback()
     assert got == want
     assert want[0] == want[1] == ROWS
-    assert types == [('amount', 'double precision'),
+    # numeric(12, 2) in the source: an exact column in the copy too (L-206).
+    assert types == [('amount', 'numeric'),
                      ('ordered_at', 'timestamp with time zone')]

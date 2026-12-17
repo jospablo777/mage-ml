@@ -11,7 +11,8 @@
 //! the table by key; only the stream's table in the config's schema is read; the run
 //! confirms only the bookmark's position to the server, so a failed destination loses
 //! nothing; from PostgreSQL 14 a logical decoding message written when the run starts marks
-//! where it stops, before that the run stops past the log's end or after
+//! where it stops (waiting up to an hour without a change while the server decodes what comes
+//! before it), before that the run stops past the log's end or after
 //! `logical_poll_total_seconds` (60) without a change.
 //!
 //! Different on purpose: the key is the stream's key properties (the replica identity's
@@ -37,6 +38,9 @@ use crate::singer::db_error;
 
 /// The prefix of the message that marks where a run stops.
 const MARKER_PREFIX: &str = "mage_cdc";
+/// How long a run waits for its marker without a change: the server is decoding the changes
+/// before it (`logical_poll_total_seconds`, when longer).
+const MARKER_WAIT: Duration = Duration::from_secs(3600);
 
 fn setting(config: &PyValue, key: &str) -> Option<String> {
     match config.get(key)? {
@@ -442,19 +446,47 @@ pub(crate) async fn read_changes(
         names: HashMap::new(),
     };
     let mut last_change = Instant::now();
+    let mut said_waiting = Instant::now();
     let result = async {
         loop {
             let waited = last_change.elapsed();
             if waited > poll {
-                log(
-                    "INFO",
-                    &format!(
-                        "Breaking after {:.1} seconds of polling with no data",
-                        waited.as_secs_f64()
-                    ),
-                    PyValue::Dict(Vec::new()),
-                );
-                return Ok(());
+                // Before the marker the server still has changes to send: it decodes a
+                // transaction whole before sending any of it, again for each connection. The
+                // window stopped such a run with none read, and a transaction whose decoding
+                // took longer than the window was never read by any run.
+                if marker.is_some() && waited < MARKER_WAIT.max(poll) {
+                    if said_waiting.elapsed() >= poll {
+                        log(
+                            "INFO",
+                            &format!(
+                                "Waiting {:.0} s for the server to send the changes up to \
+                                 {end}: it decodes them first.",
+                                waited.as_secs_f64()
+                            ),
+                            PyValue::Dict(Vec::new()),
+                        );
+                        said_waiting = Instant::now();
+                    }
+                } else {
+                    let note = if marker.is_some() {
+                        format!(
+                            " before the server sent the changes up to {end}; the slot keeps \
+                             them for the next run"
+                        )
+                    } else {
+                        String::new()
+                    };
+                    log(
+                        if marker.is_some() { "WARNING" } else { "INFO" },
+                        &format!(
+                            "Breaking after {:.1} seconds of polling with no data{note}",
+                            waited.as_secs_f64()
+                        ),
+                        PyValue::Dict(Vec::new()),
+                    );
+                    return Ok(());
+                }
             }
             let message =
                 match tokio::time::timeout(Duration::from_secs(1), replication.next()).await {

@@ -232,3 +232,48 @@ class GoldenRunTest(DBTestCase):
                 config.unlink()
             else:
                 config.write_text(kept)
+
+
+class FloatBoundaryTest(TestCase):
+    """
+    A sum in another order differs in its last bit, and on a 12-digit boundary that bit
+    changed the rounded value: the comparison said values differ for an output whose sums
+    were the same (CI, playground rust_postgres_margins).
+    """
+
+    @staticmethod
+    def frame(value):
+        return pd.DataFrame(dict(id=[1, 2], v=[value, 2.5]))
+
+    def boundary(self):
+        import math
+
+        x = 1.000000000005
+        below, above = math.nextafter(x, 0), math.nextafter(x, 2)
+        self.assertNotEqual(f'{below:.12g}', f'{above:.12g}')
+        return below, above
+
+    def test_a_last_bit_on_a_twelve_digit_boundary_is_no_change(self):
+        below, above = self.boundary()
+        before = golden.fingerprint(self.frame(below))
+        after = golden.fingerprint(self.frame(above))
+
+        self.assertEqual(golden._output_differences(before, after, ordered=True), [])
+
+    def test_a_change_past_nine_digits_differs(self):
+        before = golden.fingerprint(self.frame(1.0))
+        after = golden.fingerprint(self.frame(1.00000001))
+
+        self.assertEqual(golden._output_differences(before, after, ordered=True),
+                         ['values differ'])
+
+    def test_files_recorded_before_compare_as_they_did(self):
+        below, above = self.boundary()
+        before = {
+            key: value for key, value in golden.fingerprint(self.frame(below)).items()
+            if key in ('kind', 'rows', 'columns', 'content', 'order')
+        }
+        after = golden.fingerprint(self.frame(above))
+
+        self.assertEqual(golden._output_differences(before, after, ordered=True),
+                         ['values differ'])
