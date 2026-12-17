@@ -8,6 +8,17 @@ description: Tries a MageML feature on sample data, with the retail dataset, str
 MageML ships data and runnable examples, so a feature can be tried without a production
 source. Each one writes into a project; use a scratch project for them.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Install MageML first | `mageml-setup-project` |
+| Build your own pipeline on the sample data | `mageml-build-pipeline` |
+| Build your own stream | `mageml-stream-pipeline`, `mageml-kafka` |
+| Masked samples of your production data | `mageml-sanitize-data` |
+| Find the feature and its skill | `mageml-concepts` |
+| Amplitude without an account | `mageml-amplitude` |
+
 ## Batch: the retail shop
 
 ```bash
@@ -57,6 +68,15 @@ for Kafka. Running and scaling them: `mageml-stream-pipeline`, `mageml-operate-s
 | A pipeline to production | `getting-started/pipeline-to-production.md` |
 | Typed run variables | `getting-started/runtime-variable.md` |
 | Train and track a model | `guides/train/train-model.md` |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The sample data is there | `mage examples retail <project>` wrote the Parquet files under the project's `data/` |
+| A pipeline runs on it | `mage run <project> <pipeline>` exits 0, and `mage outputs show` prints rows |
+| The feature was seen working | You ran the feature on the sample and read its output, before using it on real data |
+| It stays out of production | The lab project has its own folder and data folder; mocks listen on this machine only |
 
 ## Gotchas
 

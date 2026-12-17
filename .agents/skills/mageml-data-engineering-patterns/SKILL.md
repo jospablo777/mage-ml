@@ -15,6 +15,18 @@ The pattern names and catalog follow *Data Engineering Design Patterns* by Barto
 pattern; the MageML mappings are MageML's. Read the book for each pattern's full discussion
 and examples.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Design the whole pipeline | `mageml-design-pipeline` |
+| Write the exporter the pattern calls for | `mageml-export-data` |
+| Periods, backfills and late data in MageML | `mageml-backfills-and-partitions` |
+| Guards against failures | `mageml-robustness` |
+| Rules on rows, quarantine | `mageml-data-quality` |
+| Grain, keys and history of tables | `mageml-data-modeling` |
+| Streams: windows, state, dead letters | `mageml-stream-pipeline` |
+
 ## From what you hear to the pattern
 
 | What the person says | Pattern | Reference |
@@ -94,6 +106,16 @@ and examples.
 - **Each block shows its step** in its own code, so a reader can follow the pipeline.
 
 Designing a whole pipeline from requirements: `mageml-design-pipeline`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The problem is named | One sentence says what must not happen ("a rerun must not duplicate rows") |
+| The pattern fits it | The reference's problem statement matches yours, and its consequences are accepted |
+| It is built with MageML's feature | The implementation uses the feature the reference names, not a hand-made version |
+| It was forced | The case the pattern guards against was made to happen (the table "Prove it by forcing the case"), and the result was the promised one |
+| The forced case stays | It is kept as a `@test` or a pytest test |
 
 ## Gotchas
 

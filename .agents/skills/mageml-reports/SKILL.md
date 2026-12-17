@@ -25,6 +25,17 @@ recipients: [sales-leads@example.com]
 role: viewer                   # the lowest role that reads it: viewer, editor, admin
 ```
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| An interactive page | `mageml-data-apps` |
+| The dataset the report reads | `mageml-datasets` |
+| A pipeline's own README | `mageml-document-pipeline` |
+| Explore data before writing the report | `mageml-analyze-data` |
+| Who may read it | `mageml-secure-project` |
+| Email settings and alerts | `mageml-monitor-and-alert` |
+
 ## The source
 
 A Python report uses `# %%` cells, so it diffs and reviews as code:
@@ -78,6 +89,16 @@ After a successful render, `recipients` get the title, the time and the link, th
 project's `notification_config.email_config` (`mageml-monitor-and-alert`). Set
 `MAGE_PUBLIC_HOST` to the address people open MageML at, or the link points at the server's
 own name. Readers sign in first; the link carries no data.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| It renders | `mage reports <project> <report> --render` exits 0 and prints the HTML's path |
+| It shows current data | The render reads `dataset('<id>')`, and its numbers match the latest run's output |
+| It renders by itself | `mage reports <project>` shows a render made by the schedule or after a triggered run, not only by hand |
+| Readers are the intended ones | Its `role` is set, and a user without it can't open it |
+| A failed render is noticed | `mage reports <project> <report>` shows the error, and someone is told |
 
 ## Gotchas
 

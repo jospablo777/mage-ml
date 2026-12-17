@@ -9,6 +9,17 @@ MageML serves registered datasets over Delta Sharing, an open protocol: recipien
 them with pandas, Spark, Power BI or Tableau from a profile file, with no MageML account.
 A token reads the share it was made for and nothing else.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Register the dataset first | `mageml-datasets` |
+| Tag the columns that must not leave | `mageml-sanitize-data` |
+| Put the server behind HTTPS on a public address | `mageml-run-server` |
+| Share with people inside MageML | `mageml-reports`, `mageml-data-apps` |
+| Delta tables you write yourself | `mageml-data-lake` |
+| Tokens and who may create them | `mageml-secure-project` |
+
 ## Declare a share
 
 The table is a registered dataset (`mageml-datasets`); the share lists it and who reads it:
@@ -58,6 +69,16 @@ sales = delta_sharing.load_as_pandas(f'{profile}#partners.sales.region_sales')
 
 Spark: `spark.read.format('deltaSharing').load('acme.share#partners.sales.region_sales')`
 with the Delta Sharing connector. Check a share this way yourself before sending the file.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The share is declared | `mage shares <project>` lists the share with its tables and versions |
+| Personal columns are out | The table a recipient reads has no column tagged `pii` |
+| A recipient can read it | With the profile file, `delta_sharing.load_as_pandas(...)` from outside the server returns the rows |
+| The token is the recipient's own | One token per recipient, with an expiry, sent privately |
+| Access can be taken back | `mage shares <project> revoke <share> <recipient>` was tried, and their next read fails |
 
 ## Gotchas
 

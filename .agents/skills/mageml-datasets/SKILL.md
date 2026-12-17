@@ -10,6 +10,17 @@ its columns come from. The **Datasets** page shows each one's state; the schedul
 when one goes stale. Guide:
 [datasets](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/datasets.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Share a dataset with people outside MageML | `mageml-share-data` |
+| Checks and monitors on the output | `mageml-data-quality` |
+| Who is alerted and through which channel | `mageml-monitor-and-alert` |
+| A report or an app that reads the dataset | `mageml-reports`, `mageml-data-apps` |
+| Periods of a partitioned pipeline | `mageml-backfills-and-partitions` |
+| Tag personal columns | `mageml-sanitize-data` |
+
 ## Register one
 
 ```yaml
@@ -51,6 +62,16 @@ Every 5 minutes the scheduler checks datasets with a `max_age`; one that goes st
 the pipeline's notifications once, and once more when it is fresh again
 (`mageml-monitor-and-alert`). It catches a pipeline that stopped running as well as one
 that publishes old data.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The dataset is registered | `datasets.yaml` names its pipeline and block, an owner and a `max_age`, and is committed |
+| The page shows its state | The **Datasets** page lists it as fresh, with rows, columns and the last run |
+| Staleness alerts | With the pipeline left to pass `max_age` once (or `max_age` set very short), the alert arrives |
+| Freshness means the data's time | A `time_column` is set where "published" and "data through" can differ |
+| Readers are known | The page's "read by" lists the pipelines, reports and apps that use it |
 
 ## Gotchas
 

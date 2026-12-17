@@ -45,6 +45,17 @@ st.line_chart(picked.sort('day'), x='day', y='revenue')
 | Dash | Make a Dash app named `app`; its `app.run()` under `__main__` doesn't run |
 | Shiny | Make `app = App(...)`, as for `shiny run` |
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A page that only shows results, on a schedule | `mageml-reports` |
+| The dataset the app reads | `mageml-datasets` |
+| Who may open it | `mageml-secure-project` |
+| Personal data on the page | `mageml-sanitize-data` |
+| Heavy computation | A pipeline (`mageml-build-pipeline`); the app reads its output |
+| The app's Python packages | `mageml-python-environments` |
+
 ## Data
 
 - **`dataset('<id>')`** reads the latest completed output of a registered dataset
@@ -76,6 +87,16 @@ assert not app.exception, app.exception
 Run it with `MAGE_REPO_PATH` set, in pytest (`mageml-test-pipeline`). On the server, the
 **Apps and reports** page shows each app's state; editors see its output
 (`.mage/apps/<name>/app.log`) and can restart or stop it.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The app is found | `mage apps <project>` lists it with its framework and role |
+| It runs alone | `mage apps <project> <app> --port 8600` serves it, and the page shows data |
+| It runs in the server | Signed in with the app's role, `/apps/<app>/` opens; without the role it is refused |
+| It reads datasets, not paths | The code calls `dataset('<id>')`, and the page shows the latest completed run |
+| It stays fast | Reads are cached, and no request recomputes what a pipeline could store |
 
 ## Gotchas
 

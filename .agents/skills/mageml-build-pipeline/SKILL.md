@@ -10,7 +10,9 @@ Each block's code is its own file. No command creates either: write the files, c
 with `mage pipelines validate`, run them with `mage run`, and read what they produced with
 `mage outputs show`.
 
-| Use another skill when | Skill |
+## Use another skill when
+
+| The task | Skill |
 | --- | --- |
 | The requirements aren't settled (sources, freshness, reruns, late data) | `mageml-design-pipeline` first |
 | Messages must be processed as they arrive | `mageml-stream-pipeline` |

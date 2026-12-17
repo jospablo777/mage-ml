@@ -24,6 +24,17 @@ Docker and the port in one go; it exits 1 when something must be fixed:
 uv run mage doctor <project>          # --json for a script
 ```
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Create the project and start the server | `mageml-setup-project` |
+| R, in depth | `mageml-r-environment` |
+| Rust, in depth | `mageml-rust-environment` |
+| A step fails and `mage doctor` doesn't say why | `mageml-troubleshoot` |
+| Sample data to try it | `mageml-examples` |
+| The disk is small | `mageml-free-disk-space` |
+
 ## Then by platform
 
 | Machine | Next |
@@ -49,6 +60,16 @@ CMD ["uv", "run", "mage", "start", "my_project", "--host", "0.0.0.0"]
 
 Pin uv's image tag in real builds. Exported services make their own images
 (`mageml-export-service`); this is for the MageML server itself.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Each step was checked before the next | The check of every step you needed printed what the table says |
+| MageML is sound | `uv run mage doctor <project>` exits 0 |
+| Each language the project uses runs | A pipeline with a block of each language passes `uv run mage run <project> <pipeline>` |
+| Nothing unneeded was installed | R, Rust and Docker are there only if the project's blocks or services use them |
+| The next machine will be the same | Versions are pinned: `uv.lock`, `r/rv.lock`, `rust/rust-toolchain.toml` |
 
 ## Gotchas
 
