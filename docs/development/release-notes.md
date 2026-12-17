@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- A run whose start meets a locked database (SQLite) or a dropped connection starts on a
+  later scheduler pass. It was failed for good, "The run did not start: OperationalError:
+  database is locked", and its data was not loaded. After 10 passes in a row with such an
+  error it fails with the reason, as other start errors do (L-225).
 - A block in a fused stage whose completion meets a locked database (SQLite) or a dropped
   connection is recorded once the database answers, for up to 2 minutes. The record failed
   after SQLite's 5 s wait: the block run stayed running, the scheduler found its process
