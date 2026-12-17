@@ -41,6 +41,7 @@ install <project>` puts them in a user's project.
 | `mageml-evaluate-model` | Decides whether a model is good enough with metrics, intervals and release rules that gate its promotion. |
 | `mageml-export-data` | Writes block results to tables, files, object storage, Delta tables, streams and syncs, safe to rerun. |
 | `mageml-export-service` | Exports pipelines as a service (HTTP API, schedules, streams, syncs) that runs without the MageML server. |
+| `mageml-guide-ui` | Guides a person through MageML's web UI with each page and panel, and the UI path for each feature. |
 | `mageml-kafka` | Connects MageML to Kafka (Confluent, Event Hubs, Event Streams, Redpanda) to read and write topics. |
 | `mageml-model-inference` | Scores data with trained models in Python, R or Rust blocks, in batch pipelines or behind HTTP. |
 | `mageml-object-storage` | Reads and writes files on S3, GCS, Azure Blob, IBM COS, MinIO and R2 from Python, R, Rust and DuckDB. |
