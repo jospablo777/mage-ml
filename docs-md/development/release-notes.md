@@ -1,5 +1,75 @@
 # Release notes
 
+## Unreleased
+
+Skills for coding agents, and the fixes that writing and testing them found. mage-ml and
+mageml-engine 0.2.8 ship together: an exported service with typed run variables needs the
+new engine.
+
+### Agent skills
+
+- 100 skills for coding agents, in the open Agent Skills format: building pipelines in
+  Python, SQL, R and Rust, data connections and types, transformations, exports, data
+  quality, debugging, performance, services and streams, ML training to monitoring,
+  operations, security, and the UI. Every command and example ran before it shipped.
+  [Agent skills](../guides/developer-ux/agent-skills.md).
+- `mage agents install` takes `--skills-dir` and `--instructions-file` more than once, for
+  agent tools that read other folders or files; a later install cleans folders it no longer
+  writes, keeping edited files. `mage agents check` covers every folder and finds stray
+  copies. `mage agents pack` zips each skill for agents in web apps.
+
+### Fixes
+
+- Blocks get a logger in `mage run` too (`kwargs['logger']` was None there), and loggers
+  take logging's `%` arguments (`logger.info('%d rows', n)` raised TypeError in triggered
+  runs).
+- `uv run --with <package> mage ...` runs with the added packages: the `mage` script
+  started the project's own Python, so `uv run --with "pyspark[connect]" mage spark-stream`
+  could not find PySpark.
+- `FileIO.export` and R's `write_file` write to a temporary file and rename it: a failed
+  write left half a file where the last good one was. Rust blocks' local `sink` likewise.
+- `with Postgres.with_config(...) as loader:` commits statements run with `execute` when
+  the block ends without an error; a DELETE run that way changed nothing. Rust's
+  `Postgres::write_after` runs statements and a write in one transaction.
+- R and Rust blocks read an IBM Cloud Object Storage profile's `IBM_COS_ENDPOINT` and HMAC
+  keys; they sent requests to AWS. A COS profile with only an IAM key says that R and Rust
+  need HMAC keys.
+- dbt: a model block written by hand runs (`file_source.path` is read when `file_path` is
+  missing); a Python block feeding a dbt model declares its source before dbt compiles; dbt
+  events print once in `mage run`; an error inside the error note no longer replaces the
+  block's own error.
+- `mage reproduce` judges a block by its recorded digests when a later `mage run` replaced
+  the original's stored outputs; a faithful reproduction was reported as different.
+- `mage shares` opens the project's database: it crashed once a share named a dataset.
+- `mage outputs show` prints geometries as WKT instead of WKB bytes.
+- `mage pipelines validate` checks block types, languages, decorators and Python syntax;
+  it passed files with a syntax error or an unknown type.
+- `mage pipelines show` shows each pipeline's retries, concurrency and executor, with where
+  each value is set.
+- `mage run` refuses an integration pipeline with how to run one (it crashed), runs blocks
+  that declare resources as stages and records the run, and its `execution_date` is UTC,
+  as in scheduled runs and the editor.
+- A streaming run whose settings read an unset environment variable stops with the
+  variable's name instead of falling back to Python and retrying.
+- An exported service checks run variables against the pipeline's types (needs
+  mageml-engine 0.2.8) and answers 400 with every problem.
+- MySQL blocks in Python read `MYSQL_SSL_MODE` and `MYSQL_SSL_CA`; `VERIFY_CA` is refused,
+  as in Rust.
+- DuckDB 2 works: files are written in the 1.5 format older readers open
+  (`MAGE_DUCKDB_STORAGE_VERSION` overrides). Raw DuckDB SQL blocks keep integer columns
+  with nulls as integers. R blocks wait for a DuckDB file another process holds.
+- Blocks run in the project folder in `mage run` and the editor, as in triggered runs, so
+  relative paths mean the same everywhere; kernel restarts use the current project folder.
+- New projects ignore the default DuckDB file in Git.
+- A Rust block with `//` inside a string (a URL) is read correctly; it reported a missing
+  function.
+- MLflow runs of a block run are found by all of MageML's tags, not the block run's id
+  alone, which repeats across databases sharing a tracking server.
+- `mage preview` works on runs recorded by `mage run`, and its help says which SQL blocks
+  run in previews.
+- The local Amplitude server answers Event Segmentation, so the Amplitude tutorials run
+  without an account.
+
 ## MageML 0.9.2 (2026-12-13)
 
 A patch release from the second round of the Linux test campaign (Ubuntu 24.04, x86_64, the
