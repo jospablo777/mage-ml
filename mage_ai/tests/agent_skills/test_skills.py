@@ -103,8 +103,8 @@ NOT_YET_WRITTEN = {
     'mageml-free-disk-space', 'mageml-heavy-compute', 'mageml-human-review',
     'mageml-mysql',
     'mageml-polyglot-pipeline',
-    'mageml-release-model', 'mageml-reports', 'mageml-retrain-on-drift',
-    'mageml-roll-out-model', 'mageml-sanitize-data',
+    'mageml-reports',
+    'mageml-sanitize-data',
     'mageml-secure-project', 'mageml-share-data', 'mageml-snowflake', 'mageml-spark',
     'mageml-track-experiments',
 }
