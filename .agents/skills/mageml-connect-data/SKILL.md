@@ -32,6 +32,9 @@ warehouse:
 Profiles are top-level keys; `default` is used when none is named. Keep one profile per
 system and environment (`shop_dev`, `shop_prod`), not one per block.
 
+Profile keys, clients and language support for SQL Server, BigQuery, Redshift, Trino,
+Oracle, Druid, Pinot, MongoDB and vector stores: [references/databases.md](references/databases.md).
+
 ## Credentials
 
 Never write a password, token or key in `io_config.yaml` or a block: the file is code and
