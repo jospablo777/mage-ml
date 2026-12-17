@@ -246,7 +246,9 @@ def restart_kernel(now: bool = False) -> None:
     started = time.monotonic()
     logger.info(f'Restarting the kernel{" (killing the old one)" if now else ""}')
     try:
-        active_kernel.kernel.restart_kernel(now=now)
+        # The project folder now: a restart reused the folder of the first start, which
+        # may be gone (a project switched or deleted), and failed with FileNotFoundError.
+        active_kernel.kernel.restart_kernel(now=now, cwd=_kernel_cwd())
         logger.info(f'Kernel restarted in {time.monotonic() - started:.1f} s; '
                     'replacing its client')
         _replace_client(active_kernel.kernel.client())
