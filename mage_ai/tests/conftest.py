@@ -41,6 +41,9 @@ for _name in (_TEST_DB, f'{_TEST_DB}-journal', f'{_TEST_DB}-wal', f'{_TEST_DB}-s
         os.remove(_name)
 
 os.environ['ENV'] = 'test_mage'
+# The data folder is the working directory in tests: without a key here, the first signed
+# cookie would keep one in ./secrets (I-1088); test_jwt_secret unsets it to test that.
+os.environ.setdefault('JWT_SECRET', 'mage-tests')
 
 # A worker that hung or crashed near the end of a CI run left nothing to read (I-592):
 # xdist does not pass a worker's stderr on, so neither pytest-timeout's stacks nor

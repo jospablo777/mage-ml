@@ -29,7 +29,11 @@ impl AuthSettings {
                 .ok()?
                 .trim()
                 == "1",
-            jwt_secret: std::env::var("JWT_SECRET").unwrap_or_else(|_| "materia".to_string()),
+            // The server passes its key; without one the gateway decides nothing and
+            // every request goes to the server (no well-known fallback key, I-1088).
+            jwt_secret: std::env::var("JWT_SECRET")
+                .ok()
+                .filter(|key| !key.is_empty())?,
             client_id: std::env::var("MAGE_GATEWAY_CLIENT_ID").ok()?,
             project_uuid: std::env::var("MAGE_GATEWAY_PROJECT_UUID").unwrap_or_default(),
         })

@@ -573,6 +573,14 @@ def default_password_warning(users: List) -> Optional[str]:
 @safe_db_query
 def initialize_user_authentication(project_type: ProjectType) -> Oauth2Application:
     logger.info('User authentication is enabled.')
+    if not os.getenv('JWT_SECRET'):
+        from mage_ai.settings.secret_generation import jwt_secret, jwt_secret_path
+
+        jwt_secret()
+        logger.info(
+            f'Session cookies are signed with the key in {jwt_secret_path()} (JWT_SECRET '
+            'is not set). Servers on several hosts for one project need the same '
+            'JWT_SECRET.')
 
     # Create new roles on existing users. This should only need to be run once.
     if project_type == ProjectType.SUB:

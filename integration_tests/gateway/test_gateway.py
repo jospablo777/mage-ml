@@ -87,7 +87,8 @@ def ports(tmp_path_factory):
 @pytest.fixture
 def signed_in(ports):
     """A session signed in as the default owner, through the gateway."""
-    from mage_ai.authentication.oauth2 import decode_token
+    import jwt
+
     from mage_ai.settings.server import OAUTH2_APPLICATION_CLIENT_ID
 
     gateway, _ = ports
@@ -102,7 +103,10 @@ def signed_in(ports):
     session.cookies.set('oauth_token', token)
     session.token = token
     # The editor's terminal sends the access token inside the session token.
-    session.access_token = decode_token(token)['token']
+    # Signed with the server's key: JWT_SECRET, else the one it made in its data folder
+    # (I-1088), which the gateway gets from it.
+    key = os.getenv('JWT_SECRET') or (DATA / 'secrets' / 'jwt_secret').read_text()
+    session.access_token = jwt.decode(token, key, algorithms=['HS256'])['token']
     return session
 
 

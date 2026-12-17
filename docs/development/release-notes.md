@@ -87,6 +87,11 @@ new engine.
 
 ### Security
 
+- A server without `JWT_SECRET` signed session cookies with a fixed, public key, so anyone
+  could sign a cookie's expiry (the token inside still had to be valid). It now makes a
+  random key once and keeps it in `<MAGE_DATA_DIR>/secrets/jwt_secret`; every process and the
+  Rust gateway use it, and sessions survive restarts. Upgrading signs every user out once.
+  Servers on several hosts for one project set the same `JWT_SECRET` on each.
 - The frontend's build tools: semver 7.8.6 (GHSA-rfgr-cjwv-66j6) and vite 8.4.4
   (GHSA-p4f5-76q4-ffq7).
 

@@ -9,7 +9,7 @@ from mage_ai.orchestration.db.models.oauth import (
     Oauth2Application,
     User,
 )
-from mage_ai.settings import JWT_SECRET, MAGE_ACCESS_TOKEN_EXPIRY_TIME
+from mage_ai.settings import MAGE_ACCESS_TOKEN_EXPIRY_TIME, jwt_secret
 from mage_ai.shared.dates import utc_now
 
 JWT_ALGORITHM = 'HS256'
@@ -56,8 +56,8 @@ def encode_token(token: str, expires: datetime) -> str:
     return jwt.encode({
         'expires': expires.timestamp(),
         'token': token,
-    }, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    }, jwt_secret(), algorithm=JWT_ALGORITHM)
 
 
 def decode_token(encoded_token: str) -> Dict:
-    return jwt.decode(encoded_token, key=JWT_SECRET, algorithms=[JWT_ALGORITHM], verify=True)
+    return jwt.decode(encoded_token, key=jwt_secret(), algorithms=[JWT_ALGORITHM], verify=True)

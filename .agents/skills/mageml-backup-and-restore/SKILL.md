@@ -11,6 +11,7 @@ Code is in Git. What Git doesn't hold must be backed up, together, from the same
 | --- | --- | --- |
 | Metadata database | `MAGE_DATABASE_CONNECTION_URL`; by default SQLite, `mage-ai.db` in the data folder (`mage config <project>` prints it) | Runs, triggers made in the UI, users, secrets (encrypted), approvals, release logs are gone |
 | Secrets key | `secrets/` in the data folder (`MAGE_DATA_DIR`, `~/.mage_data` by default) | Every stored secret is unreadable |
+| Session key | `secrets/jwt_secret` in the data folder, when `JWT_SECRET` is not set | Every user is signed out once; a new key is made |
 | Block outputs and logs | `<data folder>/<project>/` | Reruns rebuild them; history and comparisons are lost |
 | Files pipelines own | DuckDB files, `.mage/` (promotions, release logs) | Whatever only they hold |
 | Destinations | Your warehouse and storage | Their own backups, not MageML's |

@@ -8,7 +8,7 @@ import os
 
 from mage_ai.shared.environments import is_debug
 
-from .secret_generation import generate_jwt_secret
+from .secret_generation import generate_jwt_secret, jwt_secret  # noqa: F401
 
 
 def get_bool_value(value: str) -> bool:
@@ -59,8 +59,8 @@ OAUTH2_APPLICATION_CLIENT_ID = 'zkWlN0PkIKSN0C11CfUHUj84OT5XOJ6tDZ6bDRO2'
 
 QUERY_API_KEY = 'api_key'
 
-# Used for OAUTH
-JWT_SECRET = os.getenv('JWT_SECRET', 'materia')
+# Used for OAUTH: session cookies are signed with jwt_secret() (JWT_SECRET, else a key
+# made once in the data folder).
 # Used for generating download tokens
 JWT_DOWNLOAD_SECRET = os.getenv('JWT_DOWNLOAD_SECRET', generate_jwt_secret())
 

@@ -66,13 +66,14 @@ def shadow_settings() -> tuple:
         OAUTH2_APPLICATION_CLIENT_ID,
         REQUIRE_USER_AUTHENTICATION,
         REQUIRE_USER_PERMISSIONS,
+        jwt_secret,
     )
     from mage_ai.settings.platform import project_platform_activated
     from mage_ai.settings.repo import get_repo_path
     from mage_ai.settings.server import HIDE_API_TRIGGER_TOKEN
 
     # What the server's decisions depend on, so the gateway decides as it does
-    # (gateway_auth.rs); JWT_SECRET is in the environment the gateway inherits.
+    # (gateway_auth.rs), with the key session cookies are signed with.
     serve = os.getenv('MAGE_GATEWAY_SERVE', '').strip()
     arguments = ['--shadow', routes]
     if serve and serve.lower() not in ('off', '0', 'false'):
@@ -82,6 +83,7 @@ def shadow_settings() -> tuple:
     return arguments, dict(
         MAGE_GATEWAY_METADATA_DB=url,
         MAGE_GATEWAY_REQUIRE_AUTHENTICATION='1' if REQUIRE_USER_AUTHENTICATION else '0',
+        JWT_SECRET=jwt_secret(),
         MAGE_GATEWAY_CLIENT_ID=OAUTH2_APPLICATION_CLIENT_ID,
         MAGE_GATEWAY_PROJECT_UUID=get_project_uuid() or '',
         MAGE_GATEWAY_HIDE_API_TRIGGER_TOKEN='1' if HIDE_API_TRIGGER_TOKEN else '0',

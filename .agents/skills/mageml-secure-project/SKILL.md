@@ -29,7 +29,7 @@ than they need, credentials in files, and personal data in outputs. Check each.
 | Sign-in is on | `REQUIRE_USER_AUTHENTICATION` (on by default); never `0` on a shared server |
 | Guessing passwords is slow | `MAGE_SIGN_IN_MAX_FAILURES` within `MAGE_SIGN_IN_WINDOW_SECONDS` (900) |
 | Sessions end | `MAGE_ACCESS_TOKEN_EXPIRY_TIME` (seconds; 30 days by default) |
-| Session cookies can't be forged | `JWT_SECRET` set to a random value from a secret store |
+| Session cookies can't be forged | `JWT_SECRET` from a secret store, or the key MageML keeps in `<data folder>/secrets/jwt_secret` backed up with the secrets key |
 | The browser terminal is off where not needed | `DISABLE_TERMINAL=1` |
 
 ## Who can do what
@@ -85,7 +85,7 @@ Exported services need `MAGE_SERVICE_TOKEN` when reachable from other hosts, and
 | --- | --- |
 | It answers only where intended | From an outside machine the port is closed or reached only through the proxy |
 | Sign-in is on, and the default owner is changed | `REQUIRE_USER_AUTHENTICATION` is not `0`, and `admin@admin.com` with `admin` can't sign in |
-| Sessions can't be forged | `JWT_SECRET` is set from a secret store |
+| Sessions can't be forged | `JWT_SECRET` is set the same on every host, or one host keeps `<data folder>/secrets/jwt_secret` |
 | Roles are the least needed | The user list has few owners and admins, and each editor needs to edit |
 | No credential is in a file | `git grep -n -i -e password -e token -e secret -e api_key` shows only `mage_secret_var`, `env_var` or cloud secret calls |
 | Actions are recorded | The audit log shows who changed what, and someone can read it |
