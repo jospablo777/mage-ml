@@ -11,7 +11,15 @@ what it returns. The first build on a machine compiles Polars (minutes); after t
 builds in about a second. Setting up Rust: `mageml-rust-environment`.
 
 Use Rust where speed matters: CPU-heavy row logic, large joins and aggregations, parsing
-many files, model scoring. Keep plain loads and SQL-shaped work in SQL or Python.
+many files, model scoring. Keep plain loads and SQL-shaped work in SQL or Python. Rust
+doesn't speed up waiting on a database or an API, and a Polars query in Python already
+runs in Rust: measure before moving a block (`mageml-optimize-pipeline`).
+
+| Use another skill when | Skill |
+| --- | --- |
+| cargo, the linker or a crate is missing, or builds are slow | `mageml-rust-environment` |
+| The block is a stream transformer or sink | `mageml-stream-pipeline` |
+| Python, R and Rust blocks meet in one pipeline | `mageml-polyglot-pipeline` |
 
 ## The function
 
@@ -90,6 +98,10 @@ directly, reading only the columns and rows the block uses.
 - **Load once** in stream transformers: put a model or lookup table in a `LazyLock` at the
   top of the file; it loads once while the stream runs.
 - Write the step in the block; small functions in the same file are fine.
+
+Typed parsing of API records, row logic over typed columns, the idioms that keep values
+right (`Option` for nulls, `try_from` to narrow), what each common compile error means,
+and when Rust won't make a pipeline faster: [references/idioms.md](references/idioms.md).
 
 ## Databases and storage
 
