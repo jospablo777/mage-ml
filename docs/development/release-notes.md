@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- A worker passes a column of dates and datetimes with each value as it is: Arrow made it a
+  date column from its first value, so `2026-01-01T12:00:00+00:00` reached the next block
+  as `2026-01-01`, its time and zone dropped without an error (L-227).
 - The SQL Server destination writes numbers into a `DECIMAL` column of a table made
   beforehand with every digit: records were read as 64-bit floats, so
   `1234567890123456.78` was stored as `.80` and `9999999999999999.99` failed

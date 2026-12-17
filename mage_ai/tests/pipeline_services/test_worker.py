@@ -158,6 +158,18 @@ class OutputsTest(WorkerTestCase):
         self.assertIs(type(back['placed_at'][0]), pd.Timestamp)
         self.assertEqual(back['placed_at'][0].nanosecond, 1)
 
+    def test_dates_beside_datetimes_keep_their_times(self):
+        """An object column of dates and datetimes went to Arrow, which made it a date column
+        from its first value: 2026-01-01T12:00:00+00:00 came back as 2026-01-01, its time
+        and zone dropped without an error (L-227)."""
+        import datetime
+
+        moment = datetime.datetime(2026, 1, 1, 12, tzinfo=datetime.timezone.utc)
+        frame = pd.DataFrame({'at': pd.Series([datetime.date(2026, 1, 1), moment, None],
+                                              dtype=object)})
+        back = worker.read_input(self.write(frame, 'dates_and_times'))
+        self.assertEqual(back['at'].tolist(), [datetime.date(2026, 1, 1), moment, None])
+
     def test_ints_beside_floats_keep_each_value(self):
         frame = pd.DataFrame({'amount': pd.Series([1, 2.5, None], dtype=object)})
         back = worker.read_input(self.write(frame, 'numbers'))

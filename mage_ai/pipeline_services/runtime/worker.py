@@ -147,7 +147,7 @@ def _python_objects(frame) -> Tuple[bool, Dict[bytes, List[int]]]:
         if not pd.api.types.is_object_dtype(dtype):
             continue
         has_list = False
-        present = ints = floats = times = timestamps = 0
+        present = ints = floats = times = timestamps = dates = 0
         zones = set()
         for item in frame.iloc[:, position].array:
             if isinstance(item, kinds):
@@ -172,10 +172,16 @@ def _python_objects(frame) -> Tuple[bool, Dict[bytes, List[int]]]:
                 times += 1
                 timestamps += isinstance(item, pd.Timestamp)
                 zones.add(str(item.tzinfo))
+            elif isinstance(item, date):
+                dates += 1
         if has_list:
             marked[LIST_COLUMNS_KEY].append(position)
         elif ints and floats:
             # Arrow makes the column floats: 1 would come back as 1.0.
+            return True, {}
+        elif dates and times:
+            # Arrow makes the column dates from its first value: a datetime lost its time
+            # and zone without an error (L-227).
             return True, {}
         elif present and ints == present:
             marked[INT_COLUMNS_KEY].append(position)
