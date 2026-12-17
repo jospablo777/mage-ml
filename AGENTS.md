@@ -42,6 +42,7 @@ install <project>` puts them in a user's project.
 | `mageml-data-quality` | Enforces data rules with contracts and quarantine, and watches outputs with monitors. |
 | `mageml-data-types` | Keeps values and their types exact between databases, pandas 2 and 3, Polars, R, Rust and files. |
 | `mageml-datasets` | Names the outputs people rely on as datasets, with owners, freshness limits, lineage and stale alerts. |
+| `mageml-dbt` | Runs dbt projects in MageML pipelines with model and command blocks, variables, tests and snapshots. |
 | `mageml-debug-run` | Finds why a run failed, hung, was slow or gave wrong data, then fixes and reruns it. |
 | `mageml-design-ml-system` | Plans an ML system before building it, with batch or online scoring, features, releases and retraining. |
 | `mageml-design-pipeline` | Designs a pipeline from its requirements before any file is written. |

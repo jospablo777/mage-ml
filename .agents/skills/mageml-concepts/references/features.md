@@ -23,6 +23,7 @@ with a later MageML; until then the documentation page is the guide.
 | Designing a pipeline, data engineering patterns | `mageml-design-pipeline`, `mageml-data-engineering-patterns` | [pipeline-to-production](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/pipeline-to-production.md) |
 | Pipeline shapes and their costs | `mageml-pipeline-topologies` | [pipeline-shapes](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/pipeline-shapes.md) |
 | Table models: grain, facts, dimensions, history | `mageml-data-modeling` | [data-loading](https://github.com/jospablo777/mage-ml/blob/main/docs-md/design/data-loading.md) |
+| dbt projects in pipelines: model and command blocks, sources, snapshots | `mageml-dbt` | [overview](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/dbt/overview.md) |
 | Transformations: dedup, joins, windows, incremental | `mageml-transform-data` | [retail-python](https://github.com/jospablo777/mage-ml/blob/main/docs-md/getting-started/retail-python.md) |
 | pandas 3 blocks | `mageml-pandas` | [python-workers](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/python-workers.md) |
 | Converting scripts, notebooks and DAGs | `mageml-convert-code` | [importing-pipelines](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/importing-pipelines.md) |
