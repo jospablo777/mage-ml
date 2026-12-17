@@ -13,6 +13,9 @@
 //!
 //! - S3: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION` and
 //!   `AWS_ENDPOINT` (for S3-compatible stores; `http://` endpoints are allowed).
+//! - IBM Cloud Object Storage: the S3 keys, or a COS profile's `IBM_COS_ENDPOINT`,
+//!   `IBM_COS_HMAC_ACCESS_KEY_ID` and `IBM_COS_HMAC_SECRET_ACCESS_KEY`. Only HMAC keys: COS
+//!   takes IAM API keys as bearer tokens, which S3 clients don't send.
 //! - Google Cloud Storage: `GOOGLE_SERVICE_ACC_KEY_FILEPATH`, or `GOOGLE_SERVICE_ACC_KEY`
 //!   (the key itself).
 //! - Azure: `AZURE_STORAGE_ACCOUNT_NAME`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` and
@@ -105,31 +108,63 @@ impl Storage {
     pub fn cloud_options(&self, path: &str) -> Result<Option<CloudOptions>> {
         Ok(match provider(path)? {
             Provider::Local => None,
-            Provider::S3 => Some(CloudOptions::default().with_aws(self.s3_config())),
+            Provider::S3 => Some(CloudOptions::default().with_aws(self.s3_config()?)),
             Provider::Gcs => Some(CloudOptions::default().with_gcp(self.gcs_config())),
             Provider::Azure => Some(CloudOptions::default().with_azure(self.azure_config())),
         })
     }
 
-    fn s3_config(&self) -> Vec<(AmazonS3ConfigKey, String)> {
-        let mut config = Vec::new();
-        for (key, name) in [
-            (AmazonS3ConfigKey::AccessKeyId, "AWS_ACCESS_KEY_ID"),
-            (AmazonS3ConfigKey::SecretAccessKey, "AWS_SECRET_ACCESS_KEY"),
-            (AmazonS3ConfigKey::Token, "AWS_SESSION_TOKEN"),
-            (AmazonS3ConfigKey::Region, "AWS_REGION"),
-        ] {
-            if let Some(value) = self.setting(name) {
-                config.push((key, value.to_string()));
-            }
+    /// The first of these settings that has a value.
+    fn first_setting(&self, keys: &[&str]) -> Option<&str> {
+        keys.iter().find_map(|key| self.setting(key))
+    }
+
+    /// The S3 client's settings. A COS profile's `IBM_COS_*` keys stand for the AWS ones, so
+    /// the profile Python blocks use for COS works here; it needs HMAC keys.
+    fn s3_config(&self) -> Result<Vec<(AmazonS3ConfigKey, String)>> {
+        self.s3_config_with(std::env::var_os("AWS_ACCESS_KEY_ID").is_some())
+    }
+
+    /// `env_has_keys`: S3 keys in the environment, which apply when the profile has none.
+    fn s3_config_with(&self, env_has_keys: bool) -> Result<Vec<(AmazonS3ConfigKey, String)>> {
+        const ACCESS_KEY: &[&str] = &["AWS_ACCESS_KEY_ID", "IBM_COS_HMAC_ACCESS_KEY_ID"];
+        let mut config: Vec<(AmazonS3ConfigKey, String)> = [
+            (AmazonS3ConfigKey::AccessKeyId, ACCESS_KEY),
+            (
+                AmazonS3ConfigKey::SecretAccessKey,
+                &["AWS_SECRET_ACCESS_KEY", "IBM_COS_HMAC_SECRET_ACCESS_KEY"][..],
+            ),
+            (AmazonS3ConfigKey::Token, &["AWS_SESSION_TOKEN"][..]),
+            (AmazonS3ConfigKey::Region, &["AWS_REGION"][..]),
+        ]
+        .into_iter()
+        .filter_map(|(key, names)| Some((key, self.first_setting(names)?.to_string())))
+        .collect();
+        if self.setting("IBM_COS_ENDPOINT").is_some()
+            && self.first_setting(ACCESS_KEY).is_none()
+            && !env_has_keys
+            && self
+                .first_setting(&[
+                    "IBM_COS_API_KEY",
+                    "IBM_CLOUD_API_KEY",
+                    "IBM_CLOUD_TRUSTED_PROFILE",
+                ])
+                .is_some()
+        {
+            bail!(
+                "Rust blocks reach IBM Cloud Object Storage with HMAC keys: add \
+                 IBM_COS_HMAC_ACCESS_KEY_ID and IBM_COS_HMAC_SECRET_ACCESS_KEY to the profile \
+                 (a COS service credential with HMAC on). An IAM API key or trusted profile \
+                 works only in Python blocks."
+            );
         }
-        if let Some(endpoint) = self.setting("AWS_ENDPOINT") {
+        if let Some(endpoint) = self.first_setting(&["AWS_ENDPOINT", "IBM_COS_ENDPOINT"]) {
             if endpoint.starts_with("http://") {
                 config.push((allow_http(), "true".to_string()));
             }
             config.push((AmazonS3ConfigKey::Endpoint, endpoint.to_string()));
         }
-        config
+        Ok(config)
     }
 
     fn gcs_config(&self) -> Vec<(GoogleConfigKey, String)> {
@@ -365,7 +400,8 @@ mod tests {
             ("AWS_SESSION_TOKEN", ""),
             ("AWS_ENDPOINT", "http://127.0.0.1:9000"),
         ])
-        .s3_config();
+        .s3_config()
+        .unwrap();
         let keys: HashMap<_, _> = config.into_iter().collect();
         assert_eq!(keys[&AmazonS3ConfigKey::AccessKeyId], "id");
         assert_eq!(keys[&AmazonS3ConfigKey::SecretAccessKey], "secret");
@@ -373,8 +409,65 @@ mod tests {
         // An empty value is no value: the environment's applies.
         assert!(!keys.contains_key(&AmazonS3ConfigKey::Token));
         assert_eq!(keys[&allow_http()], "true");
-        let https = storage(&[("AWS_ENDPOINT", "https://s3.example.com")]).s3_config();
+        let https = storage(&[("AWS_ENDPOINT", "https://s3.example.com")])
+            .s3_config()
+            .unwrap();
         assert_eq!(https.len(), 1);
+    }
+
+    #[test]
+    fn a_cos_profile_with_hmac_keys_maps_to_s3_keys() {
+        // The profile Python blocks use for COS: Rust blocks ignored its IBM_COS_* keys and
+        // sent requests to AWS without credentials.
+        let config = storage(&[
+            (
+                "IBM_COS_ENDPOINT",
+                "https://s3.us-south.cloud-object-storage.appdomain.cloud",
+            ),
+            ("IBM_COS_HMAC_ACCESS_KEY_ID", "hmac-id"),
+            ("IBM_COS_HMAC_SECRET_ACCESS_KEY", "hmac-secret"),
+        ])
+        .s3_config()
+        .unwrap();
+        let keys: HashMap<_, _> = config.into_iter().collect();
+        assert_eq!(keys[&AmazonS3ConfigKey::AccessKeyId], "hmac-id");
+        assert_eq!(keys[&AmazonS3ConfigKey::SecretAccessKey], "hmac-secret");
+        assert_eq!(
+            keys[&AmazonS3ConfigKey::Endpoint],
+            "https://s3.us-south.cloud-object-storage.appdomain.cloud"
+        );
+        // AWS keys, when both are set, win.
+        let both = storage(&[
+            ("AWS_ACCESS_KEY_ID", "aws-id"),
+            ("IBM_COS_HMAC_ACCESS_KEY_ID", "hmac-id"),
+        ])
+        .s3_config()
+        .unwrap();
+        assert_eq!(
+            both[0],
+            (AmazonS3ConfigKey::AccessKeyId, "aws-id".to_string())
+        );
+    }
+
+    #[test]
+    fn a_cos_profile_with_only_an_api_key_names_the_hmac_keys() {
+        let error = storage(&[
+            (
+                "IBM_COS_ENDPOINT",
+                "https://s3.us-south.cloud-object-storage.appdomain.cloud",
+            ),
+            ("IBM_CLOUD_API_KEY", "key"),
+        ])
+        .s3_config_with(false)
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("IBM_COS_HMAC_ACCESS_KEY_ID"), "{error}");
+        // With keys in the environment, those are used.
+        let profile = storage(&[
+            ("IBM_COS_ENDPOINT", "https://s3.example.com"),
+            ("IBM_CLOUD_API_KEY", "key"),
+        ]);
+        assert!(profile.s3_config_with(true).is_ok());
     }
 
     #[test]

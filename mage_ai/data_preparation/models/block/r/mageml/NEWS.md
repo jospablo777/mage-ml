@@ -1,5 +1,10 @@
 # mageml (development version)
 
+* `s3_filesystem()`, `read_s3()` and `write_s3()` read an IBM Cloud Object
+  Storage profile's `IBM_COS_ENDPOINT` and HMAC keys, so the profile Python
+  blocks use for COS works in R blocks. A COS profile with only an IAM API key
+  fails with a message naming the HMAC keys.
+
 * `db_connect("duckdb")`, `read_sql()` and `write_table()` on DuckDB wait for
   another process to close the database file, up to `MAGE_DUCKDB_LOCK_TIMEOUT`
   seconds (300), as Python and Rust blocks do, instead of failing at once.

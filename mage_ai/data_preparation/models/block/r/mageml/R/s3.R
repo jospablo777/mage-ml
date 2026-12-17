@@ -4,7 +4,10 @@
 #' `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION` and
 #' `AWS_ENDPOINT` settings of a profile in the MageML project's
 #' `io_config.yaml`. `AWS_ENDPOINT` points to S3-compatible storage, such as
-#' MinIO. Without a profile or its settings, arrow finds the credentials as
+#' MinIO. A profile for IBM Cloud Object Storage works too, with
+#' `IBM_COS_ENDPOINT` and its HMAC keys (`IBM_COS_HMAC_ACCESS_KEY_ID`,
+#' `IBM_COS_HMAC_SECRET_ACCESS_KEY`); COS IAM API keys work only in Python
+#' blocks. Without a profile or its settings, arrow finds the credentials as
 #' the AWS tools do, from the environment and `~/.aws`.
 #'
 #' @param profile The name of the profile. Write it as text in the block, so
@@ -21,20 +24,58 @@ s3_filesystem <- function(profile = "default") {
   if (is.null(settings)) {
     settings <- list()
   }
+  do.call(arrow::S3FileSystem$create, s3_arguments(settings))
+}
+
+#' The arguments of arrow's S3FileSystem$create for a profile's settings
+#'
+#' A COS profile's `IBM_COS_*` keys stand for the AWS ones, so the profile
+#' Python blocks use for COS works in R blocks.
+#'
+#' @param settings The profile's settings, a named list.
+#' @param env_has_keys Whether S3 keys are in the environment, which apply
+#'   when the profile has none.
+#' @noRd
+s3_arguments <- function(settings,
+                         env_has_keys = nzchar(Sys.getenv("AWS_ACCESS_KEY_ID"))) {
+  first <- function(...) {
+    for (key in c(...)) {
+      if (!is_blank(settings[[key]])) {
+        return(settings[[key]])
+      }
+    }
+    NULL
+  }
   arguments <- list(
-    access_key = settings$AWS_ACCESS_KEY_ID,
-    secret_key = settings$AWS_SECRET_ACCESS_KEY,
-    session_token = settings$AWS_SESSION_TOKEN,
-    region = settings$AWS_REGION
+    access_key = first("AWS_ACCESS_KEY_ID", "IBM_COS_HMAC_ACCESS_KEY_ID"),
+    secret_key = first(
+      "AWS_SECRET_ACCESS_KEY", "IBM_COS_HMAC_SECRET_ACCESS_KEY"
+    ),
+    session_token = first("AWS_SESSION_TOKEN"),
+    region = first("AWS_REGION")
   )
-  endpoint <- settings$AWS_ENDPOINT
-  if (!is.null(endpoint) && nzchar(endpoint)) {
+  iam_only <- !is_blank(settings$IBM_COS_ENDPOINT) &&
+    is.null(arguments$access_key) &&
+    !env_has_keys &&
+    !is.null(first(
+      "IBM_COS_API_KEY", "IBM_CLOUD_API_KEY", "IBM_CLOUD_TRUSTED_PROFILE"
+    ))
+  if (iam_only) {
+    stop(
+      "R blocks reach IBM Cloud Object Storage with HMAC keys: add ",
+      "IBM_COS_HMAC_ACCESS_KEY_ID and IBM_COS_HMAC_SECRET_ACCESS_KEY to the ",
+      "profile (a COS service credential with HMAC on). An IAM API key or ",
+      "trusted profile works only in Python blocks.",
+      call. = FALSE
+    )
+  }
+  endpoint <- first("AWS_ENDPOINT", "IBM_COS_ENDPOINT")
+  if (!is.null(endpoint)) {
     parsed <- parse_endpoint(endpoint)
     arguments$endpoint_override <- parsed$endpoint
     arguments$scheme <- parsed$scheme
   }
-  arguments <- arguments[!vapply(arguments, is_blank, logical(1))]
-  do.call(arrow::S3FileSystem$create, arguments)
+  arguments[!vapply(arguments, is.null, logical(1))]
 }
 
 is_blank <- function(value) {

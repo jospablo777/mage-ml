@@ -96,6 +96,41 @@ test_that("S3 URIs and endpoints are parsed", {
   )
 })
 
+test_that("a COS profile with HMAC keys gives S3 arguments", {
+  # The profile Python blocks use for COS: R blocks ignored its IBM_COS_* keys.
+  endpoint <- "https://s3.us-south.cloud-object-storage.appdomain.cloud"
+  arguments <- s3_arguments(list(
+    IBM_COS_ENDPOINT = endpoint,
+    IBM_COS_HMAC_ACCESS_KEY_ID = "hmac-id",
+    IBM_COS_HMAC_SECRET_ACCESS_KEY = "hmac-secret"
+  ))
+  expect_equal(arguments$access_key, "hmac-id")
+  expect_equal(arguments$secret_key, "hmac-secret")
+  expect_equal(
+    arguments$endpoint_override,
+    "s3.us-south.cloud-object-storage.appdomain.cloud"
+  )
+  expect_equal(arguments$scheme, "https")
+
+  both <- s3_arguments(list(
+    AWS_ACCESS_KEY_ID = "aws-id",
+    IBM_COS_HMAC_ACCESS_KEY_ID = "hmac-id"
+  ))
+  expect_equal(both$access_key, "aws-id")
+})
+
+test_that("a COS profile with only an API key names the HMAC keys", {
+  settings <- list(
+    IBM_COS_ENDPOINT = "https://s3.example.com",
+    IBM_CLOUD_API_KEY = "key"
+  )
+  expect_error(
+    s3_arguments(settings, env_has_keys = FALSE),
+    "IBM_COS_HMAC_ACCESS_KEY_ID"
+  )
+  expect_equal(s3_arguments(settings, env_has_keys = TRUE)$scheme, "https")
+})
+
 test_that("an S3 file system takes the settings of a profile", {
   withr::local_options(list())
   old <- state$io_config

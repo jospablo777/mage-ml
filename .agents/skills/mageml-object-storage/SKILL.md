@@ -17,7 +17,7 @@ One `io_config.yaml` profile per store; credentials from secrets (`mageml-connec
 | --- | --- |
 | Amazon S3 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` (or an instance role) |
 | MinIO, Cloudflare R2, other S3-compatible | The same, plus `AWS_ENDPOINT` (`http://minio:9000`) |
-| IBM Cloud Object Storage | `IBM_COS_ENDPOINT`, `IBM_COS_API_KEY` and `IBM_COS_INSTANCE_ID`, or `IBM_COS_HMAC_ACCESS_KEY_ID` and `IBM_COS_HMAC_SECRET_ACCESS_KEY` |
+| IBM Cloud Object Storage | `IBM_COS_ENDPOINT` with `IBM_COS_HMAC_ACCESS_KEY_ID` and `IBM_COS_HMAC_SECRET_ACCESS_KEY` (every language), or `IBM_CLOUD_API_KEY` (Python blocks only) (`mageml-ibm-cloud`) |
 | Google Cloud Storage | `GOOGLE_SERVICE_ACC_KEY_FILEPATH` or `GOOGLE_SERVICE_ACC_KEY` |
 | Azure Blob Storage | `AZURE_STORAGE_ACCOUNT_NAME`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID` |
 

@@ -47,6 +47,7 @@ with a later MageML; until then the documentation page is the guide.
 | PostgreSQL, DuckDB | `mageml-postgres`, `mageml-duckdb` | [DuckDB](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/databases/DuckDB.md) |
 | Syncs (integration pipelines), CDC | `mageml-data-integration` | [data-integration-pipeline](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/data-integration-pipeline.md) |
 | Streams: sources, transformers, sinks, dead letters | `mageml-stream-pipeline` | [introduction](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/streaming/introduction.md) |
+| IBM Cloud: COS, Event Streams, MQ, Db2, Cloud Databases, Secrets Manager, Code Engine | `mageml-ibm-cloud` | [ibm-cloud](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/ibm-cloud.md) |
 | Amplitude: read, sync, stream, send | `mageml-amplitude` | [overview](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/amplitude/overview.md) |
 | APIs: REST, GraphQL, gRPC; MLflow and Feast servers (every endpoint) | `mageml-apis` | [load-api-data](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/load-api-data.md) |
 | Feast features | `mageml-feature-store` | [feast-features](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/blocks/feast-features.md) |

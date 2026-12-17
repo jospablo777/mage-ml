@@ -9,7 +9,7 @@ IBM Cloud Databases.
 
 | Service | In MageML | In exported services |
 | --- | --- | --- |
-| [Cloud Object Storage](#cloud-object-storage) | Data loader and exporter blocks; block outputs and logs; `IBMCloudObjectStorage` in code | Blocks run as in MageML |
+| [Cloud Object Storage](#cloud-object-storage) | Data loader and exporter blocks; block outputs and logs; `IBMCloudObjectStorage` in code; R and Rust blocks with HMAC keys | Blocks run as in MageML |
 | [MLflow on COS](#mlflow-artifacts-in-cos) | Built in (`cos://` artifact locations) | Built in |
 | [Event Streams](#event-streams) | Streaming pipelines (Kafka source and sink) | Kafka source and sink in Rust |
 | [IBM MQ](#ibm-mq) (on Cloud or your own) | Streaming pipelines (`mage-ml[ibm-mq]`) | IBM MQ source and sink in Rust |
@@ -90,6 +90,11 @@ CSV, JSON, Parquet and HDF5 are read and written as with the S3 blocks, with the
 options (`exact_types=True`, `polars=True`).
 
 For a boto3 client of your own: `mage_ai.services.ibm.cos.client(endpoint_url, api_key=...)`.
+
+R and Rust blocks read the same profile when it has HMAC keys: `read_s3(uri, profile = "cos")`
+and `s3_filesystem("cos")` in R, `Storage::connect()?` in Rust (with `data_provider_profile`
+naming the profile). Their S3 clients can't send IAM tokens, so a profile with only an API key
+or trusted profile fails there with a message naming the HMAC keys.
 
 ### MageML's own files in COS
 

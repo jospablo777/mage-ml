@@ -54,6 +54,7 @@ install <project>` puts them in a user's project.
 | `mageml-export-service` | Exports pipelines as a service (HTTP API, schedules, streams, syncs) that runs without the MageML server. |
 | `mageml-feature-store` | Reads and writes Feast features from MageML blocks and checks that serving matches training. |
 | `mageml-guide-ui` | Guides a person through MageML's web UI with each page and panel, and the UI path for each feature. |
+| `mageml-ibm-cloud` | Uses IBM Cloud Object Storage, Event Streams, MQ, Db2, Cloud Databases, Secrets Manager and Code Engine. |
 | `mageml-kafka` | Connects MageML to Kafka (Confluent, Event Hubs, Event Streams, Redpanda) to read and write topics. |
 | `mageml-maintain-project` | Keeps a MageML project healthy over months, with upgrades, cleanup, secret rotation and pruning. |
 | `mageml-migrate` | Migrates pipelines across MageML versions, library majors and languages, proving outputs unchanged. |
