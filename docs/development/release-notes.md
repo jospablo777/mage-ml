@@ -4,6 +4,13 @@
 
 ### Fixes
 
+- Times keep their named zones between workers. A column of times in several zones
+  crossed as text with fixed offsets: `America/New_York` came back as `UTC-05:00`, so a
+  day after 2026-03-07 12:00 there was 12:00-05:00 across the change to daylight saving
+  time, not 12:00-04:00. A column of `datetime` objects in one zone came back as pandas
+  Timestamps, whose day is 24 hours: 13:00 there. Each value now comes back in its zone,
+  as the object it was (`datetime` or Timestamp, zoneinfo or pytz); a one-zone column is
+  still a timestamp column for Rust and R blocks (L-228).
 - A worker passes a column of dates and datetimes with each value as it is: Arrow made it a
   date column from its first value, so `2026-01-01T12:00:00+00:00` reached the next block
   as `2026-01-01`, its time and zone dropped without an error (L-227).
