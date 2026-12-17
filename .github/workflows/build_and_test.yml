@@ -329,6 +329,9 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q cmake libcurl4-openssl-dev
       - name: Check the engine with the release's features
         working-directory: mage_ai/pipeline_services/service
+        # As the release builds it: jemalloc for 64 KiB pages (release.yml, L-219).
+        env:
+          JEMALLOC_SYS_WITH_LG_PAGE: '16'
         run: cargo check --locked -p mage-service --features full,jemalloc
 
   packaging:

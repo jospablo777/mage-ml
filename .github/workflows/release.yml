@@ -276,6 +276,10 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
           rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # jemalloc takes its page size from the build machine's kernel (4 KiB on GitHub's
+          # ARM runners) and aborts at start on ARM64 kernels with 64 KiB pages (RHEL's
+          # kernel-64k, NVIDIA Grace, some Ampere). Built for 64 KiB it runs on both (L-219).
+          docker-options: ${{ matrix.id == 'linux-aarch64' && '-e JEMALLOC_SYS_WITH_LG_PAGE=16' || '' }}
           before-script-linux: |
             yum install -y cmake perl perl-IPC-Cmd libcurl-devel
           args: --release --locked --out dist

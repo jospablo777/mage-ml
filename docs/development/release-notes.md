@@ -1,14 +1,5 @@
 # Release notes
 
-## MageML 0.9.4 (unreleased)
-
-### Fixes
-
-- A server without `JWT_SECRET` whose data folder is on a file system without hard links
-  (an SMB share such as Azure Files, a FAT disk) makes its session key there: 0.9.3 failed
-  with "Operation not permitted" when it linked the key into place, and no one could sign
-  in. Setting `JWT_SECRET` was the workaround (L-218).
-
 ## MageML 0.9.3 (2026-12-17)
 
 A patch release from the third round of the Linux test campaign (Ubuntu 24.04, x86_64, the
@@ -60,8 +51,9 @@ needs the new engine.
   to a host of its choosing (L-142); both take an editor, as the pipeline editor does.
 - A server without `JWT_SECRET` signed session cookies with a fixed, public key, so anyone
   could sign a cookie's expiry (the token inside still had to be valid). It now makes a
-  random key once and keeps it in `<MAGE_DATA_DIR>/secrets/jwt_secret`; every process and the
-  Rust gateway use it, and sessions survive restarts. Upgrading signs every user out once.
+  random key once and keeps it in `<MAGE_DATA_DIR>/secrets/jwt_secret` (also on data folders
+  without hard links, such as SMB shares and FAT disks, L-218); every process and the Rust
+  gateway use it, and sessions survive restarts. Upgrading signs every user out once.
   Servers on several hosts for one project set the same `JWT_SECRET` on each.
 - The frontend's build tools: semver 7.8.6 (GHSA-rfgr-cjwv-66j6) and vite 8.4.4
   (GHSA-p4f5-76q4-ffq7).
@@ -295,6 +287,9 @@ needs the new engine.
 
 ### Release and packaging
 
+- The Linux ARM64 engine is built for 64 KiB memory pages too: built for GitHub's 4 KiB
+  runners, its allocator (jemalloc) would abort at start on ARM64 kernels with 64 KiB pages
+  (RHEL's kernel-64k, NVIDIA Grace, some Ampere systems) (L-219).
 - New versions of the engine (`mageml-engine` 0.2.8: the gateway's policy matrix, L-156; the
   CDC number check, L-173; the PostgreSQL CDC wait, L-204; exact numbers, L-205 to L-207,
   L-211, L-213 and L-214; batches after the last row, L-208) and ColumnAtlas
