@@ -35,11 +35,17 @@ runs' metrics. Nothing to configure beyond `MLFLOW_TRACKING_URI`. Guide:
 - **Params**: the training window, feature set, seed, and every hyperparameter.
 - **Metrics** on a fixed evaluation set, with their interval and row count
   (`mageml-evaluate-model`).
-- **The data's identity**: row counts and the window; a dataset digest when the source can
-  change under the same window.
+- **The data's identity**: `mlflow.log_input(mlflow.data.from_pandas(train, name=...,
+  targets=...), context='training')` records the name, row count and a digest of the
+  content with the run (`mlflow.data.from_polars` for Polars). The window and row counts as
+  params too, so they show in comparisons.
 - **One experiment per question** (`churn`, `churn-features-v3`), not one per run.
 
 ## Gotchas
+
+- **In MLflow 3 a model is not a run artifact**: `log_model(model, name='model')` stores it
+  under the experiment's logged models, so `list_artifacts` on the run doesn't show it.
+  Find it through the registered model or the run's logged models.
 
 - **`mage run` runs aren't listed on run pages**: they carry `mage.cli_run_id`; find them in
   MLflow by tag.

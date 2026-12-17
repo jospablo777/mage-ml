@@ -63,6 +63,12 @@ def train_churn_model(customers, **kwargs):
     mlflow.set_experiment('churn')
     with mlflow.start_run(run_name=f'churn-{cutoff.date()}'):
         mlflow.log_params({'cutoff': str(cutoff.date()), 'features': ','.join(FEATURES)})
+        # The training data's identity: its name, row count and a digest of its content.
+        mlflow.log_input(
+            mlflow.data.from_pandas(train, name=f'customers-before-{cutoff.date()}',
+                                    targets='churned'),
+            context='training',
+        )
         mlflow.log_metrics({
             'auc': auc, 'auc_lower': lower, 'auc_upper': upper,
             'eval_rows': len(test), 'train_rows': len(train),
@@ -85,7 +91,13 @@ def train_churn_model(customers, **kwargs):
 - Train, evaluate and register in **one MLflow run**: the release check reads the metrics of
   the run that registered the version.
 - `serialization_format='skops'` stores scikit-learn models without pickle; consumers load
-  them without running code from the file.
+  them without running code from the file. A pipeline with a transformer class of your own
+  also needs `skops_trusted_types=['your_module.YourTransformer']`.
+- `mlflow.log_input` records which data the run saw (name, rows, a digest): two runs with
+  the same digest trained on the same rows, whatever their dates say.
+- `input_example` gives the model its signature. A feature that can be missing must be a
+  float there: an integer column that arrives with a missing value is refused by MLflow's
+  generic (`pyfunc`) loader.
 - MageML adds `mage.project`, `mage.pipeline_uuid`, `mage.block_uuid`, the run's id and
   `mage.code_digest` as tags to every MLflow run a block starts: you don't set them.
 

@@ -47,7 +47,9 @@ def test_scores_are_probabilities(output, *args) -> None:
 - `uri='models:/<name>@<alias>'`: a promotion or rollback changes what the next run loads,
   with no code change (`mageml-evaluate-model`).
 - `flavor='native'` gives the framework's object (`predict_proba`); without it, MLflow's
-  pyfunc (`predict` only).
+  pyfunc (`predict` only), which checks inputs against the model's signature: a missing
+  column or a wrong type is refused there, and passes unchecked through `native`. Check
+  inputs yourself with a contract on the scoring block's input (`mageml-data-quality`).
 - It loads once per process and reuses the model; `MLFLOW_TRACKING_URI` must be set.
 
 ## Files instead of a registry

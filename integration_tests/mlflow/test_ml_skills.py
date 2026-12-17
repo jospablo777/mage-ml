@@ -75,9 +75,13 @@ def test_a_triggered_training_run_registers_checks_and_promotes(
     assert tags['mage.pipeline_uuid'] == pipeline
     assert 'mage.block_run_id' in tags, 'a triggered run links MLflow to its block run'
     metrics = {m['key'] for m in run['data']['metrics']}
-    assert {'auc', 'auc_lower', 'eval_rows'} <= metrics
+    assert {'auc', 'auc_lower', 'eval_rows', 'baseline_auc'} <= metrics
+    # The training data's identity is on the run (mlflow.log_input).
+    inputs = run['inputs']['dataset_inputs']
+    assert inputs[0]['dataset']['name'] == 'customers-before-2025-10-01'
+    assert {t['value'] for t in inputs[0]['tags']} == {'training'}
 
-    namespace = {'transformer': lambda f: f}
+    namespace = {'transformer': lambda f: f, 'test': lambda f: f}
     exec(code('mageml-model-inference').replace("'churn_model'", f"'{model_name}'")
          .replace('churn_model@champion', f'{model_name}@champion'), namespace)
     customers = pd.DataFrame({'tenure_months': [3, 50], 'monthly_spend': [80.5, 20.0],
@@ -86,3 +90,7 @@ def test_a_triggered_training_run_registers_checks_and_promotes(
     assert scored['churn_score'].iloc[0] > scored['churn_score'].iloc[1], (
         'a new customer with tickets is likelier to churn'
     )
+    # The version that gave each score is beside it, and the block's own tests pass.
+    assert set(scored['model_version']) == {version['version']}
+    namespace['test_every_customer_has_a_score'](scored)
+    namespace['test_scores_are_probabilities'](scored)
