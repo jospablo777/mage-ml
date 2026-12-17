@@ -25,6 +25,7 @@ install <project>` puts them in a user's project.
 | `mageml-backfills-and-partitions` | Reruns history with backfills and processes one period per run with partitions. |
 | `mageml-backup-and-restore` | Backs up and restores what a project can't rebuild, with the metadata database, secrets key and data folder. |
 | `mageml-build-pipeline` | Creates or changes a batch pipeline from its files and runs it. |
+| `mageml-cdc` | Copies only what changed in a database by reading its change log, in syncs or streams. |
 | `mageml-ci-cd` | Checks a MageML project in CI without a server, with commands whose exit codes gate a pull request. |
 | `mageml-cli` | Finds the mage command for a task and reads project state as text or JSON. |
 | `mageml-concepts` | Explains MageML's objects and the words with several meanings, and maps every feature to its skill. |
