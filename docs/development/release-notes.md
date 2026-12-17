@@ -4,6 +4,12 @@
 
 ### Fixes
 
+- A block in a fused stage whose completion meets a locked database (SQLite) or a dropped
+  connection is recorded once the database answers, for up to 2 minutes. The record failed
+  after SQLite's 5 s wait: the block run stayed running, the scheduler found its process
+  gone, and the block ran again; an exporter wrote its rows twice, in 5 runs of 1,000
+  under heavy SQLite contention. Each retry is logged, and a completion that still cannot
+  be recorded says that a rerun of the block may repeat what it did (L-224).
 - Exports that append to one Iceberg table through Trino at once all land. Iceberg commits
   optimistically, and an append that lost to another failed with `ICEBERG_COMMIT_ERROR`
   "Failed to update table due to concurrent updates", which failed its run. Such a commit

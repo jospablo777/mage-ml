@@ -118,6 +118,110 @@ class BlockRunFencingTest(DBTestCase):
         self.assertEqual(next_attempt, 1)
 
 
+class CompletionThroughLocksTest(DBTestCase):
+    """
+    L-224: a fused stage's export ran, then recording its completion met "database is
+    locked" (SQLite's 5 s busy timeout) and raised. The block run stayed RUNNING, the
+    crash check found no job, and the export ran again: its rows were written twice.
+    """
+
+    def setUp(self):
+        super().setUp()
+        pipeline = create_pipeline_with_blocks(self.faker.unique.name(), self.repo_path)
+        self.pipeline_run = create_pipeline_run_with_schedule(
+            pipeline_uuid=pipeline.uuid, status=PipelineRun.PipelineRunStatus.RUNNING,
+        )
+        self.pipeline_run.create_block_runs()
+        self.block_run = BlockRun.get(pipeline_run_id=self.pipeline_run.id, block_uuid='block1')
+        self.attempt = fusion.claim_block_run(self.block_run.id, self.pipeline_run.id)
+        sleeper = patch.object(fusion.time, 'sleep')
+        self.sleeps = sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+    def failing(self, times, error=None):
+        import sqlalchemy
+
+        from mage_ai.orchestration.db import db_connection
+
+        real = db_connection.session.execute
+        failures = dict(left=times)
+
+        def execute(statement, *args, **kwargs):
+            if failures['left'] and 'UPDATE block_run' in str(statement):
+                failures['left'] -= 1
+                raise error or sqlalchemy.exc.OperationalError(
+                    'UPDATE block_run', {}, Exception('database is locked'))
+            return real(statement, *args, **kwargs)
+
+        return patch.object(db_connection.session, 'execute', side_effect=execute)
+
+    def test_a_completion_that_meets_a_lock_is_recorded_once_it_is_free(self):
+        with self.failing(times=3):
+            recorded, _ = fusion.complete_and_claim(
+                self.block_run.id, None, self.pipeline_run.id, attempt=self.attempt,
+            )
+        self.assertTrue(recorded)
+        self.block_run.refresh()
+        self.assertEqual(self.block_run.status, BlockRun.BlockRunStatus.COMPLETED)
+        self.assertEqual(self.sleeps.call_count, 3)
+
+    def test_the_session_is_rolled_back_before_each_retry(self):
+        from mage_ai.orchestration.db import db_connection
+
+        real_rollback = db_connection.session.rollback
+        with patch.object(db_connection.session, 'rollback', wraps=real_rollback) as rollback, \
+                self.failing(times=1):
+            recorded, _ = fusion.complete_and_claim(
+                self.block_run.id, None, self.pipeline_run.id, attempt=self.attempt,
+            )
+        self.assertTrue(recorded)
+        self.assertGreaterEqual(rollback.call_count, 1)
+
+    def test_each_retry_is_logged_and_giving_up_says_what_may_repeat(self):
+        import sqlalchemy
+
+        with self.assertLogs('mage_ai.orchestration.fusion', level='WARNING') as logs, \
+                self.failing(times=1):
+            fusion.complete_and_claim(
+                self.block_run.id, None, self.pipeline_run.id, attempt=self.attempt,
+            )
+        self.assertIn(f'BlockRun {self.block_run.id}', logs.output[0])
+        self.assertIn('database is locked', logs.output[0])
+
+        clock = iter(range(0, 10_000, 30))
+        with self.assertLogs('mage_ai.orchestration.fusion', level='ERROR') as logs, \
+                patch.object(fusion.time, 'monotonic', side_effect=lambda: next(clock)), \
+                self.failing(times=1_000):
+            with self.assertRaises(sqlalchemy.exc.OperationalError):
+                fusion.complete_and_claim(
+                    self.block_run.id, None, self.pipeline_run.id, attempt=self.attempt,
+                )
+        errors = [line for line in logs.output if line.startswith('ERROR')]
+        self.assertEqual(len(errors), 1)
+        self.assertIn('may repeat', errors[0])
+
+    def test_another_error_is_raised_at_once(self):
+        with self.failing(times=1, error=ValueError('not a lock')):
+            with self.assertRaises(ValueError):
+                fusion.complete_and_claim(
+                    self.block_run.id, None, self.pipeline_run.id, attempt=self.attempt,
+                )
+        self.assertEqual(self.sleeps.call_count, 0)
+
+    def test_the_tries_end(self):
+        import sqlalchemy
+
+        clock = iter(range(0, 10_000, 30))
+        with patch.object(fusion.time, 'monotonic', side_effect=lambda: next(clock)), \
+                self.failing(times=1_000):
+            with self.assertRaises(sqlalchemy.exc.OperationalError):
+                fusion.complete_and_claim(
+                    self.block_run.id, None, self.pipeline_run.id, attempt=self.attempt,
+                )
+        self.block_run.refresh()
+        self.assertEqual(self.block_run.status, BlockRun.BlockRunStatus.RUNNING)
+
+
 class RetryStopsRunningJobsTest(AsyncDBTestCase):
     async def test_retrying_a_running_block_run_stops_its_job_and_resets_it(self):
         from mage_ai.api.operations.base import BaseOperation
