@@ -45,7 +45,9 @@ install <project>` puts them in a user's project.
 | `mageml-model-inference` | Scores data with trained models in Python, R or Rust blocks, in batch pipelines or behind HTTP. |
 | `mageml-object-storage` | Reads and writes files on S3, GCS, Azure Blob, IBM COS, MinIO and R2 from Python, R, Rust and DuckDB. |
 | `mageml-optimize-pipeline` | Makes a slow or memory-heavy pipeline faster, measuring before and after. |
+| `mageml-pandas` | Writes pandas blocks for pandas 3 in MageML, with pandas 2 in a worker when a library needs it. |
 | `mageml-pipeline-topologies` | Names the seven pipeline shapes and what each costs, from MageML's shape study. |
+| `mageml-polars` | Writes Polars blocks with lazy frames, expressions and the streaming engine, in Python and Rust, on Polars 2. |
 | `mageml-postgres` | Uses PostgreSQL in every block language, in syncs and CDC, streams, and as the metadata database. |
 | `mageml-project-layout` | Explains a project's folders and every YAML, TOML and lock file in it. |
 | `mageml-python-blocks` | Writes Python blocks of every type with decorators, inputs, outputs and @test checks. |

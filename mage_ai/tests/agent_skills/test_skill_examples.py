@@ -63,3 +63,55 @@ class ConvertCodeReferenceTest(unittest.TestCase):
 
         with self.assertRaises(AssertionError):
             self.check(changed)
+
+
+class PandasAndPolarsExamplesTest(unittest.TestCase):
+    def setUp(self):
+        import os
+        import tempfile
+        import warnings
+
+        folder = tempfile.mkdtemp()
+        cwd = os.getcwd()
+        os.chdir(folder)
+        self.addCleanup(os.chdir, cwd)
+        catcher = warnings.catch_warnings()
+        catcher.__enter__()
+        self.addCleanup(catcher.__exit__, None, None, None)
+        warnings.simplefilter('error', DeprecationWarning)
+        self.customers = pd.DataFrame({'customer_id': [1, 2], 'segment': ['a', 'b']})
+
+    def test_the_pandas_block_labels_shares_and_refuses_duplicate_keys(self):
+        namespace = {'transformer': lambda function: function}
+        exec(python_blocks('mageml-pandas')[0], namespace)
+        orders = pd.DataFrame({'customer_id': [1, 1, 2], 'amount': [150.0, 50.0, 5.0]})
+
+        scored = namespace['score_orders'](orders, self.customers)
+
+        self.assertEqual(scored['size'].tolist(), ['large', 'medium', 'small'])
+        self.assertEqual(scored['customer_share'].tolist(), [0.75, 0.25, 1.0])
+        with self.assertRaises(pd.errors.MergeError):
+            namespace['score_orders'](orders, pd.concat([self.customers, self.customers]))
+
+    def test_the_polars_block_reads_only_the_runs_day(self):
+        import datetime as dt
+        import os
+
+        import polars as pl
+
+        os.makedirs('data/orders')
+        pl.DataFrame({
+            'customer_id': [1, 1, 2, 2],
+            'amount': [5.0, 15.0, 10.0, 99.0],
+            'ordered_at': [dt.datetime(2026, 1, 31, 9), dt.datetime(2026, 1, 31, 10),
+                           dt.datetime(2026, 1, 31, 11), dt.datetime(2026, 1, 30, 12)],
+        }).write_parquet('data/orders/part-0.parquet')
+        namespace = {'transformer': lambda function: function}
+        exec(python_blocks('mageml-polars')[0], namespace)
+
+        result = namespace['revenue_by_segment'](self.customers, day='2026-01-31')
+
+        self.assertEqual(result.to_dicts(), [
+            {'segment': 'a', 'orders': 2, 'revenue': 20.0, 'top_share': 0.75},
+            {'segment': 'b', 'orders': 1, 'revenue': 10.0, 'top_share': 1.0},
+        ], 'the 30th is left out; shares are within each segment')
