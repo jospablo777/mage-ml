@@ -85,7 +85,8 @@ folder means another history. `status` checks port 6789 unless told otherwise.
 - `load()` of `mage_ai.io` clients stops at 10,000,000 rows and warns in the log;
   aggregate in the database, or pass `limit=`.
 - SQL blocks append by default, and their output is their whole table (`mageml-sql-blocks`).
-- `export()` prefixes reserved-word columns with `_` unless `allow_reserved_words=True`.
+- `export()` prefixes reserved-word columns with `_` unless `allow_reserved_words=True`,
+  except DuckDB and PostgreSQL since 0.9.4, which keep them.
 
 ## Report a MageML problem
 

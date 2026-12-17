@@ -162,13 +162,12 @@ with DuckDB.with_config(config) as duck:
         if_exists='append',             # replace is the default for DuckDB
         unique_constraints=['order_id'],
         unique_conflict_method='UPDATE',  # or IGNORE
-        allow_reserved_words=True,      # keep day, date, name as they are, not _day
     )
 ```
 
-Without `allow_reserved_words=True`, export renames columns on a list of SQL reserved words
-(`day`, `date`, `name`, `text`, ...) with a leading underscore, so `day` becomes `_day` and
-queries that select `day` fail. SQL blocks' upstream tables keep the names as they are.
+Export keeps columns named like SQL reserved words (`day`, `date`, `name`) as they are,
+since DuckDB quotes every name (since 0.9.4; `allow_reserved_words=False` prefixes them
+with `_` as before). Appending to a table made earlier with `_day` still finds that column.
 
 Export reads the frame through Arrow (types kept, nested values as lists and structs, dicts
 in object columns as JSON) and runs in one transaction: a failure leaves the table as it was.
@@ -229,7 +228,7 @@ project runs 2. The changes that break block code, and how to upgrade:
 | Nothing else holds the file | A run passes without `Could not set lock on file`; notebooks and shells that had it open are closed |
 | Numbers are exact | SQL blocks set `exact_numbers: true`, and loads use `exact_types=True` or `polars=True` |
 | Tables hold this run's rows | SQL blocks use `replace`, or the table has a key; a second run leaves the count unchanged |
-| Names survived | Exports that keep `day`, `date` or `name` pass `allow_reserved_words=True` |
+| Names survived | `day`, `date` and `name` are columns of the table as they are (`DESCRIBE <table>`), not `_day` |
 | Every version opens it | R and Rust blocks (DuckDB 1.5) open a file a Python block wrote |
 
 ## Gotchas

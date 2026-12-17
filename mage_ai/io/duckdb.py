@@ -23,6 +23,7 @@ from mage_ai.io.base import (
 )
 from mage_ai.io.config import BaseConfigLoader, ConfigKey
 from mage_ai.io.constants import (
+    SQL_RESERVED_WORDS,
     UNIQUE_CONFLICT_METHOD_IGNORE,
     UNIQUE_CONFLICT_METHOD_UPDATE,
 )
@@ -434,7 +435,7 @@ class DuckDB(BaseSQL):
         if_exists: ExportWritePolicy = ExportWritePolicy.REPLACE,
         index: bool = False,
         verbose: bool = True,
-        allow_reserved_words: bool = False,
+        allow_reserved_words: Optional[bool] = None,
         auto_clean_name: bool = True,
         case_sensitive: bool = False,
         cascade_on_drop: bool = False,
@@ -462,6 +463,10 @@ class DuckDB(BaseSQL):
             unique_constraints (List[str]): Columns of the unique constraint ON CONFLICT
                 uses. New tables are created with it.
         """
+        # Every name is quoted here, so a reserved word (day, date, name) can be a column
+        # name as it is; it became _day, and a SQL block's upstream table kept day (I-1066).
+        if allow_reserved_words is None:
+            allow_reserved_words = True
         if query_string:
             return super().export(
                 df,
@@ -512,7 +517,11 @@ class DuckDB(BaseSQL):
             # prefixed name; tables created elsewhere usually have the plain one.
             names = [clean(column), str(column)]
             if auto_clean_name:
-                names.append(clean_name(str(column), case_sensitive=case_sensitive))
+                plain = clean_name(str(column), case_sensitive=case_sensitive)
+                names.append(plain)
+                # A table an export made before 0.9.4 has the prefixed name (_day).
+                if plain.upper() in SQL_RESERVED_WORDS:
+                    names.append(f'_{plain}')
             return list(dict.fromkeys(names))
 
         def __process():

@@ -247,11 +247,12 @@ def test_a_failed_export_leaves_the_table_unchanged(duckdb_client):
 
 # Names ------------------------------------------------------------------------------------
 
-def test_reserved_names_are_prefixed_in_new_tables(duckdb_client):
+def test_reserved_names_are_kept_in_new_tables(duckdb_client):
+    # DuckDB quotes every name: name and date stay as they are (I-1066).
     duckdb_client.export(pd.DataFrame({'name': ['a'], 'date': ['b'], 'id': [1]}),
                          table_name='dst', verbose=False)
 
-    assert list(column_types(duckdb_client, 'dst')) == ['_name', '_date', 'id']
+    assert list(column_types(duckdb_client, 'dst')) == ['name', 'date', 'id']
 
 
 def test_reserved_names_match_plain_columns_of_existing_tables(duckdb_client):

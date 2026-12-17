@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- DuckDB and PostgreSQL exports keep columns named like SQL reserved words (`day`, `date`,
+  `name`, `value`, `status`) as they are: both quote every name, and `export()` renamed them
+  to `_day` and so on, while SQL blocks' upstream tables kept `day`. Appending to a table
+  made before still finds its `_day` column.
 - A DuckDB profile's `DUCKDB_SETTINGS` (`memory_limit`, `threads`, `temp_directory`,
   `s3_endpoint`, `s3_url_style`, ...) is set on every MageML DuckDB connection: SQL, Python,
   R and Rust blocks. Such settings could be set only inside a raw SQL block, for that
@@ -21,6 +25,10 @@
 
 ### Upgrade notes
 
+- New DuckDB and PostgreSQL tables that `export()` creates name reserved-word columns as
+  they are (`day`, not `_day`). Queries of such new tables select `day`; existing tables keep
+  their names, and appends into them still match. `allow_reserved_words=False` gives the old
+  names.
 - `mage run` of a block that registers a model with a release policy now applies it: with
   `approval: automatic` a passing version becomes champion, and with `fail_block: true` a
   failing one fails the run. Run training with a `manual` policy to keep promotion a

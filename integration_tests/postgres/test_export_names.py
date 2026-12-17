@@ -52,10 +52,32 @@ def fetch(pg, statement):
 
 
 @pytest.mark.parametrize('engine', ENGINES)
-def test_created_table_prefixes_reserved_names(mage_postgres, pg, schema, engine):
+def test_created_table_keeps_reserved_names(mage_postgres, pg, schema, engine):
+    # Postgres quotes every name: name, date and status stay as they are (I-1066).
     mage_postgres.export(frame(engine), schema_name=schema, table_name='t', verbose=False)
 
+    assert table_columns(pg, schema) == ['id', 'name', 'date', 'status']
+
+
+@pytest.mark.parametrize('engine', ENGINES)
+def test_prefixed_names_on_request(mage_postgres, pg, schema, engine):
+    mage_postgres.export(frame(engine), schema_name=schema, table_name='t', verbose=False,
+                         allow_reserved_words=False)
+
     assert table_columns(pg, schema) == ['id', '_name', '_date', '_status']
+
+
+@pytest.mark.parametrize('engine', ENGINES)
+def test_appending_to_a_table_made_before_with_prefixed_names(mage_postgres, pg, schema,
+                                                              engine):
+    # Tables export() made before 0.9.4 have _name, _date, _status; appends still match.
+    mage_postgres.export(frame(engine), schema_name=schema, table_name='t', verbose=False,
+                         allow_reserved_words=False)
+    mage_postgres.export(frame(engine, {**DATA, 'id': [3, 4]}), schema_name=schema,
+                         table_name='t', if_exists='append', verbose=False)
+
+    assert table_columns(pg, schema) == ['id', '_name', '_date', '_status']
+    assert fetch(pg, f'SELECT count(*) FROM {schema}.t') == [(4,)]
 
 
 @pytest.mark.parametrize('engine', ENGINES)
@@ -98,7 +120,7 @@ def test_appending_to_a_table_with_plain_names(mage_postgres, pg, schema, engine
 @pytest.mark.parametrize('engine', ENGINES)
 def test_unique_key_on_a_reserved_name(mage_postgres, pg, schema, engine):
     # The key used to be passed uncleaned to CREATE TABLE, which named "name" while the
-    # column was "_name", so creating the table failed.
+    # column was "_name", so creating the table failed. Names are kept since I-1066.
     for _ in range(2):
         mage_postgres.export(
             frame(engine),
@@ -110,7 +132,7 @@ def test_unique_key_on_a_reserved_name(mage_postgres, pg, schema, engine):
             unique_constraints=['name'],
         )
 
-    assert fetch(pg, f'SELECT _name FROM {schema}.t ORDER BY 1') == [('ann',), ('bob',)]
+    assert fetch(pg, f'SELECT name FROM {schema}.t ORDER BY 1') == [('ann',), ('bob',)]
 
 
 @pytest.mark.parametrize('engine', ENGINES)

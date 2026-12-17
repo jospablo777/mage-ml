@@ -85,15 +85,15 @@ class PostgresIntegrationTest(unittest.TestCase):
         self.assertEqual(loaded['amount'].tolist(), [1.5, 2.5, 3.5])
         self.assertEqual(loaded['active'].tolist(), [True, False, True])
 
-    def test_reserved_column_names_are_prefixed(self):
-        # BaseIO clean_column_name prefixes SQL reserved words with _.
+    def test_reserved_column_names_keep_their_names(self):
+        # Postgres quotes every name, so name and value stay as they are (I-1066).
         self._export(pd.DataFrame({'id': [1], 'name': ['alpha'], 'value': ['v']}))
 
         loaded = self._load()
 
-        self.assertIn('_name', loaded.columns)
-        self.assertNotIn('name', loaded.columns)
-        self.assertEqual(loaded['_name'].tolist(), ['alpha'])
+        self.assertIn('name', loaded.columns)
+        self.assertNotIn('_name', loaded.columns)
+        self.assertEqual(loaded['name'].tolist(), ['alpha'])
 
     def test_string_columns_survive_the_pandas_3_dtype(self):
         # pandas 3 gives these columns a StringDtype. The type mapping that

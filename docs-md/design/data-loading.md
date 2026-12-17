@@ -761,7 +761,7 @@ UPSERT functionality is **not supported** on Redshift, ClickHouse and Trino.
 
 The following parameters provide additional control over the export process:
 
--   `allow_reserved_words (bool)`: If `True`, allows column names that are SQL reserved words. Defaults to `False`.
+-   `allow_reserved_words (bool)`: If `True`, allows column names that are SQL reserved words. Defaults to `True` for DuckDB and PostgreSQL, which quote every name, and `False` elsewhere, where `day` becomes `_day`.
 -   `auto_clean_name (bool)`: If `True`, automatically cleans column and table names (removes special characters, handles reserved words). Defaults to `True`.
 -   `case_sensitive (bool)`: If `True`, preserves case sensitivity for identifiers. Defaults to `False`.
 -   `cascade_on_drop (bool)`: If `True`, adds `CASCADE` when dropping tables. Defaults to `False`.

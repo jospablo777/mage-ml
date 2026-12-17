@@ -152,9 +152,9 @@ schema. It works through PgBouncer in transaction pooling, on PostgreSQL 13 to 1
   cutting or lowercasing stop a sync. Rename upstream.
 - **A type change upstream** that the table can't hold exactly (decimals into an integer
   column) stops the sync with the `ALTER TABLE` to run.
-- **`export()` renames reserved words.** Without `allow_reserved_words=True`, columns on a
-  list of SQL reserved words (`day`, `date`, `name`, `text`, ...) get a leading underscore:
-  `day` becomes `_day`. SQL blocks' upstream tables keep the names. Pass it unless the
-  tables already have the underscored names.
+- **`export()` renamed reserved words before 0.9.4.** Columns such as `day`, `date` and
+  `name` became `_day` ...; they keep their names now (Postgres quotes every name). Appending
+  to a table made earlier with `_day` still finds it; `allow_reserved_words=False` gives the
+  old names for new tables.
 - Pass values to queries as parameters (`params=`), never by formatting them into the SQL
   string.

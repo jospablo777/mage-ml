@@ -282,7 +282,7 @@ def test_polars_dates_after_the_year_9999(mage_postgres, pg, schema):
 
     export(mage_postgres, schema, data, if_exists='replace')
 
-    columns = 'id, _at::text AS at, zoned::text AS zoned, _day::text AS day'
+    columns = 'id, at::text AS at, zoned::text AS zoned, day::text AS day'
     assert fetch(pg, schema, columns=columns) == [
         dict(id=1, at='9999-12-31 23:59:59.999999', zoned='2024-07-01 12:00:00+00',
              day='0001-01-01'),

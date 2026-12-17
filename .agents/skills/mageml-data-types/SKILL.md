@@ -79,7 +79,8 @@ integers, decimals, zoned timestamps, intervals, lists and structs (where the da
 them). Check before trusting:
 
 - `overwrite_types={'amount': 'NUMERIC(10, 2)'}` sets a column's type in a new table.
-- Columns named like SQL reserved words (`day`, `date`, `name`) get a `_` prefix unless
+- Columns named like SQL reserved words (`day`, `date`, `name`) keep their names in DuckDB
+  and PostgreSQL (since 0.9.4); other databases' exports prefix them with `_` unless
   `allow_reserved_words=True`.
 - Appending to an existing table converts to its column types: a float into an integer
   column, or text longer than the column, fails or truncates by the database's rules.
@@ -123,7 +124,8 @@ Totals reconciled with the source (`mageml-data-correctness`) catch what a type 
 - **An id's last digits changed** (`9007199254740993` became `...992`). Cause: the
   column had a NULL and became `float64`. Fix: `exact_types=True`, or `Int64`.
 - **A column is missing in the destination.** Cause: `day`, `date`, `name`, `value` or
-  `status` was written as `_day`, ... Fix: `allow_reserved_words=True`.
+  `status` was written as `_day`, ... (other databases than DuckDB and PostgreSQL, or a
+  table made before 0.9.4). Fix: `allow_reserved_words=True`.
 - **Epoch numbers are 1,000 times too small.** Cause: pandas 3 parses times as
   microseconds, and `astype('int64')` returns the stored unit. Fix: `mageml-pandas`.
 - **A time moved by hours.** Cause: a timestamp without a zone was read as local time by

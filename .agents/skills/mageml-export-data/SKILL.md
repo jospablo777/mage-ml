@@ -125,9 +125,10 @@ postgres.export(
 
 ## Column names and types
 
-- **Reserved words get a `_` prefix** in tables MageML creates: `day`, `date`, `name`,
-  `value` and `status` become `_day`, `_date`, ... Pass `allow_reserved_words=True` to keep
-  them. Appending to an existing table matches either name.
+- **Reserved words get a `_` prefix** in tables MageML creates in databases other than
+  DuckDB and PostgreSQL (which keep them since 0.9.4): `day`, `date`, `name`, `value` and
+  `status` become `_day`, `_date`, ... Pass `allow_reserved_words=True` to keep them.
+  Appending to an existing table matches either name.
 - `overwrite_types={'amount': 'NUMERIC(10, 2)'}` sets a column's type in a new table; for a
   table that lasts, create it yourself with exact types and append.
 - Appends cast to the existing columns: a float into an integer column or a long text
