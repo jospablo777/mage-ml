@@ -39,6 +39,9 @@ class DBTCli:
         **kwargs,
     ):
         self.logger = logger or logger_default
+        # dbt prints its events itself; a run without a logger of its own (mage run) printed
+        # each one twice, once more through the server logger.
+        self.log_events = logger is not None
 
         # e.g. /home/src/default_repo/dbt/demo
         # e.g. /home/src/default_repo/platform/dbt/demo
@@ -63,7 +66,7 @@ class DBTCli:
                     self.__log,
                     log_level=log_level,
                 ),
-            ],
+            ] if self.log_events else [],
         )
 
         if self.profiles_dir and f'--{Flag.PROFILES_DIR}' not in cli_args:

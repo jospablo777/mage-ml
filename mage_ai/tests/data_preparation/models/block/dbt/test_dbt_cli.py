@@ -1,6 +1,6 @@
 import shutil
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from dbt.include.starter_project import PACKAGE_PATH as starter_project_directory
 
@@ -85,6 +85,25 @@ models:
         #     'clean',
         #     '--project-dir', self.project_dir,
         # ])
+
+    def test_events_are_logged_once(self):
+        args = [
+            'build',
+            '--profiles-dir', self.project_dir,
+            '--project-dir', self.project_dir,
+            '--select', 'mage_test_model',
+        ]
+        # Without a logger dbt prints its events itself: logging them too printed each twice.
+        with patch('mage_ai.data_preparation.models.block.dbt.dbt_cli.logger_default') as default:
+            DBTCli().invoke(list(args))
+        logged = [c.args[0] for c in default.info.call_args_list]
+        self.assertFalse(any('Completed successfully' in m for m in logged), logged)
+
+        # A run's own logger (the block's log) gets them.
+        block_logger = MagicMock()
+        DBTCli(logger=block_logger).invoke(list(args))
+        logged = [c.args[0] for c in block_logger.info.call_args_list]
+        self.assertTrue(any('Completed successfully' in m for m in logged), logged)
 
     def test_to_pandas(self):
         cli = DBTCli()

@@ -278,6 +278,17 @@ def _extra_hint(package: str, extra: str) -> str:
     )
 
 
+def _attribute(block, name: str):
+    """
+    A block's attribute, or None when reading it fails. A dbt block whose file_path raised
+    replaced its own error with a TypeError from this note.
+    """
+    try:
+        return getattr(block, name, None)
+    except Exception:
+        return None
+
+
 def annotate_block_error(error: BaseException, block) -> BaseException:
     """Notes on a block's exception: which block failed and, when known, what to do."""
     if getattr(error, _ANNOTATED, False) or not hasattr(error, 'add_note'):
@@ -286,9 +297,9 @@ def annotate_block_error(error: BaseException, block) -> BaseException:
         setattr(error, _ANNOTATED, True)
     except (AttributeError, TypeError):
         return error
-    where = getattr(block, 'uuid', None)
-    path = getattr(block, 'file_path', None)
-    repo_path = getattr(block, 'repo_path', None)
+    where = _attribute(block, 'uuid')
+    path = _attribute(block, 'file_path')
+    repo_path = _attribute(block, 'repo_path')
     if path and repo_path:
         try:
             path = os.path.relpath(path, repo_path)

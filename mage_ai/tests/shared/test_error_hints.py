@@ -164,6 +164,18 @@ class HintTest(TestCase):
         self.assertEqual(error.__notes__[0], 'Block load (data_loaders/load.py) failed.')
         self.assertEqual(len(error.__notes__), 2)
 
+    def test_a_block_whose_path_fails_keeps_its_own_error(self):
+        class BrokenPathBlock:
+            uuid = 'dbt/shop/models/orders'
+            repo_path = '/project'
+
+            @property
+            def file_path(self):
+                raise TypeError('expected str, bytes or os.PathLike object, not NoneType')
+
+        error = ValueError('the real error')
+        self.assertIs(error_hints.annotate_block_error(error, BrokenPathBlock()), error)
+        self.assertEqual(error.__notes__, ['Block dbt/shop/models/orders failed.'])
 
     def test_exit_codes_name_their_usual_cause(self):
         self.assertIn('out of memory', error_hints.describe_exit(-9))

@@ -52,6 +52,18 @@ class DBTBlockSQLTest(TestCase):
             },
         )
 
+    def test_a_model_named_only_in_file_source_is_found(self):
+        # A pipeline written by hand: file_path missing failed with a TypeError from
+        # os.path.isabs(None), and the error note hid the cause.
+        block = self.build_block()
+        block.configuration.pop('file_path')
+        block.configuration['file_source'] = {'path': self.model_path}
+        self.assertEqual(block.file_path, self.model_path)
+
+        block.configuration.pop('file_source')
+        with self.assertRaisesRegex(ValueError, 'names no model file: set file_path'):
+            block.file_path
+
     @patch('mage_ai.data_preparation.models.block.dbt.block_sql.DBTCli')
     @patch('mage_ai.data_preparation.models.block.dbt.block_sql.Profiles')
     def test_execute_block_builds_sql_model_with_runtime_flags(

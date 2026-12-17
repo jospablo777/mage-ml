@@ -63,9 +63,19 @@ class DBTBlockSQL(DBTBlock, ProjectPlatformAccessible):
         Returns:
             Union[str, os.PathLike]: The file path of the DBT block.
         """
-        return add_absolute_path(
-            self.get_file_path_from_source() or self.configuration.get('file_path'),
+        configuration = self.configuration or {}
+        path = (
+            self.get_file_path_from_source()
+            or configuration.get('file_path')
+            # A pipeline written by hand may name the model only in file_source.
+            or (configuration.get('file_source') or {}).get('path')
         )
+        if not path:
+            raise ValueError(
+                f'The dbt block {self.uuid} names no model file: set file_path in its '
+                'configuration, such as dbt/<project>/models/<model>.sql.'
+            )
+        return add_absolute_path(path)
 
     @property
     def project_path(self) -> Union[str, os.PathLike]:
