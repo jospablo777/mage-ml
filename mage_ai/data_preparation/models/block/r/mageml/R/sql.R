@@ -135,8 +135,12 @@ sql_values <- function(df, database) {
 #' @param table The name of the table.
 #' @param schema The schema of the table. Defaults to the connection's: the
 #'   profile's `POSTGRES_SCHEMA`, `REDSHIFT_SCHEMA` or `DUCKDB_SCHEMA`.
-#' @param if_exists What to do when the table exists: `"replace"` it,
-#'   `"append"` to it or `"fail"`.
+#' @param if_exists What to do when the table exists: `"replace"` its rows,
+#'   `"append"` to it or `"fail"`. Replace deletes the rows and inserts the
+#'   data frame's in one transaction, keeping the table, its column types,
+#'   grants, indexes and the views on it, as Python's export does.
+#' @param drop_table With `"replace"`, drop the table and create it again
+#'   from the data frame instead (the column types come from the data frame).
 #' @return The number of rows written, invisibly.
 #' @export
 #' @examples
@@ -151,7 +155,8 @@ write_table <- function(df,
                         database = c("postgres", "mysql", "duckdb", "redshift"),
                         profile = "default",
                         schema = NULL,
-                        if_exists = c("replace", "append", "fail")) {
+                        if_exists = c("replace", "append", "fail"),
+                        drop_table = FALSE) {
   database <- match.arg(database)
   if_exists <- match.arg(if_exists)
   require_packages("blob")
@@ -166,6 +171,17 @@ write_table <- function(df,
   exists <- DBI::dbExistsTable(connection, name)
   if (if_exists == "fail" && exists) {
     stop(sprintf("The table %s exists.", table), call. = FALSE)
+  }
+  if (if_exists == "replace" && exists && !drop_table) {
+    # The table stays: its rows are replaced in one transaction (I-1081). DBI's
+    # overwrite dropped it, losing grants, indexes and column types, and a view
+    # on it made the drop fail.
+    DBI::dbWithTransaction(connection, {
+      quoted <- DBI::dbQuoteIdentifier(connection, name)
+      DBI::dbExecute(connection, paste("DELETE FROM", quoted))
+      DBI::dbWriteTable(connection, name, prepared$df, append = TRUE)
+    })
+    return(invisible(nrow(prepared$df)))
   }
   append <- if_exists == "append" && exists
   # Column types apply to the tables dbWriteTable() creates.

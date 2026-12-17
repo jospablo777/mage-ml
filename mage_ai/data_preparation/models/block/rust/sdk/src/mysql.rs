@@ -45,8 +45,12 @@ const KEEPALIVE_IDLE_MS: u32 = 300_000;
 /// What `write` does when the table exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WritePolicy {
-    /// Drop the table and create it again with the frame's types.
+    /// Replace the table's rows with the frame's, by column name, in one transaction: the
+    /// table stays, with its column types, grants and indexes (as Python's export, I-1081).
+    /// A missing table is created from the frame.
     Replace,
+    /// Drop the table and create it again with the frame's types.
+    Recreate,
     /// Insert the rows into the existing table, by column name; create it if missing.
     Append,
     /// Fail if the table exists.
@@ -610,14 +614,18 @@ impl MySql {
         let exists = self.table_exists(table)?;
         match (exists, policy) {
             (true, WritePolicy::Fail) => bail!("Table {table} already exists"),
-            (true, WritePolicy::Replace) => {
+            (true, WritePolicy::Recreate) => {
                 self.execute(&format!("DROP TABLE {name}"))?;
                 self.create(frame, &name)?;
             }
             (false, _) => self.create(frame, &name)?,
-            (true, WritePolicy::Append) => {}
+            (true, WritePolicy::Append | WritePolicy::Replace) => {}
         }
+        let delete_first = exists && policy == WritePolicy::Replace;
         if frame.height() == 0 || frame.width() == 0 {
+            if delete_first {
+                self.execute(&format!("DELETE FROM {name}"))?;
+            }
             return Ok(0);
         }
         let types = self.column_types(table)?;
@@ -641,6 +649,9 @@ impl MySql {
         let batch = (MAX_PLACEHOLDERS / width).clamp(1, MAX_BATCH_ROWS);
         let row = format!("({})", vec!["?"; width].join(", "));
         let mut tx = self.conn.start_transaction(TxOpts::default())?;
+        if delete_first {
+            tx.query_drop(format!("DELETE FROM {name}"))?;
+        }
         let mut start = 0;
         while start < frame.height() {
             let end = (start + batch).min(frame.height());
@@ -897,6 +908,42 @@ mod tests {
         .map(|(k, v)| (k.to_string(), v))
         .collect();
         Some(MySql::connect_settings(&settings).unwrap())
+    }
+
+    #[test]
+    fn live_replace_keeps_the_table_and_recreate_makes_it_again() -> Result<()> {
+        let Some(mut client) = live() else {
+            return Ok(());
+        };
+        let table = format!("rust_replace_{}", std::process::id());
+        client.execute(&format!("DROP TABLE IF EXISTS {table}"))?;
+        client.execute(&format!(
+            "CREATE TABLE {table} (id INT, amount DECIMAL(10, 2))"
+        ))?;
+        client.execute(&format!("INSERT INTO {table} VALUES (1, 9.99)"))?;
+        let amount_type = |client: &mut MySql| -> Result<String> {
+            Ok(client.column_types(&table)?["amount"].clone())
+        };
+        let frame = df!("id" => [2i32, 3], "amount" => [5.5f64, 6.25])?;
+        // I-1081: Replace dropped the table, so its DECIMAL(10,2) became a DOUBLE.
+        client.write(&frame, &table, WritePolicy::Replace)?;
+        assert_eq!(amount_type(&mut client)?, "decimal(10,2)");
+        let rows = client.query(&format!("SELECT COUNT(*) AS n FROM {table}"))?;
+        assert_eq!(
+            rows.column("n")?.cast(&DataType::Int64)?.i64()?.get(0),
+            Some(2)
+        );
+        // An empty frame still empties the table.
+        client.write(&frame.head(Some(0)), &table, WritePolicy::Replace)?;
+        let rows = client.query(&format!("SELECT COUNT(*) AS n FROM {table}"))?;
+        assert_eq!(
+            rows.column("n")?.cast(&DataType::Int64)?.i64()?.get(0),
+            Some(0)
+        );
+        client.write(&frame, &table, WritePolicy::Recreate)?;
+        assert_eq!(amount_type(&mut client)?, "double");
+        client.execute(&format!("DROP TABLE {table}"))?;
+        Ok(())
     }
 
     #[test]

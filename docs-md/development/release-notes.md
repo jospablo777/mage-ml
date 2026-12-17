@@ -4,6 +4,12 @@
 
 ### Fixes
 
+- `replace` keeps the table in every language: R's `write_table(if_exists = "replace")`,
+  Rust's `WritePolicy::Replace` (PostgreSQL, MySQL, SQL Server, DuckDB) and Python's
+  Snowflake export delete the rows and insert the new ones in one transaction, as Python's
+  and a view on it made the drop fail; Snowflake ignored `drop_table_on_replace`. Dropping
+  stays available: `drop_table = TRUE` in R, `WritePolicy::Recreate` in Rust,
+  `drop_table_on_replace=True` in Python.
 - DuckDB and PostgreSQL exports keep columns named like SQL reserved words (`day`, `date`,
   `name`, `value`, `status`) as they are: both quote every name, and `export()` renamed them
   to `_day` and so on, while SQL blocks' upstream tables kept `day`. Appending to a table
@@ -25,6 +31,10 @@
 
 ### Upgrade notes
 
+- A replace from R, Rust or Snowflake now keeps the table's column types: a frame whose
+  types no longer fit the table (a new column, text into a number) fails instead of making
+  a new table. Use `drop_table = TRUE` (R), `WritePolicy::Recreate` (Rust) or
+  `drop_table_on_replace=True` (Snowflake) where the table should follow the frame.
 - New DuckDB and PostgreSQL tables that `export()` creates name reserved-word columns as
   they are (`day`, not `_day`). Queries of such new tables select `day`; existing tables keep
   their names, and appends into them still match. `allow_reserved_words=False` gives the old

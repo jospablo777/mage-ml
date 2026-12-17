@@ -235,7 +235,9 @@ class Snowflake(BaseSQLConnection):
             schema (str): Name of the schema in which the table is located.
             if_exists (str, optional): Specifies export policy if table exists. Either
                 - `'fail'`: throw an error.
-                - `'replace'`: drops existing table and creates new table of same name.
+                - `'replace'`: replaces the table's rows, keeping the table (its grants,
+                  clustering and the views on it); with `drop_table_on_replace=True`, drops it
+                  and creates it again from the data frame.
                 - `'append'`: appends data frame to existing table.
             Defaults to `'append'`.
             **kwargs: Additional arguments to pass to writer
@@ -269,6 +271,7 @@ class Snowflake(BaseSQLConnection):
 
                 table_exists = cur.rowcount >= 1
                 should_create_table = not table_exists
+                drop_table = kwargs.pop('drop_table_on_replace', False)
 
                 if table_exists:
                     if cur.rowcount > 1:
@@ -281,10 +284,18 @@ class Snowflake(BaseSQLConnection):
                             f'Table {table_name} already exists in the current warehouse, '
                             'database, schema scenario.'
                         )
-                    elif ExportWritePolicy.REPLACE == if_exists:
+                    elif ExportWritePolicy.REPLACE == if_exists and drop_table:
                         cur.execute(f'USE DATABASE {database}', timeout=self.timeout)
                         cur.execute(f'DROP TABLE "{schema}"."{table_name}"', timeout=self.timeout)
                         should_create_table = True
+                    elif ExportWritePolicy.REPLACE == if_exists and not (
+                        unique_constraints and unique_conflict_method
+                    ) and df is not None:
+                        # The table stays (I-1081): its rows are replaced in one
+                        # transaction. Every replace dropped it, losing grants and failing
+                        # on a view; drop_table_on_replace was ignored.
+                        self.__replace_rows(cur, df, database, schema, table_name, **kwargs)
+                        return
 
                 if unique_constraints and unique_conflict_method and df is not None:
                     self.__upsert_df_into_table(
@@ -317,6 +328,36 @@ class Snowflake(BaseSQLConnection):
                 __process()
         else:
             __process()
+
+    def __replace_rows(self, cursor, df: DataFrame, database: str, schema: str,
+                       table_name: str, **kwargs) -> None:
+        """The frame into a temporary table, then the table's rows deleted and the frame's
+        inserted by column name in one transaction: write_pandas's stage is DDL, which
+        commits an open transaction, so it runs first."""
+        import uuid
+
+        temporary = f'temp_{table_name}_{uuid.uuid4().hex[:8]}'
+        write_pandas(
+            self.conn, df, temporary, table_type='temp',
+            **merge_dict(dict(auto_create_table=True, database=database, schema=schema,
+                              use_logical_type=True), kwargs or dict()),
+        )
+        columns = ', '.join('"' + str(c).replace('"', '""') + '"' for c in df.columns)
+        target = f'"{schema}"."{table_name}"'
+        try:
+            cursor.execute('BEGIN', timeout=self.timeout)
+            cursor.execute(f'DELETE FROM {target}', timeout=self.timeout)
+            cursor.execute(
+                f'INSERT INTO {target} ({columns}) SELECT {columns} FROM "{schema}"."{temporary}"',
+                timeout=self.timeout,
+            )
+            cursor.execute('COMMIT', timeout=self.timeout)
+        except Exception:
+            cursor.execute('ROLLBACK', timeout=self.timeout)
+            raise
+        finally:
+            cursor.execute(f'DROP TABLE IF EXISTS "{schema}"."{temporary}"',
+                           timeout=self.timeout)
 
     def __upsert_df_into_table(
         self,

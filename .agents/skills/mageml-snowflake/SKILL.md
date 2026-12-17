@@ -75,14 +75,15 @@ on the unique columns. `overwrite_types` sets column types of a new table.
 | The profile connects | A `SELECT CURRENT_VERSION()` loader passes, signed in with a key pair, not a password in a file |
 | The work stays in Snowflake | Transformations are SQL blocks over upstream tables; no block loads a large table to filter it |
 | Writes are rerun-safe | The same period run twice leaves the table's count unchanged |
-| A replace lost nothing needed | Grants and comments of a table written with `replace` are still there, or the exporter appends after a delete instead |
+| A replace lost nothing needed | Grants and comments of a table written with `replace` are still there (`SHOW GRANTS ON TABLE <table>`) |
 | Names are as expected | Queries use the upper-case names Snowflake stored, or the columns were quoted on purpose |
 | It was checked on your account | Each step ran against your Snowflake account: MageML's tests have no Snowflake server |
 
 ## Gotchas
 
-- **`if_exists='replace'` drops and recreates the table** here (unlike PostgreSQL's export,
-  which deletes rows): grants and comments go with it. Append after a delete, or upsert.
+- **`if_exists='replace'` keeps the table** since 0.9.4: the rows are swapped in one
+  transaction through a temporary table, so grants, comments and views stay. Before 0.9.4 it
+  dropped and recreated the table; `drop_table_on_replace=True` still does that.
 - **Names are upper case** unless quoted; a pandas column `day` becomes `DAY`.
 - **An empty upstream frame** leaves the last run's table in place for the SQL block (above).
 - **Time zones**: `TIMESTAMP_NTZ` has none; write UTC and say so (`mageml-data-types`).

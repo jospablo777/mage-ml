@@ -40,15 +40,16 @@ Profiles and credentials for every destination: `mageml-connect-data`.
 | Policy | Python `export(if_exists=)` | SQL block `export_write_policy` | R `write_table(if_exists=)` | Rust `WritePolicy` |
 | --- | --- | --- | --- | --- |
 | Default | `replace` | `append` | `replace` | none, always given |
-| `replace` | Deletes the rows, keeps the table | Deletes the rows, keeps the table | Drops and creates the table | Drops and creates the table |
+| `replace` | Deletes the rows, keeps the table | Deletes the rows, keeps the table | Deletes the rows, keeps the table (`drop_table = TRUE` drops) | Deletes the rows, keeps the table (`WritePolicy::Recreate` drops) |
 | `append` | Adds rows, by column name | Adds rows | Adds rows | Adds rows, by column name, cast to the column types |
 | `fail` | Stops if the table exists | Stops if the table exists | Stops if the table exists | Stops if the table exists |
 
 - **`append` duplicates on every rerun.** A retry, a backfill or a manual rerun adds the
   same rows again. Use it only with one of the patterns below.
 - **Dropping loses grants, indexes and comments**, and a view on the table makes the drop
-  fail. Python keeps the table unless `drop_table_on_replace=True`, except Snowflake's
-  export, which always drops (`mageml-snowflake`).
+  fail. Every language keeps the table on `replace` (since 0.9.4; R, Rust and Snowflake
+  dropped it before) unless asked: `drop_table_on_replace=True`, `drop_table = TRUE`,
+  `WritePolicy::Recreate`. Rust's ClickHouse and MongoDB clients still swap in a new table.
 - Each write is one transaction on PostgreSQL in every language: a failure keeps the old
   rows.
 

@@ -48,8 +48,12 @@ const COPY_SIGNATURE: &[u8] = b"PGCOPY\n\xff\r\n\0";
 /// What `write` does when the table exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WritePolicy {
-    /// Drop the table and create it again with the frame's types.
+    /// Replace the table's rows with the frame's, in one transaction: the table stays, with
+    /// its column types, grants, indexes and the views on it (as Python's export, I-1081).
+    /// A missing table is created from the frame.
     Replace,
+    /// Drop the table and create it again with the frame's types.
+    Recreate,
     /// Insert the rows into the existing table, by column name; create it if missing.
     Append,
     /// Fail if the table exists.
@@ -275,7 +279,8 @@ impl Postgres {
             .map(|c| column_name(c.name()))
             .collect::<Vec<_>>()
             .join(", ");
-        let target = if exists && policy == WritePolicy::Append {
+        let into_existing = exists && matches!(policy, WritePolicy::Append | WritePolicy::Replace);
+        let target = if into_existing {
             let staging = "mage_write_staging";
             transaction.batch_execute(&format!(
                 "CREATE TEMPORARY TABLE {staging} ({definition}) ON COMMIT DROP"
@@ -285,10 +290,10 @@ impl Postgres {
             if exists {
                 match policy {
                     WritePolicy::Fail => bail!("Table {full} already exists"),
-                    WritePolicy::Replace => {
+                    WritePolicy::Recreate => {
                         transaction.batch_execute(&format!("DROP TABLE {full}"))?;
                     }
-                    WritePolicy::Append => unreachable!(),
+                    WritePolicy::Append | WritePolicy::Replace => unreachable!(),
                 }
             }
             if let Some((schema, _)) = full.split_once('.') {
@@ -319,7 +324,7 @@ impl Postgres {
                 .collect();
             if !missing.is_empty() {
                 bail!(
-                    "Table {full} has no column {}; append writes columns by name",
+                    "Table {full} has no column {}; append and replace write columns by name",
                     missing.join(", ")
                 );
             }
@@ -329,6 +334,9 @@ impl Postgres {
                 .map(|c| format!("{}::{}", column_name(c.name()), types[c.name().as_str()]))
                 .collect::<Vec<_>>()
                 .join(", ");
+            if policy == WritePolicy::Replace {
+                transaction.batch_execute(&format!("DELETE FROM {full}"))?;
+            }
             transaction.batch_execute(&format!(
                 "INSERT INTO {full} ({names}) SELECT {casts} FROM {target}"
             ))?;

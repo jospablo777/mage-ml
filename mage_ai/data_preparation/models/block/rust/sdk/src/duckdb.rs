@@ -42,8 +42,12 @@ use crate::prelude::*;
 /// What `write` does when the table exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WritePolicy {
-    /// Replace the table with the frame, in one statement.
+    /// Replace the table's rows with the frame's, by column name, in one transaction: the
+    /// table stays, with its column types and the views on it (as Python's export, I-1081).
+    /// A missing table is created from the frame.
     Replace,
+    /// Drop the table and create it again from the frame, in one statement.
+    Recreate,
     /// Insert the rows into the existing table, by column name; create it if missing.
     Append,
     /// Fail if the table exists.
@@ -325,6 +329,10 @@ impl DuckDb {
             (WritePolicy::Append, true) => {
                 format!("INSERT INTO {full} BY NAME SELECT * FROM {source}")
             }
+            (WritePolicy::Replace, true) => format!(
+                "BEGIN TRANSACTION; DELETE FROM {full}; \
+                 INSERT INTO {full} BY NAME SELECT * FROM {source}; COMMIT"
+            ),
             _ => format!(
                 "CREATE SCHEMA IF NOT EXISTS {}; CREATE OR REPLACE TABLE {full} AS \
                  SELECT * FROM {source}",
@@ -425,6 +433,33 @@ mod tests {
     }
 
     #[test]
+    fn replace_keeps_the_table_and_recreate_makes_it_again() {
+        let db = memory();
+        db.execute("CREATE TABLE t (id INTEGER, amount DECIMAL(10, 2)); INSERT INTO t VALUES (1, 9.99); CREATE VIEW v AS SELECT * FROM t")
+            .unwrap();
+        let amount_type = |db: &DuckDb| {
+            db.load("SELECT data_type FROM information_schema.columns WHERE table_name = 't' AND column_name = 'amount'")
+                .unwrap()
+                .column("data_type")
+                .unwrap()
+                .str()
+                .unwrap()
+                .get(0)
+                .unwrap()
+                .to_string()
+        };
+        let frame = df!("id" => [2i32], "amount" => [5.5f64]).unwrap();
+        // I-1081: replace dropped the table, so its DECIMAL became a DOUBLE.
+        db.write(&frame, "t", WritePolicy::Replace).unwrap();
+        assert_eq!(amount_type(&db), "DECIMAL(10,2)");
+        let ids = db.load("SELECT id FROM v").unwrap();
+        assert_eq!(ids.column("id").unwrap().i32().unwrap().get(0), Some(2));
+        assert_eq!(ids.height(), 1);
+        db.write(&frame, "t", WritePolicy::Recreate).unwrap();
+        assert_eq!(amount_type(&db), "DOUBLE");
+    }
+
+    #[test]
     fn the_profile_settings_are_set_on_the_connection() {
         let db = DuckDb::connect_settings(&HashMap::from([
             ("DUCKDB_DATABASE".to_string(), ":memory:".to_string()),
@@ -485,7 +520,7 @@ mod tests {
 
         let error = db.write(&first, "people", WritePolicy::Fail).unwrap_err();
         assert!(error.to_string().contains("Fail"), "{error}");
-        db.write(&first, "people", WritePolicy::Replace).unwrap();
+        db.write(&first, "people", WritePolicy::Recreate).unwrap();
         assert_eq!(
             db.load("SELECT count(*) AS n FROM sales.people")
                 .unwrap()

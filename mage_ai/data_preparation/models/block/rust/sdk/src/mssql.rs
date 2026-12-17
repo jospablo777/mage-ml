@@ -56,8 +56,12 @@ const MICROS_PER_DAY: i64 = 86_400_000_000;
 /// What `write` does when the table exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WritePolicy {
-    /// Drop the table and create it again with the frame's types.
+    /// Replace the table's rows with the frame's, by column name, in one transaction: the
+    /// table stays, with its column types, grants and indexes (as Python's export, I-1081).
+    /// A missing table is created from the frame.
     Replace,
+    /// Drop the table and create it again with the frame's types.
+    Recreate,
     /// Insert the rows into the existing table, by column name; create it if missing.
     Append,
     /// Fail if the table exists.
@@ -287,10 +291,11 @@ impl MsSql {
         let mut statements = Vec::new();
         match (exists, policy) {
             (true, WritePolicy::Fail) => bail!("Table {table} already exists"),
-            (true, WritePolicy::Replace) => {
+            (true, WritePolicy::Recreate) => {
                 statements.push(format!("DROP TABLE {name}"));
                 statements.push(create_table(frame, &name)?);
             }
+            (true, WritePolicy::Replace) => statements.push(format!("DELETE FROM {name}")),
             (false, _) => statements.push(create_table(frame, &name)?),
             (true, WritePolicy::Append) => {}
         }

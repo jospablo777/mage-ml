@@ -10,7 +10,8 @@ write_table(
   database = c("postgres", "mysql", "duckdb", "redshift"),
   profile = "default",
   schema = NULL,
-  if_exists = c("replace", "append", "fail")
+  if_exists = c("replace", "append", "fail"),
+  drop_table = FALSE
 )
 }
 \arguments{
@@ -26,8 +27,13 @@ text in the block, so that Mage passes its settings.}
 \item{schema}{The schema of the table. Defaults to the connection's: the
 profile's \code{POSTGRES_SCHEMA}, \code{REDSHIFT_SCHEMA} or \code{DUCKDB_SCHEMA}.}
 
-\item{if_exists}{What to do when the table exists: \code{"replace"} it,
-\code{"append"} to it or \code{"fail"}.}
+\item{if_exists}{What to do when the table exists: \code{"replace"} its rows,
+\code{"append"} to it or \code{"fail"}. Replace deletes the rows and inserts the
+data frame's in one transaction, keeping the table, its column types,
+grants, indexes and the views on it, as Python's export does.}
+
+\item{drop_table}{With \code{"replace"}, drop the table and create it again
+from the data frame instead (the column types come from the data frame).}
 }
 \value{
 The number of rows written, invisibly.

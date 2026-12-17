@@ -32,6 +32,7 @@ fn export_data(rows: DataFrame, vars: Vars) -> Result<()> {
     let policy = match vars.get_or("policy", "replace".to_string())?.as_str() {
         "append" => WritePolicy::Append,
         "fail" => WritePolicy::Fail,
+        "recreate" => WritePolicy::Recreate,
         _ => WritePolicy::Replace,
     };
     let written = Postgres::connect()?.write(&rows, &format!("{schema}.dst"), policy)?;
@@ -121,6 +122,32 @@ def test_append_casts_into_the_existing_table_by_name(
     failed = execute_pipeline(pipeline, schema=profile_schema, policy='fail')
     assert failed.status.value == 'failed'
     assert 'already exists' in error_of(failed, 'export')
+
+
+def test_replace_keeps_the_table_its_types_and_its_views(
+    mage_project, pg, profile_schema, source_table, source_rows,
+):
+    # I-1081: Replace dropped the table: its types became the frame's, and a view on it
+    # made the drop fail.
+    from integration_tests.data import postgres_dataset
+
+    postgres_dataset.create_like_table(pg, profile_schema, 'src', 'dst')
+    with pg.cursor() as cursor:
+        cursor.execute(f'CREATE VIEW {profile_schema}.dst_view AS SELECT * FROM '
+                       f'{profile_schema}.dst')
+    pg.commit()
+    pipeline = rust_pipeline(
+        mage_project,
+        dict(uuid='load', type='data_loader', code=LOAD),
+        dict(uuid='export', type='data_exporter', code=EXPORT, upstream=['load']),
+    )
+    for _ in range(2):
+        run = execute_pipeline(pipeline, schema=profile_schema, policy='replace')
+        assert run.status.value == 'completed', error_of(run)
+    assert postgres_dataset.mismatches(pg, profile_schema, 'src', 'dst') == {}
+    with pg.cursor() as cursor:
+        cursor.execute(f'SELECT count(*) FROM {profile_schema}.dst_view')
+        assert cursor.fetchone()[0] == len(source_rows)
 
 
 def test_a_rust_transformer_between_rust_loader_and_exporter(mage_project, pg, profile_schema):

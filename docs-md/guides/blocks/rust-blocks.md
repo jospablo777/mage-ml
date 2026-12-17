@@ -258,11 +258,12 @@ fn export_data(totals: DataFrame) -> Result<()> {
   and arrays of these, nested arrays included, get their Polars types. `numeric` columns
   are exact: `Decimal(38, scale)` when every value fits, otherwise the exact text. Types
   without a Polars equivalent (`inet`, enums, ranges) read as text.
-- **Writing.** `WritePolicy::Replace` recreates the table from the frame's types,
-  `WritePolicy::Append` adds the rows to an existing table by column name, casting each
-  value to the column's type, and `WritePolicy::Fail` stops when the table exists. A write
-  is one transaction: a failure leaves the table as it was. Replace drops the table, so
-  its grants and indexes go with it, and a view on it makes the drop fail.
+- **Writing.** `WritePolicy::Replace` replaces an existing table's rows by column name,
+  keeping the table with its column types, grants, indexes and views (since 0.9.4; a missing
+  table is created from the frame's types), `WritePolicy::Recreate` drops it and creates it
+  again from the frame's types, `WritePolicy::Append` adds the rows to an existing table by
+  column name, casting each value to the column's type, and `WritePolicy::Fail` stops when
+  the table exists. A write is one transaction: a failure leaves the table as it was.
 - **Rerunning a day.** `write_after(statements, frame, table)` runs statements of your own
   first, in the same transaction, then appends the rows by column name:
 
@@ -320,7 +321,9 @@ fn export_data(totals: DataFrame) -> Result<()> {
 - **Writing.** New tables get the column types of the Python client (`BIGINT`, `DOUBLE`,
   `LONGTEXT`, `DATETIME(6)`, `DECIMAL(p, s)`, ...); zoned datetimes are written in UTC.
   Rows go in batches of prepared multi-row `INSERT`s, by column name, in one transaction.
-  MySQL commits `CREATE` and `DROP` on their own, so `WritePolicy::Replace` is not atomic.
+  `WritePolicy::Replace` deletes the rows and inserts the frame's in one transaction,
+  keeping the table; MySQL commits `CREATE` and `DROP` on their own, so
+  `WritePolicy::Recreate` is not atomic.
 - **Other statements.** `execute(sql)` runs a statement and returns the rows it changed;
   `conn()` gives the underlying `mysql::Conn`.
 
@@ -363,8 +366,10 @@ fn export_data(totals: DataFrame) -> Result<()> {
   `sql_variant` and CLR types (`geography`, `hierarchyid`) cannot be read: select a
   `CAST` of them.
 - **Writing.** New tables get `BIGINT`, `FLOAT`, `DECIMAL(p, s)`, `NVARCHAR(MAX)`,
-  `DATETIME2(6)`, `DATETIMEOFFSET(6)` for zoned datetimes, and so on. The table's `DROP`,
-  `CREATE` and rows are one transaction: a failed write leaves the table as it was.
+  `DATETIME2(6)`, `DATETIMEOFFSET(6)` for zoned datetimes, and so on.
+  `WritePolicy::Replace` deletes an existing table's rows and keeps the table,
+  `WritePolicy::Recreate` drops and creates it; either way the statements and the rows are
+  one transaction: a failed write leaves the table as it was.
   `write_after(statements, frame, table)` runs statements of your own (a `DELETE`) in that
   transaction before the rows. Rows go by TDS bulk
   load, each value converted to its column's type as the table has it, so
@@ -492,8 +497,9 @@ fn export_data(totals: DataFrame) -> Result<()> {
 - **Reading.** Integers, floats, decimals, text, dates, times, timestamps with their time
   zone (in microseconds, DuckDB's unit), lists, structs and maps arrive as they are.
   `HUGEINT`, `UHUGEINT`, `UUID`, `INTERVAL`, enums and `BIT` arrive as their exact text.
-- **Writing.** `WritePolicy::Replace` swaps the table in one statement, so readers see the
-  old rows or the new ones; `WritePolicy::Append` inserts by column name and creates the
+- **Writing.** `WritePolicy::Replace` deletes the rows and inserts the frame's by name in
+  one transaction, keeping the table and the views on it; `WritePolicy::Recreate` swaps in
+  a new table in one statement; `WritePolicy::Append` inserts by column name and creates the
   table if it is missing; `WritePolicy::Fail` stops when the table exists.
 - **Other statements.** `execute(sql)` runs statements; `describe(sql)` lists a query's
   columns and types; `connection()` gives the DuckDB connection itself.

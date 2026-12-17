@@ -60,3 +60,41 @@ test_that("values are prepared with the column types that read them", {
   expect_equal(mysql$df$zoned, c("2024-01-01 17:00:00.000000", NA))
   expect_equal(mysql$field_types[["zoned"]], "DATETIME(6)")
 })
+
+test_that("write_table replace keeps the table and its column types", {
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("blob")
+  path <- withr::local_tempfile(fileext = ".duckdb")
+  old <- state$io_config
+  state$io_config <- list(default = list(DUCKDB_DATABASE = path))
+  withr::defer(state$io_config <- old)
+  connection <- db_connect("duckdb")
+  create <- "CREATE TABLE t (id INTEGER, amount DECIMAL(10, 2))"
+  DBI::dbExecute(connection, create)
+  DBI::dbExecute(connection, "INSERT INTO t VALUES (1, 9.99)")
+  DBI::dbExecute(connection, "CREATE VIEW v AS SELECT * FROM t")
+  DBI::dbDisconnect(connection, shutdown = TRUE)
+  amount_type <- function() {
+    connection <- db_connect("duckdb")
+    on.exit(DBI::dbDisconnect(connection, shutdown = TRUE))
+    query <- paste(
+      "SELECT data_type FROM information_schema.columns",
+      "WHERE table_name = 't' AND column_name = 'amount'"
+    )
+    DBI::dbGetQuery(connection, query)$data_type
+  }
+
+  # I-1081: replace dropped the table, so its DECIMAL became a DOUBLE.
+  write_table(data.frame(id = 2L, amount = 5.5), "t", database = "duckdb")
+  expect_equal(amount_type(), "DECIMAL(10,2)")
+  connection <- db_connect("duckdb")
+  rows <- DBI::dbGetQuery(connection, "SELECT id FROM v")$id
+  DBI::dbDisconnect(connection, shutdown = TRUE)
+  expect_equal(rows, 2L)
+
+  write_table(
+    data.frame(id = 3L, amount = 1.5), "t",
+    database = "duckdb", drop_table = TRUE
+  )
+  expect_equal(amount_type(), "DOUBLE")
+})
