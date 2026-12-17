@@ -9,6 +9,17 @@ A model is good enough when it beats a floor and doesn't fall behind the version
 on enough evaluation rows that the difference isn't noise. Write those as rules in a
 release policy; MageML checks every new version against them.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Train the model and log its metrics | `mageml-train-model` |
+| Promote or roll back after the decision | `mageml-release-model` |
+| Compare many runs side by side | `mageml-track-experiments` |
+| Watch the model after release | `mageml-monitor-model` |
+| Try a challenger on live traffic step by step | `mageml-roll-out-model` |
+| Rules on the data, not the model | `mageml-data-quality` |
+
 ## Log what the rules need
 
 From the training run (`mageml-train-model`), with `mlflow.log_metrics`:
@@ -109,6 +120,17 @@ def test_more_tickets_never_lower_the_score(output, *args) -> None:
 Here the block returned, beside each score, the score of the same row with one more
 ticket. The same shape tests that a column the model must ignore (a name, an id) doesn't
 move the score, and that known easy cases get the obvious answer.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The policy is written | `releases/<model>.yaml` names each metric, its threshold and the comparison with the champion |
+| The metrics it needs are logged | The version's MLflow run has every metric the policy reads, with the test set's size |
+| A baseline is beaten | The run logs the baseline's metric, and the model's is better by more than its interval |
+| The decision is recorded | `mage release-status <project> <model> --version <version>` shows pass or fail per rule |
+| Behavior was checked, not only a score | The `@test` checks of behavior pass (known cases, monotonic inputs, slices) |
+| The test set is honest | It is later than the training data and was not used to choose the model |
 
 ## Gotchas
 

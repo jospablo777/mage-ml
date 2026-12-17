@@ -9,6 +9,16 @@ Consumers load a model by alias (`models:/churn_model@champion`); releasing a ve
 the alias, and rolling back moves it back. A release policy decides which versions may move
 it (`mageml-evaluate-model`); exported services embed a version and promote it on their own.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Decide whether the version is good enough | `mageml-evaluate-model` |
+| Move traffic to a challenger step by step | `mageml-roll-out-model` |
+| Score with the released version | `mageml-model-inference` |
+| The service that embeds the model | `mageml-export-service`, `mageml-operate-service` |
+| Watch it after release | `mageml-monitor-model` |
+
 ## In the registry
 
 ```bash
@@ -41,6 +51,16 @@ mage service promote scoring --model orders --challenger v2 --move-alias
 `service promote` records who and why in `services/<name>/promotions.yaml`; with `--env` it
 builds, tests and deploys with the deploy's checks and rollback (`mageml-operate-service`).
 To move traffic step by step instead: `mageml-roll-out-model`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The check ran before the alias moved | `mage release-status <project> <model> --version <version>` shows every rule passing |
+| The alias points at the version | `mage release-status <project> <model>` names it as champion, with who promoted it and when |
+| Scoring uses it | A scoring run's output carries the new `model_version` |
+| Rollback works | You know the previous champion's version, and `mage release-rollback <project> <model>` was tried once outside production |
+| A forced promotion is explained | Every `--force` has its reason in the release log |
 
 ## Gotchas
 

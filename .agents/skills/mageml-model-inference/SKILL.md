@@ -9,6 +9,18 @@ Load the released version by alias, in its framework's own format, once per proc
 Score in batch on a schedule, or export the scoring pipeline as a service that answers HTTP
 requests. Guide: [model inference](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/model-inference.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Train the model | `mageml-train-model` |
+| Which version is released | `mageml-release-model` |
+| Features read at scoring time | `mageml-feature-store` |
+| Serve scores over HTTP | `mageml-export-service` |
+| A model that needs a GPU or more memory | `mageml-heavy-compute` |
+| Watch the scores after release | `mageml-monitor-model` |
+| A library that needs another pandas or Python | `mageml-python-workers` |
+
 ## Load the released version
 
 ```python
@@ -111,6 +123,17 @@ loaded = load_model('churn_model', uri='models:/churn_model/7', flavor='native')
 again = loaded.predict_proba(sample[FEATURES])[:, 1]
 assert np.allclose(again, sample['churn_score'], atol=1e-6), 'the stored model scores differently'
 ```
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every input row has a score | A `@test` compares the output's row count with the input's |
+| Scores are in range | A `@test` checks probabilities are between 0 and 1 (or the model's own range) |
+| The version is recorded | The output has a `model_version` column, equal to the released version |
+| Scoring matches training | The same rows scored in the block and at training time agree (`np.allclose`), before the version serves |
+| The model is loaded once | The load is outside the per-row path: once per block, or once per process in a stream |
+| Inputs are checked | A contract or the model's signature refuses a missing or wrongly typed feature |
 
 ## Gotchas
 

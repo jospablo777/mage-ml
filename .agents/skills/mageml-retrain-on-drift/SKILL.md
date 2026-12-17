@@ -10,6 +10,16 @@ retraining pipeline with the monitor's context. The new model then goes through 
 release checks (`mageml-evaluate-model`). Guide:
 [retrain on drift](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/retrain-on-drift.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Set up the monitor itself | `mageml-monitor-model`, `mageml-data-quality` |
+| The training pipeline that runs | `mageml-train-model` |
+| Whether the retrained version is released | `mageml-evaluate-model`, `mageml-release-model` |
+| After-run and API triggers in general | `mageml-triggers` |
+| The drift came from broken data, not a changed world | `mageml-debug-run`, `mageml-repair-data` |
+
 ## The monitor
 
 ```yaml
@@ -46,6 +56,16 @@ def retrain(*args, **kwargs):
 
 In a real project this block is the training block of `mageml-train-model`; its registered
 version is checked against the release policy before anything serves it.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The trigger fires | A forced drift starts the retraining pipeline: `mage runs list <project> --pipeline <training pipeline>` shows the run |
+| The run knows why | Its variables name the monitor and the checks that failed |
+| Bad data doesn't retrain the model | A gate before training stops the run when the data itself is broken (contracts, volume) |
+| A worse model isn't released | The retrained version goes through the release policy; it is not promoted by the trigger |
+| It can't loop | A limit keeps a monitor that stays red from starting run after run (`pipeline_run_limit`, a silence) |
 
 ## Gotchas
 

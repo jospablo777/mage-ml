@@ -10,11 +10,16 @@ it is wrong, how predictions reach their users, where features come from, how a 
 judged and released, how it is watched, and when it retrains. Each decision maps to a
 MageML feature and its skill.
 
-| Use another skill when | Skill |
+## Use another skill when
+
+| The task | Skill |
 | --- | --- |
 | The design exists and the task is the training pipeline | `mageml-train-model` |
 | The question is whether one model version is good enough | `mageml-evaluate-model` |
 | A released model misbehaves | `mageml-monitor-model`, then `mageml-release-model` to roll back |
+| Score data with a model that exists | `mageml-model-inference` |
+| Features shared by models, or read online | `mageml-feature-store` |
+| A data pipeline with no model | `mageml-design-pipeline` |
 
 ## 1. What the prediction does, and what happens when it is wrong
 
@@ -107,6 +112,17 @@ or upstream table, and needs a rollback and a fix, not a new model trained on it
 A one-page design: the six decisions, the pipelines (training, scoring, monitoring), their
 triggers, the release policy and who owns each. Put it in the training pipeline's README
 (`mageml-document-pipeline`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Each of the six decisions is made | The one-page design answers every numbered section, or names who will |
+| The cost of a wrong prediction is stated | It says what happens on a false positive and a false negative, and which is worse |
+| A baseline exists to beat | The design names the rule or simple model the first version must beat, and by how much |
+| Labels have a date | It says when the true outcome of a prediction is known, so performance can be measured |
+| Release and rollback are planned | It names the release rules and how the previous version comes back |
+| The person agreed | They confirmed the design before any pipeline was built |
 
 ## Gotchas
 

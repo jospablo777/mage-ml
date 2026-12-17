@@ -10,6 +10,16 @@ starts with the MageML run, records the MLflow runs on the block run, and compar
 runs' metrics. Nothing to configure beyond `MLFLOW_TRACKING_URI`. Guide:
 [experiments](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/experiments.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Write the training pipeline | `mageml-train-model` |
+| Decide whether a version is good enough | `mageml-evaluate-model` |
+| Promote or roll back a version | `mageml-release-model` |
+| Every MLflow endpoint, from a block | `mageml-apis` (`references/mlflow.md`) |
+| MLflow in a worker of its own | `mageml-python-workers` |
+
 ## What MageML adds to each MLflow run
 
 | Tag | Value |
@@ -40,6 +50,16 @@ runs' metrics. Nothing to configure beyond `MLFLOW_TRACKING_URI`. Guide:
   content with the run (`mlflow.data.from_polars` for Polars). The window and row counts as
   params too, so they show in comparisons.
 - **One experiment per question** (`churn`, `churn-features-v3`), not one per run.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Runs are linked | Each MLflow run has MageML's tags (`mage.pipeline_uuid`, `mage.block_uuid`, and `mage.pipeline_run_id` or `mage.cli_run_id`) |
+| Runs can be compared | Every run logs the same parameter and metric names, the data's identity and the code version |
+| The data is named | The run has a dataset input (`mlflow.log_input`), not only a path in a parameter |
+| A result can be reproduced | From one MLflow run you can name the MageML run, its code and its variables (`mage reproduce`) |
+| The tracking server is reachable where blocks run | A triggered run logs to it, not only a run from your shell |
 
 ## Gotchas
 

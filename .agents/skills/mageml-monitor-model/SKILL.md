@@ -9,6 +9,17 @@ A monitor on the scoring block's output compares each run with a baseline: how i
 scores drifted, and, when labels exist, how the model performs. Guide:
 [monitoring](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/monitoring.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Monitors on any block's output | `mageml-data-quality` |
+| Start retraining when a monitor fires | `mageml-retrain-on-drift` |
+| Roll back a model that got worse | `mageml-release-model` |
+| Who is alerted and how | `mageml-monitor-and-alert` |
+| Features that differ between training and serving | `mageml-feature-store` |
+| Judge a new version | `mageml-evaluate-model` |
+
 ## What can change, and what sees it
 
 | Change | Example | Seen by |
@@ -86,6 +97,17 @@ monitor.
 - Retrain: `on_fail.run_pipeline` (`mageml-retrain-on-drift`).
 - Roll back: `mage release-rollback` (`mageml-release-model`).
 - Live services expose `/metrics` for request rates and errors (`mageml-operate-service`).
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Inputs and scores are watched | A monitor on the scoring block's output has `drift` limits, against the training data or a fixed run |
+| Performance is measured when labels arrive | A pipeline joins predictions to outcomes and logs the metric, on the labels' schedule |
+| A sudden change is an incident | A step change alerts at once; only slow drift waits for retraining |
+| The monitor reports | `mage monitor-status <project> <monitor>` shows its recent checks |
+| An alert reaches a person | A forced drift (a shifted sample) produced the alert, with the feature that moved |
+| Each signal has an action | For each check that can fail it is written who looks, and whether to roll back, retrain or fix the data |
 
 ## Gotchas
 

@@ -10,6 +10,18 @@ training, fits, evaluates, and registers the model in MLflow. MageML links each 
 to the run that made it; a release policy then decides whether the new version replaces
 the one in use (`mageml-evaluate-model`).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Decide what to build before training anything | `mageml-design-ml-system` |
+| Is this version good enough to release | `mageml-evaluate-model` |
+| Compare runs, parameters and metrics | `mageml-track-experiments` |
+| A point-in-time training set from a feature store | `mageml-feature-store` |
+| Training needs more CPU, memory or a GPU | `mageml-heavy-compute` |
+| Score data with the trained model | `mageml-model-inference` |
+| Retrain when a monitor fires | `mageml-retrain-on-drift` |
+
 ## Set up
 
 - `MLFLOW_TRACKING_URI` in every environment that runs the pipeline (the server, workers,
@@ -125,6 +137,17 @@ Training fails quietly: the block completes and registers a model from wrong dat
 | Both classes (or the target's range) are present in evaluation | A window with no positives, where the metric means nothing |
 | No feature is constant or all null | A join that stopped matching and was filled with defaults |
 | The share of imputed or defaulted values per feature is below a bound | An upstream outage hidden by a default |
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The run trained and registered a version | `mage run <project> <pipeline> --var cutoff=<date>` exits 0, and the registry has the new version |
+| The model beats its baseline | The run logs the model's metric and `baseline_auc` (or the baseline's metric), and the model's is higher |
+| Nothing from the future leaked | The split is by time at the cutoff, and a `@test` asserts no training row is dated after it |
+| The run names its data | The MLflow run has a dataset input (`mlflow.log_input`) and the cutoff as a parameter |
+| The same inputs give the same model | Seeds are set from a variable, and a second run with the same cutoff logs the same metric |
+| The policy has an answer | `mage release-status <project> <model> --version <version>` prints each rule's result |
 
 ## Gotchas
 

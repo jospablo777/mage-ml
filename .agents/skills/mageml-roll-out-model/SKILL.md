@@ -10,6 +10,16 @@ keyed rows, raise the share step by step while its gates hold, and fall back or 
 otherwise. Guide:
 [model rollout](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/model-rollout.md).
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Decide whether the challenger is good enough offline | `mageml-evaluate-model` |
+| Promote in the registry without stages | `mageml-release-model` |
+| Deploy and scale the service | `mageml-operate-service` |
+| Build the scoring service | `mageml-export-service`, `mageml-model-inference` |
+| Alerts on the service's errors and latency | `mageml-monitor-and-alert` |
+
 ## Declare it
 
 ```yaml
@@ -46,6 +56,17 @@ mage service rollout scoring rollback orders --env prod     # all traffic back, 
 
 The engine checks rollouts every 30 seconds (`MAGE_SERVICE_ROLLOUT_TICK_SECONDS`).
 `mage-console` shows the same under **Model rollouts**.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The rollout is declared | `services/<service>/service.yaml` names the challenger and the rollout's steps |
+| Each step passed its gates | `mage service rollout <service> --env <env>` shows rows, errors and agreement within the gates before the next step |
+| Rollback is immediate | `mage service rollout <service> rollback <model> --env <env>` was tried once outside production |
+| The end state is recorded | After the last step the challenger is the champion, in the service and in the registry |
+| The gates are deliberate | `hold`, `min_rows` and the gates are set in the file, or the defaults (1% errors, 1.5 times the time per row) were accepted on purpose |
+| A failed gate is noticed | An alert covers the service's errors and latency, so a paused or rolled-back rollout reaches a person |
 
 ## Gotchas
 
