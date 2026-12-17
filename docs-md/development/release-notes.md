@@ -357,6 +357,10 @@ needs the new engine.
   Two runs at once shared the source's batch files and bookmarks: two runs of 200,000 rows
   started together left 1,999 rows in neither, both completed. A higher
   `pipeline_run_limit_all_triggers` does not apply to these pipelines (L-209).
+- The server and the scheduler give memory back to the system after 16 MB of growth,
+  checked every 60 s (garbage collection, then malloc_trim on Linux).
+  `MAGE_MEMORY_RELEASE_SECONDS` sets the interval; `0` or `off` turns it off. No action is
+  needed.
 - A server without `JWT_SECRET` now signs session cookies with a key it makes in
   `<MAGE_DATA_DIR>/secrets/jwt_secret`: every user is signed out once after the upgrade.
   Servers on several hosts for one project need the same `JWT_SECRET` on each.
