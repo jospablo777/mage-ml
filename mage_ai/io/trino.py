@@ -177,7 +177,9 @@ class Trino(BaseSQL):
             table_name,
         ])))
 
-        return f'CREATE TABLE {full_table_name} (' + ','.join(query) + ')'
+        # IF NOT EXISTS: exports that found no table at once each ran CREATE TABLE, and every
+        # one but the first failed with ALREADY_EXISTS (L-222); the others append to it.
+        return f'CREATE TABLE IF NOT EXISTS {full_table_name} (' + ','.join(query) + ')'
 
     @checks_row_limit
     def load(
@@ -452,12 +454,21 @@ class Trino(BaseSQL):
             create_types[name] = column_type
 
         if not existing:
-            run(self.build_create_table_command(
-                create_types,
-                None,
-                full_table_name,
-                auto_clean_name=False,
-            ))
+            try:
+                run(self.build_create_table_command(
+                    create_types,
+                    None,
+                    full_table_name,
+                    auto_clean_name=False,
+                ))
+            except Exception as error:
+                # Iceberg with a JDBC catalog does not hold to IF NOT EXISTS when another
+                # export creates the table at the same moment: its catalog's insert fails
+                # (GENERIC_INTERNAL_ERROR, a duplicate key). The table is there: append (L-222).
+                try:
+                    run(f'SELECT * FROM {full_table_name} LIMIT 0')
+                except Exception:
+                    raise error
 
         rows = df.itertuples(index=False, name=None)
         for statement in trino_types.insert_statements(

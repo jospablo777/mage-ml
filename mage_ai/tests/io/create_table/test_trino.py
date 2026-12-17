@@ -24,4 +24,4 @@ class TestTableTrino(DBTestCase):
             unique_constraints=unique_constraints,
             overwrite_types=overwrite_types,
         )
-        self.assertEqual('CREATE TABLE Test.Test ("varchar_time" VARCHAR,"datetime_time" TIMESTAMP)', query) # noqa
+        self.assertEqual('CREATE TABLE IF NOT EXISTS Test.Test ("varchar_time" VARCHAR,"datetime_time" TIMESTAMP)', query) # noqa

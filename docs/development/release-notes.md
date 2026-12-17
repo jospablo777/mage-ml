@@ -9,11 +9,12 @@
   "Failed to update table due to concurrent updates", which failed its run. Such a commit
   wrote nothing, so the append is made again, up to 8 times with a short, growing wait. A
   commit whose outcome Iceberg does not know is not made again (L-223).
-- MySQL, ClickHouse, SQL Server and Db2 exports that create the same table at once all
-  write their rows. Each found no table and ran `CREATE TABLE`, and every one but the first
-  failed with "Table ... already exists": eight MySQL exports at once failed seven times in
-  every round of twenty, six of eight on ClickHouse, seven of eight on SQL Server
-  (Babelfish) and on Db2, where they failed on the new schema first. The export now creates
+- MySQL, ClickHouse, SQL Server, Db2 and Trino exports that create the same table at once
+  all write their rows. Each found no table and ran `CREATE TABLE`, and every one but the
+  first failed with "Table ... already exists": eight MySQL exports at once failed seven
+  times in every round of twenty, six of eight on ClickHouse, seven of eight on SQL Server
+  (Babelfish), on Db2, where they failed on the new schema first, and on Trino's memory,
+  Delta Lake and Iceberg catalogs. The export now creates
   the table (and Db2's schema) only if it is not there, and the others append to it; on
   SQL Server, exports that find no table wait for each other under an application lock
   until the first one commits (L-222).
