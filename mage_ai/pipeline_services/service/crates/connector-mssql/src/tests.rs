@@ -203,3 +203,36 @@ fn azure_ad_sign_in_is_refused_with_what_to_use_instead() {
     assert!(crate::Settings::new(&config("SqlPassword"), "source").is_ok());
     assert!(crate::Settings::new(&config(""), "source").is_ok());
 }
+
+#[test]
+fn a_number_keeps_every_digit_into_a_decimal_column() {
+    // The writer reads records exactly (L-226): a number a float cannot hold comes as its
+    // text, which the INSERT statements and bulk load both write as it is.
+    use crate::bulk::{Kind, data};
+    use tiberius::ColumnData;
+    use tiberius::numeric::Numeric;
+    let schema =
+        PyValue::parse(r#"{"properties": {"price": {"type": ["null", "number"]}}}"#).unwrap();
+    let cols = columns(&schema, dialect()).unwrap();
+    for (text, digits, scaled) in [
+        (
+            "1234567890123456.78",
+            "1234567890123456.78",
+            123_456_789_012_345_678_i128,
+        ),
+        (
+            "9999999999999999.99",
+            "9999999999999999.99",
+            999_999_999_999_999_999_i128,
+        ),
+        ("-0.07", "-0.07", -7),
+    ] {
+        let record = PyValue::parse_exact(&format!(r#"{{"price": {text}}}"#)).unwrap();
+        let price = record.get("price");
+        assert_eq!(value(&cols[0], price).unwrap(), digits);
+        assert_eq!(
+            data(Kind::Numeric(18, 2), price).unwrap(),
+            ColumnData::Numeric(Some(Numeric::new_with_scale(scaled, 2)))
+        );
+    }
+}
