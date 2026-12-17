@@ -164,6 +164,25 @@ class RunRecordsTest(RunRecordsCase):
         # The project keeps its current code.
         self.assertIn('* 7', self.transform_path.read_text())
 
+    def test_outputs_a_later_run_replaced_are_judged_by_their_digests(self):
+        # mage run keeps one copy of each output: after another run, the original's stored
+        # values were the newer run's, and a faithful reproduction was reported as different.
+        import pandas as pd
+
+        original = self.run_pipeline(rows=3)
+        self.pipeline.variable_manager.add_variable(
+            self.pipeline.uuid, self.transform_uuid, 'output_0',
+            pd.DataFrame({'double': [9, 9, 9]}), partition=original.execution_partition,
+        )
+
+        report = run_records.reproduce(self.pipeline, original, log=lambda _line: None)
+
+        results = {b['block_uuid']: b for b in report['blocks']}
+        self.assertEqual(results[self.transform_uuid]['result'], 'same',
+                         run_records.format_reproduction(report))
+        self.assertIn('replaced by a later run', results[self.transform_uuid]['detail'])
+        self.assertTrue(report['passed'])
+
     def test_a_reproduction_prints_no_run_log_records(self):
         """`mage reproduce` printed the reproduced run's log records, JSON lines with cpu and
         memory and each block's progress: 28 of 37 lines in the campaign (L-061)."""

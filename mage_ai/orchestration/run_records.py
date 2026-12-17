@@ -889,6 +889,42 @@ def _variables_base(pipeline) -> str:
     return os.path.dirname(variables_dir)
 
 
+def _replaced_outputs_by_digest(pipeline, original, reproduced, blocks: List) -> List:
+    """
+    The comparison, with the blocks whose original outputs a later run replaced judged by
+    their recorded digests. mage run keeps one copy of each block's outputs, so after
+    another mage run the original's stored values were the newer run's, and a reproduction
+    that matched the original was reported as different.
+    """
+    from mage_ai.orchestration.fusion_verify import BlockResult
+
+    recorded = {b.block_uuid: (b.metrics or {}).get('outputs') for b in original.block_runs}
+    again = {b.block_uuid: (b.metrics or {}).get('outputs') for b in reproduced.block_runs}
+    judged = []
+    for block in blocks:
+        digests = recorded.get(block.block_uuid)
+        if not digests or output_digests(
+            pipeline, block.block_uuid, original.execution_partition,
+        ) == digests:
+            judged.append(block)
+            continue
+        replaced = (f'The stored outputs of run {original.id} were replaced by a later run '
+                    '(mage run keeps one copy per block)')
+        if again.get(block.block_uuid) == digests:
+            judged.append(BlockResult(
+                block.block_uuid, 'same', f'{replaced}; byte for byte by its recorded digests.',
+                block.stage,
+            ))
+        else:
+            judged.append(BlockResult(
+                block.block_uuid, 'not compared',
+                f'{replaced}; its recorded digests differ from the reproduction, and its '
+                'values are gone. Run it from a trigger to keep each run\'s outputs.',
+                block.stage,
+            ))
+    return judged
+
+
 def reproduce(pipeline, original, log=print, keep: bool = False) -> Dict[str, Any]:
     """
     Restores the code the run ran with into a copy of the project, runs the pipeline there
@@ -955,8 +991,13 @@ def reproduce(pipeline, original, log=print, keep: bool = False) -> Dict[str, An
 
         reproduced = PipelineRun.get(reproduction['pipeline_run_id'])
         restored_pipeline = Pipeline.get(pipeline.uuid, repo_path=project)
-        blocks = compare_runs(
-            restored_pipeline, original, reproduced, labels=('originally', 'reproduced'),
+        blocks = _replaced_outputs_by_digest(
+            pipeline,
+            original,
+            reproduced,
+            compare_runs(
+                restored_pipeline, original, reproduced, labels=('originally', 'reproduced'),
+            ),
         )
         reproduced_record = (reproduced.metrics or {}).get(METRIC) or {}
     finally:
