@@ -36,7 +36,8 @@ Profiles and credentials for every destination: `mageml-connect-data`.
 - **`append` duplicates on every rerun.** A retry, a backfill or a manual rerun adds the
   same rows again. Use it only with one of the patterns below.
 - **Dropping loses grants, indexes and comments**, and a view on the table makes the drop
-  fail. Python keeps the table unless `drop_table_on_replace=True`.
+  fail. Python keeps the table unless `drop_table_on_replace=True`, except Snowflake's
+  export, which always drops (`mageml-snowflake`).
 - Each write is one transaction on PostgreSQL in every language: a failure keeps the old
   rows.
 

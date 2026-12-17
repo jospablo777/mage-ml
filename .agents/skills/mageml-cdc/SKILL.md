@@ -12,7 +12,7 @@ instead of reloading tables. MageML reads it two ways:
 | --- | --- | --- |
 | A sync (integration pipeline) with replication method `LOG_BASED` | A destination table should follow the source on a schedule | `mageml-data-integration` |
 | A stream with a change source (`postgres`, `mysql`, `mongodb`) | Changes should arrive within seconds, or feed other sinks | `mageml-stream-pipeline` |
-| **Ingestion** page | Copy a database into PostgreSQL and keep it in step, from the UI | `mageml-guide-ui` |
+| **Ingestion** page | Copy PostgreSQL or MySQL into PostgreSQL or ClickHouse and keep it in step, from the UI | `mageml-guide-ui` |
 
 ## What each source needs
 

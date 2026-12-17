@@ -1,0 +1,66 @@
+---
+name: mageml-snowflake
+description: Uses Snowflake from SQL and Python blocks, with key-pair sign-in, upstream tables, exports and upserts. Use when a pipeline reads or writes Snowflake, a Snowflake SQL block reads Python output, or a load costs too much.
+---
+
+# Snowflake in MageML
+
+Guide: [Snowflake](https://github.com/jospablo777/mage-ml/blob/main/docs-md/integrations/databases/Snowflake.md).
+MageML's tests have no Snowflake server; check each step on your account.
+
+## Connect
+
+```yaml
+# io_config.yaml
+default:
+  SNOWFLAKE_ACCOUNT: acme-xy12345
+  SNOWFLAKE_USER: PIPELINES
+  SNOWFLAKE_PRIVATE_KEY_PATH: /secrets/snowflake_key.p8
+  SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: "{{ mage_secret_var('snowflake_key_passphrase') }}"
+  SNOWFLAKE_ROLE: TRANSFORMER
+  SNOWFLAKE_DEFAULT_WH: TRANSFORM_WH
+  SNOWFLAKE_DEFAULT_DB: ANALYTICS
+  SNOWFLAKE_DEFAULT_SCHEMA: STAGING
+  SNOWFLAKE_TIMEOUT: 600
+```
+
+Prefer a key pair to a password for service users; set `SNOWFLAKE_ROLE` to a role with only
+what the pipeline needs.
+
+## SQL blocks
+
+`data_provider: snowflake` with the profile (`mageml-sql-blocks`). An upstream block's output
+is `{{ df_1 }}`, named `"DATABASE"."SCHEMA"."TABLE"` in capitals:
+
+- A Python or R block's output is first written to a table in the block's database and
+  schema, replacing the last run's. An empty frame is not written: the query then reads the
+  table an earlier run left, or fails when there is none.
+- An upstream Snowflake SQL block's table is read as it is when both profiles share account,
+  warehouse and database; otherwise it is copied.
+
+## Python
+
+```python
+with Snowflake.with_config(config) as loader:
+    loader.export(df, 'DAILY_SALES', database='ANALYTICS', schema='MARTS',
+                  if_exists='append',
+                  unique_constraints=['DAY', 'STORE_ID'], unique_conflict_method='UPDATE')
+```
+
+Exports go through the connector's `write_pandas` (staged files, then `COPY`); upserts merge
+on the unique columns. `overwrite_types` sets column types of a new table.
+
+## Cost and speed
+
+- **Do the work in Snowflake**: SQL blocks over upstream tables move no data out.
+- **The warehouse runs while blocks query**: size it for the pipeline and let it suspend
+  (`AUTO_SUSPEND`); one warehouse per workload keeps costs readable.
+- **Small, frequent exports** each pay a staged load; batch them.
+
+## Gotchas
+
+- **`if_exists='replace'` drops and recreates the table** here (unlike PostgreSQL's export,
+  which deletes rows): grants and comments go with it. Append after a delete, or upsert.
+- **Names are upper case** unless quoted; a pandas column `day` becomes `DAY`.
+- **An empty upstream frame** leaves the last run's table in place for the SQL block (above).
+- **Time zones**: `TIMESTAMP_NTZ` has none; write UTC and say so (`mageml-data-types`).

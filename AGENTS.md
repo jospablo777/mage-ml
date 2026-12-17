@@ -28,6 +28,7 @@ install <project>` puts them in a user's project.
 | `mageml-cdc` | Copies only what changed in a database by reading its change log, in syncs or streams. |
 | `mageml-ci-cd` | Checks a MageML project in CI without a server, with commands whose exit codes gate a pull request. |
 | `mageml-cli` | Finds the mage command for a task and reads project state as text or JSON. |
+| `mageml-clickhouse` | Uses ClickHouse from SQL, Python and Rust blocks, as a sync destination and change-capture mirror. |
 | `mageml-concepts` | Explains MageML's objects and the words with several meanings, and maps every feature to its skill. |
 | `mageml-configure-pipeline` | Sets a pipeline's retries, timeouts, concurrency, memory, CPU and shared limits in metadata.yaml or the UI. |
 | `mageml-connect-data` | Connects blocks to databases, warehouses and storage through io_config.yaml profiles. |
@@ -85,6 +86,7 @@ install <project>` puts them in a user's project.
 | `mageml-sanitize-data` | Keeps personal data out of sight and out of development, with column tags, masking by role and masked samples. |
 | `mageml-secure-project` | Secures a MageML project and server with sign-in, roles, secrets, exposure limits and an audit log. |
 | `mageml-setup-project` | Installs MageML with uv, creates a project and starts the server. |
+| `mageml-snowflake` | Uses Snowflake from SQL and Python blocks, with key-pair sign-in, upstream tables, exports and upserts. |
 | `mageml-sql-blocks` | Writes SQL blocks for PostgreSQL, DuckDB, Snowflake, BigQuery and other databases. |
 | `mageml-stream-pipeline` | Builds and runs streaming pipelines that process each message within seconds, from a source to sinks. |
 | `mageml-test-pipeline` | Tests pipelines with one @test per check, golden runs, change previews and pytest. |

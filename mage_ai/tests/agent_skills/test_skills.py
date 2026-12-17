@@ -103,7 +103,7 @@ NOT_YET_WRITTEN = {
     'mageml-polyglot-pipeline',
     'mageml-reports',
     'mageml-share-data',
-    'mageml-snowflake', 'mageml-spark',
+    'mageml-spark',
 }
 SKILL_NAME = re.compile(r'`(mageml-[a-z0-9-]+)`')
 # Packages named like skills: the engine's wheel and the Airflow provider.
