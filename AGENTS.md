@@ -82,6 +82,7 @@ install <project>` puts them in a user's project.
 | `mageml-review-pipeline` | Reviews or audits a pipeline or pull request with a checklist, each check with its evidence command. |
 | `mageml-robustness` | Makes a pipeline survive failures with a guard for each failure mode, and tests each guard by forcing it. |
 | `mageml-roll-out-model` | Rolls a challenger model out in a scoring service step by step, behind error and latency gates, with rollback. |
+| `mageml-run-on-macos` | Runs MageML on a Mac, with Apple silicon installs, R and Rust, sleep, file limits and macOS quirks. |
 | `mageml-run-server` | Runs the MageML server for a team, with its database, data folder, sign-in, proxies, scheduler and upgrades. |
 | `mageml-rust-blocks` | Writes fast, idiomatic Rust blocks with Polars, tests and MageML's database and storage clients. |
 | `mageml-rust-environment` | Sets up the Rust toolchain, the project's Cargo workspace, crates and the build cache for Rust blocks. |
