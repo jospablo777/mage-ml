@@ -8,6 +8,16 @@ description: Finds what is broken in a project right now and in what order to fi
 Answer "what is broken now, and what first" with commands that read state and change nothing,
 then hand each problem to the skill that fixes it.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| One run failed and you know which | `mageml-debug-run` |
+| MageML itself is broken | `mageml-troubleshoot` |
+| Judge one pipeline's design and safety | `mageml-review-pipeline` |
+| The disk is full | `mageml-free-disk-space` |
+| Regular upkeep, not an incident | `mageml-maintain-project` |
+
 ## 1. Is MageML itself running?
 
 ```bash
@@ -71,6 +81,16 @@ likely cause, the skill or fix, and whether data needs repair after the fix
 
 `mage tui` shows every pipeline at a glance with its state, last runs and 7-day success, and
 refreshes; it needs a terminal, so agents use the commands above instead.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| MageML's own state is known | `mage status <project>` and `mage doctor <project>` were read: server, scheduler, database and disk |
+| Every failing pipeline is listed | `mage runs list <project> --status failed` and `mage health <project> <pipeline> --once` for each |
+| The order is argued | Each problem has its reason for its place: what depends on it, who reads its data |
+| Each problem has an owner skill | The list names the skill that fixes each one |
+| Nothing was changed | Only commands that read state were run |
 
 ## Gotchas
 

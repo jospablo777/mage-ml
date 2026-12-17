@@ -9,6 +9,18 @@ For a pipeline run that failed or gave wrong data, use `mageml-debug-run`. This 
 MageML itself: the server, the editor, the scheduler, the metadata database, environments
 and builds.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| A pipeline run failed or gave wrong data | `mageml-debug-run` |
+| Several things are broken: what first | `mageml-triage-project` |
+| Install or reinstall on a fresh machine | `mageml-setup-machine`, `mageml-setup-project` |
+| The server for a team: proxies, sign-in, database | `mageml-run-server` |
+| The disk is full | `mageml-free-disk-space` |
+| R, Rust or Python environments | `mageml-r-environment`, `mageml-rust-environment`, `mageml-python-environments` |
+| A bug in MageML's own code | `mageml-dev-fix-bug` (in MageML's repository) |
+
 ## Start with three commands
 
 ```bash
@@ -53,7 +65,7 @@ folder means another history. `status` checks port 6789 unless told otherwise.
 | Runs or triggers "disappeared" | Another database or data folder: `mage config` |
 | Can't reach a database on the host from MageML in Docker | Use `host.docker.internal` as the host |
 
-## Caveats worth knowing
+## Gotchas
 
 - `mage run` runs in your terminal, records the run, and starts no scheduler; scheduled and
   API runs need `mage start` running (`mageml-triggers`).
@@ -66,6 +78,15 @@ folder means another history. `status` checks port 6789 unless told otherwise.
   aggregate in the database, or pass `limit=`.
 - SQL blocks append by default, and their output is their whole table (`mageml-sql-blocks`).
 - `export()` prefixes reserved-word columns with `_` unless `allow_reserved_words=True`.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The problem is gone | The action that failed now works: the page loads, the block runs, the run starts |
+| MageML is sound | `mage doctor <project>` reports no problem and `mage status <project>` shows the scheduler's heartbeat |
+| The cause is known | You can say what was wrong and which setting or file fixed it |
+| It stays fixed after a restart | The fix is in a file or the deployment's environment, not only in this shell |
 
 ## Report a MageML problem
 

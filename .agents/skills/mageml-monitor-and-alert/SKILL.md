@@ -13,6 +13,18 @@ Three kinds of signal, each with its place:
 | An output looks wrong (volume, nulls, drift, staleness) | A monitor on the block's output | `mageml-data-quality` |
 | The server or scheduler is unwell | `/api/status`, server health, `/metrics` | `mageml-run-server` |
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Monitors on a block's output, contracts, quarantine | `mageml-data-quality` |
+| Stale datasets and their owners | `mageml-datasets` |
+| A model's drift and performance | `mageml-monitor-model` |
+| A stream's lag and dead letters | `mageml-operate-stream` |
+| An exported service's health | `mageml-operate-service` |
+| The server's own health and metrics | `mageml-run-server` |
+| An alert fired: find why | `mageml-debug-run`, `mageml-triage-project` |
+
 ## Alerts on runs
 
 ```yaml
@@ -62,6 +74,16 @@ triggers:
 
 Fail a run on purpose (a trigger on a pipeline whose block raises) and check the message
 arrives, with a working link. An alert that was never seen is not known to work.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| A failure reaches a person | A run failed on purpose produced a message in the channel, with a link that opens the run |
+| Late runs alert too | The trigger has an `sla`, and `trigger_passed_sla` is in `alert_on` |
+| Stale data is caught | A monitor's `freshness` or a dataset's `max_age` covers each output people depend on |
+| The alert names its owner | Each alerting pipeline has a channel someone reads, and the message says which pipeline and run |
+| The channel's address is a secret | The webhook URL comes from a secret or an environment variable, not from the file |
 
 ## Gotchas
 

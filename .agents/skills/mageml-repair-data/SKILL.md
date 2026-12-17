@@ -9,6 +9,17 @@ First stop the damage (fix the code, turn the trigger off if it keeps writing), 
 which periods are affected, then rerun them. Reruns are only safe when the exporters are
 rerun-safe (`mageml-export-data`); check that before repairing anything.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Find why the run failed or gave wrong data | `mageml-debug-run` |
+| Make the exporter safe to rerun first | `mageml-export-data` |
+| Rerun a range of dates or partitions | `mageml-backfills-and-partitions` |
+| A stream's dead letters and positions | `mageml-operate-stream` |
+| Restore the metadata database or the data folder | `mageml-backup-and-restore` |
+| Prove the repaired data matches the source | `mageml-data-correctness` |
+
 ## Find what is affected
 
 | Question | Evidence |
@@ -38,6 +49,17 @@ A contract with `drop` rules writes the rows it refused to Parquet under the dat
 `.quarantine/`, each with a `_broken_rules` column; the contract report (`.contract_reports/`)
 names the file. Read them, fix the source or the rule, then load them through the pipeline
 again, for example as a one-off run whose loader reads that file.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The cause is fixed first | The code change is merged, or the trigger is off, before any rerun |
+| Every affected period is listed | Counts or sums per period, source against destination, name each wrong period |
+| Each was rerun | `mage runs list <project> --pipeline <pipeline>` shows a completed run per period; `mage partitions <project> <pipeline>` shows none `failed` or `stale` |
+| The destination now matches | The same per-period comparison shows no difference, and no period is doubled |
+| Readers downstream are repaired | Pipelines that read the bad periods were rerun for them, upstream first |
+| People know | The readers were told which periods changed and when |
 
 ## Gotchas
 

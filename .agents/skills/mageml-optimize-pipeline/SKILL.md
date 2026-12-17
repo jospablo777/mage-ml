@@ -9,6 +9,18 @@ Measure, change one thing, measure again. Most of a MageML run's time is usually
 fixed cost and the boundaries between blocks, not the computation, so find where the time
 goes before rewriting code.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| The run fails, it isn't only slow | `mageml-debug-run` |
+| The cost of each pipeline shape | `mageml-pipeline-topologies` |
+| More CPU, memory or a GPU than the machine has | `mageml-heavy-compute` |
+| Faster code in one library | `mageml-pandas`, `mageml-polars`, `mageml-rust-blocks`, `mageml-duckdb` |
+| A database query is the slow part | The database's skill (`mageml-postgres`, ...) |
+| A stream's throughput | `mageml-operate-stream` |
+| The server's pages are slow | `mageml-troubleshoot` |
+
 ## 1. Measure
 
 ```bash
@@ -77,6 +89,15 @@ mage golden compare <project> <pipeline> --run <run_id>   # same outputs as the 
 A faster pipeline that computes something else is a bug: compare outputs before trusting a
 change (`mageml-test-pipeline`). Record the medians before and after in the change's
 description.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| The slow part was measured, not guessed | `mage run-timeline <project> <run_id>` of a triggered run names the block and whether it waited, queued or ran |
+| The change helped | The same measurement after the change, on the same data, shows the lower time or memory; both numbers are stated |
+| The results are the same | `mage golden compare <project> <pipeline>` exits 0, or `mage verify-fusion <project> <pipeline> --yes` passes |
+| One thing changed | Each change was measured alone, so its effect is known |
 
 ## Gotchas
 

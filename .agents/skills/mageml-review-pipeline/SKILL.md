@@ -8,6 +8,18 @@ description: Reviews or audits a pipeline or pull request with a checklist, each
 A review finds what will go wrong in production before it does. Each item below has the
 evidence to look at; write down what the evidence showed, not what the code seems to do.
 
+## Use another skill when
+
+| The task | Skill |
+| --- | --- |
+| Design a pipeline that doesn't exist yet | `mageml-design-pipeline` |
+| Fix what the review found: writes, tests, guards | `mageml-export-data`, `mageml-test-pipeline`, `mageml-robustness` |
+| A run already failed | `mageml-debug-run` |
+| The whole project's state, not one pipeline | `mageml-triage-project` |
+| Access, secrets and exposure of the server | `mageml-secure-project` |
+| Gate a pull request on these checks | `mageml-ci-cd` |
+| Review a model's quality | `mageml-evaluate-model` |
+
 ## Before reading code
 
 ```bash
@@ -72,3 +84,23 @@ to the data against the last run, block by block.
 High: wrong or lost data, or exposed secrets. Medium: a failure that will need a person
 (no retry, no timeout, no alert). Low: harder to maintain (untested blocks, logic hidden
 in helpers). Report what was checked and passed, too.
+
+## Done when
+
+| Claim | Evidence |
+| --- | --- |
+| Every check was made | The report has a line for each of the 16 checks: a finding, or "passed" with its evidence |
+| Findings are facts | Each finding quotes a command's output, a count or a line of code, not an impression |
+| The worst is first | Findings are ordered High, Medium, Low, and each has a fix |
+| Nothing was changed | The review ran only reads and `mage run` on a day agreed with the owner; no exporter wrote to production unasked |
+
+## Gotchas
+
+- **Reading the code is not evidence.** A block that looks rerun-safe is proven by running
+  the same day twice and counting; write down the counts.
+- **`mage run` writes.** Check 1 runs the exporters: use a development profile, or ask
+  before running against a shared destination.
+- **A green run history hides silent failures**: a load cut at its row limit, an exception
+  caught and logged, an empty day. Checks 3, 11 and 14 look for them.
+- **Don't fix while reviewing.** Report first; fixes mixed into a review hide what was
+  found.
