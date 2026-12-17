@@ -17,12 +17,19 @@ SPEC = importlib.util.spec_from_file_location('eval_run', EVAL / 'run.py')
 run = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(run)
 
-STAND_IN = (
-    f'{shlex.quote(sys.executable)} -c "import sys, pathlib; sys.path.insert(0, {str(EVAL)!r}); '
-    'import tasks; root = pathlib.Path.cwd(); '
-    "task = next(t for t in tasks.TASKS if t.prompt == (root / 'TASK.md').read_text().strip()); "
-    "(root / '.agents' / 'skills').is_dir() and task.reference(root)\""
-)
+
+
+def stand_in(skills='.agents/skills'):
+    return (
+        f'{shlex.quote(sys.executable)} -c "import sys, pathlib; '
+        f'sys.path.insert(0, {str(EVAL)!r}); import tasks; root = pathlib.Path.cwd(); '
+        "prompt = (root / 'TASK.md').read_text().strip(); "
+        'task = next(t for t in tasks.TASKS if t.prompt == prompt); '
+        f"print('working'); (root / {skills!r}).is_dir() and task.reference(root)\""
+    )
+
+
+STAND_IN = stand_in()
 
 
 class EvalHarnessTest(unittest.TestCase):
@@ -42,3 +49,17 @@ class EvalHarnessTest(unittest.TestCase):
         self.assertEqual(result['success'], {'skills': 1.0, 'none': 0.0})
         self.assertEqual(result['difference'], 1.0)
         self.assertEqual(result['interval_95'], [1.0, 1.0])
+
+    def test_the_skills_arm_installs_where_the_agent_reads_and_logs_each_run(self):
+        task = [t for t in run.TASKS if t.id == 'variable_one_day']
+        with tempfile.TemporaryDirectory() as folder:
+            out, logs = Path(folder, 'results.jsonl'), Path(folder, 'logs')
+            run.run_agent(task, stand_in('.claude/skills'), repeats=1, out=out, logs=logs,
+                          install_args=['--skills-dir', '.claude/skills',
+                                        '--instructions-file', 'CLAUDE.md'])
+            records = [json.loads(line) for line in out.read_text().splitlines()]
+            self.assertEqual({r['arm']: r['passed'] for r in records},
+                             {'skills': True, 'none': False}, records)
+            log = (logs / 'variable_one_day-skills-0.log').read_text()
+        self.assertIn('working', log)
+        self.assertIn('--- grade\npassed', log)

@@ -11,6 +11,12 @@ installed and without them, and commands grade each result (scripts/agents/eval/
         --command 'my-agent --non-interactive --prompt-file {prompt_file}' \\
         --repeats 3 --out results.jsonl
 
+    #    An agent that reads other files than AGENTS.md and .agents/skills gets them with
+    #    --install-arg, as a user of that agent would install them:
+    #    --install-arg=--skills-dir --install-arg=.claude/skills \
+    #    --install-arg=--instructions-file --install-arg=CLAUDE.md
+    #    --logs <folder> keeps each run's output, to read why a run failed.
+
     # 3. Success per arm, and the paired difference with a 95% bootstrap interval.
     uv run --no-sync python scripts/agents/eval/run.py summary results.jsonl
 
@@ -29,7 +35,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -81,7 +87,8 @@ def validate(tasks: List[Task]) -> int:
 
 
 def run_agent(tasks: List[Task], command: str, repeats: int, out: Path,
-              arms=ARMS, timeout: int = 1800) -> int:
+              arms=ARMS, timeout: int = 1800, install_args: Sequence[str] = (),
+              logs: Optional[Path] = None) -> int:
     cache: Dict[str, Path] = {}
     with out.open('a', encoding='utf-8') as results:
         for repeat in range(repeats):
@@ -90,7 +97,7 @@ def run_agent(tasks: List[Task], command: str, repeats: int, out: Path,
                     root = fresh(task, cache)
                     if arm == 'skills':
                         mage(root, 'agents', 'install', PROJECT, '--root', str(root),
-                             check=True)
+                             *install_args, check=True)
                     prompt_file = root / 'TASK.md'
                     prompt_file.write_text(task.prompt + '\n')
                     filled = command.format(prompt_file=shlex.quote(str(prompt_file)),
@@ -99,11 +106,17 @@ def run_agent(tasks: List[Task], command: str, repeats: int, out: Path,
                     try:
                         done = subprocess.run(filled, shell=True, cwd=root, timeout=timeout,
                                               capture_output=True, text=True)
-                        exit_code = done.returncode
-                    except subprocess.TimeoutExpired:
+                        exit_code, stdout, stderr = done.returncode, done.stdout, done.stderr
+                    except subprocess.TimeoutExpired as error:
                         exit_code = None
+                        stdout, stderr = error.stdout or '', error.stderr or ''
                     seconds = round(time.monotonic() - started, 1)
                     problem = graded(task, root)
+                    if logs:
+                        logs.mkdir(parents=True, exist_ok=True)
+                        log = logs / f'{task.id}-{arm}-{repeat}.log'
+                        log.write_text(f'{_text(stdout)}\n--- stderr\n{_text(stderr)}\n'
+                                       f'--- grade\n{problem or "passed"}\n')
                     record = dict(
                         task=task.id, arm=arm, repeat=repeat, passed=problem is None,
                         problem=problem, agent_exit=exit_code, seconds=seconds,
@@ -117,6 +130,10 @@ def run_agent(tasks: List[Task], command: str, repeats: int, out: Path,
     for prepared in cache.values():
         shutil.rmtree(prepared, ignore_errors=True)
     return 0
+
+
+def _text(output) -> str:
+    return output.decode(errors='replace') if isinstance(output, bytes) else (output or '')
 
 
 def summary(path: Path, resamples: int = 10000, seed: int = 0) -> Dict:
@@ -160,6 +177,9 @@ def main(argv=None) -> int:
     agent.add_argument('--out', type=Path, required=True)
     agent.add_argument('--task', action='append')
     agent.add_argument('--timeout', type=int, default=1800, help='seconds per agent run')
+    agent.add_argument('--install-arg', action='append', default=[],
+                       help='an option for mage agents install in the skills arm; repeat it')
+    agent.add_argument('--logs', type=Path, help="a folder for each run's output")
     report = commands.add_parser('summary', help='success per arm and the paired difference')
     report.add_argument('results', type=Path)
     args = parser.parse_args(argv)
@@ -168,7 +188,8 @@ def main(argv=None) -> int:
     if args.action == 'validate':
         return validate(chosen)
     if args.action == 'agent':
-        return run_agent(chosen, args.command, args.repeats, args.out, timeout=args.timeout)
+        return run_agent(chosen, args.command, args.repeats, args.out, timeout=args.timeout,
+                         install_args=args.install_arg, logs=args.logs)
     print(json.dumps(summary(args.results), indent=2))
     return 0
 
