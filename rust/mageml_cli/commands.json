@@ -755,6 +755,40 @@
    "examples": []
   },
   {
+   "path": "db copy",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Copy the project's metadata database (runs, triggers, users, roles, secrets) into an empty one, such as PostgreSQL when the project outgrows SQLite. Stop the server and the scheduler first: writes during the copy are not copied. Then set MAGE_DATABASE_CONNECTION_URL to the new database.",
+   "paragraphs": [
+    "Copy the project's metadata database (runs, triggers, users, roles, secrets) into an empty one, such as PostgreSQL when the project outgrows SQLite. Stop the server and the scheduler first: writes during the copy are not copied. Then set MAGE_DATABASE_CONNECTION_URL to the new database."
+   ],
+   "usage": "mage db copy [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "the MageML project (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--to",
+     "kind": "option",
+     "help": "the database to copy into, as a SQLAlchemy URL (postgresql+psycopg2://user:pass@host/db); it must be empty.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--from",
+     "kind": "option",
+     "help": "the database to copy from; the project's by default.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": []
+  },
+  {
    "path": "doctor",
    "page": "maintenance",
    "hidden": false,

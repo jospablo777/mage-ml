@@ -194,6 +194,7 @@ Check the setup, see what runs, clean stored outputs and logs, and cloud cluster
 - `mage completions`: Print shell completion for mage: commands, subcommands and options. For bash: mage completions bash > ~/.local/share/bash-completion/completions/mage; zsh: mage completions zsh > "$\{fpath[1]\}/_mage"; fish: mage completions fish > ~/.config/fish/completions/mage.fish.
 - `mage config`: Show the settings a project runs with and where each comes from: the folder for outputs and logs, the metadata database (password hidden), the Python the CLI uses.
 - `mage create-spark-cluster`: Create EMR cluster for MageML project.
+- `mage db copy`: Copy the project's metadata database (runs, triggers, users, roles, secrets) into an empty one, such as PostgreSQL when the project outgrows SQLite. Stop the server and the scheduler first: writes during the copy are not copied. Then set MAGE_DATABASE_CONNECTION_URL to the new database.
 - `mage doctor`: Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed.
 - `mage help`: Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose.
 - `mage status`: Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine.

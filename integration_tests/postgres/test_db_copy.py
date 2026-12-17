@@ -1,0 +1,71 @@
+"""
+I-1089: nothing moved MageML's metadata from SQLite to PostgreSQL; a project that outgrew
+SQLite started PostgreSQL empty (triggers again, secrets set again, run history left
+behind). `mage db copy <project> --to <url>` copies every table, with its ids, and checks
+the counts; the copied secrets still read, and new rows get new ids.
+"""
+import os
+import subprocess
+import sys
+import uuid
+
+import pytest
+from sqlalchemy import create_engine, text
+
+
+@pytest.fixture
+def empty_database(postgres_settings):
+    s = postgres_settings
+    server = f"postgresql://{s['user']}:{s['password']}@{s['host']}:{s['port']}"
+    name = f'mage_copy_{uuid.uuid4().hex[:8]}'
+    admin = create_engine(f'{server}/postgres', isolation_level='AUTOCOMMIT')
+    with admin.connect() as connection:
+        connection.execute(text(f'CREATE DATABASE {name}'))
+    yield f'postgresql+psycopg2://{s["user"]}:{s["password"]}@{s["host"]}:{s["port"]}/{name}'
+    with admin.connect() as connection:
+        connection.execute(text(f'DROP DATABASE IF EXISTS {name} WITH (FORCE)'))
+    admin.dispose()
+
+
+def mage(folder, url, *args, stdin=None):
+    env = dict(os.environ, MAGE_DATA_DIR=str(folder / 'data'), MAGE_DATABASE_CONNECTION_URL=url,
+               DISABLE_AUTO_BROWSER_OPEN='1', JWT_SECRET='copy-test')
+    env.pop('MAGE_REPO_PATH', None)
+    # ENV=test_mage (the integration tests' own setting) makes MageML use a test SQLite file
+    # whatever the URL says.
+    env.pop('ENV', None)
+    return subprocess.run([sys.executable, '-m', 'mage_ai.cli.launch', *args], cwd=folder,
+                          env=env, capture_output=True, text=True, input=stdin, timeout=600)
+
+
+def test_a_project_moves_from_sqlite_to_postgres(tmp_path, empty_database):
+    sqlite = f'sqlite:///{tmp_path / "mage.db"}'
+    assert mage(tmp_path, sqlite, 'init', 'shop').returncode == 0
+    ran = mage(tmp_path, sqlite, 'run', 'shop', 'example_pipeline')
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    secret = mage(tmp_path, sqlite, 'secrets', 'set', 'shop', 'token', stdin='s3cr3t\n')
+    assert secret.returncode == 0, secret.stdout + secret.stderr
+
+    copied = mage(tmp_path, sqlite, 'db', 'copy', 'shop', '--to', empty_database)
+    assert copied.returncode == 0, copied.stdout + copied.stderr
+    assert 'the counts match' in copied.stdout
+    assert 'pipeline_run: 1 rows' in copied.stdout
+
+    # The run, its trigger and the secret are there, read through MageML.
+    runs = mage(tmp_path, empty_database, 'runs', 'list', 'shop', '--json')
+    assert runs.returncode == 0, runs.stdout + runs.stderr
+    assert 'example_pipeline' in runs.stdout
+    listed = mage(tmp_path, empty_database, 'secrets', 'list', 'shop')
+    assert 'token' in listed.stdout, listed.stdout + listed.stderr
+
+    # A new run gets a new id: the sequences are past the copied ones.
+    again = mage(tmp_path, empty_database, 'run', 'shop', 'example_pipeline')
+    assert again.returncode == 0, again.stdout + again.stderr
+    with create_engine(empty_database).connect() as connection:
+        ids = connection.execute(text('SELECT id FROM pipeline_run ORDER BY id')).scalars().all()
+    assert ids == [1, 2], again.stdout[-2000:]
+
+    # A second copy never merges into rows that are there.
+    refused = mage(tmp_path, sqlite, 'db', 'copy', 'shop', '--to', empty_database)
+    assert refused.returncode == 1
+    assert 'has rows already' in refused.stderr

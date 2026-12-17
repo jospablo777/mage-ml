@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- `mage db copy <project> --to <url>` copies MageML's metadata database (runs, triggers,
+  users, roles, secrets) into an empty one, such as PostgreSQL when a project outgrows
+  SQLite: every table with its ids, the sequences set past them, the row counts compared.
+  A project moved by starting empty and setting its triggers and secrets again, and left its
+  run history behind.
 - `replace` keeps the table in every language: R's `write_table(if_exists = "replace")`,
   Rust's `WritePolicy::Replace` (PostgreSQL, MySQL, SQL Server, DuckDB) and Python's
   Snowflake export delete the rows and insert the new ones in one transaction, as Python's

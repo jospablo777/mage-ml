@@ -49,17 +49,22 @@ zones and text lengths (`mageml-data-types`).
 MageML creates and migrates its tables at start, on SQLite, PostgreSQL (13 to 18) and SQL
 Server; point it with `MAGE_DATABASE_CONNECTION_URL` (`mageml-run-server`).
 
-Leaving SQLite: MageML has no command that copies its metadata to PostgreSQL. The tested
-path is a fresh start:
+Leaving SQLite (since 0.9.4):
 
-1. Back up the SQLite file and the secrets key (`mageml-backup-and-restore`).
-2. Make sure triggers live in `triggers.yaml` (`mageml-triggers`), and list the secrets'
-   names (`mage secrets list <project>`).
-3. Start on PostgreSQL: MageML creates its tables; the scheduler loads `triggers.yaml`.
-4. Set the secrets again (`mage secrets set`) and recreate users.
-5. Keep the SQLite file for run history.
+1. Back up the SQLite file and the secrets key (`mageml-backup-and-restore`), and stop the
+   server and the scheduler: writes during the copy are not copied.
+2. Create an empty PostgreSQL database, then copy into it:
 
-Copying the tables with an outside tool is untested; try it on copies first.
+   ```bash
+   mage db copy <project> --to "postgresql+psycopg2://mage:<password>@db:5432/mage"
+   ```
+
+   It migrates the target, copies every table with its ids (runs, triggers, users, roles,
+   secrets as they are), sets PostgreSQL's sequences past them, and compares the row
+   counts; it refuses a target that has rows.
+3. Set `MAGE_DATABASE_CONNECTION_URL` to the new database and start the server. Secrets stay
+   readable: their key is in the data folder, which does not change.
+4. Keep the SQLite file until the new database has run for a while.
 
 ## Done when
 
