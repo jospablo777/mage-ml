@@ -22,6 +22,9 @@ logger = Logger().new_server_logger(__name__)
 
 
 class OracleDB(BaseSQL):
+    # python-oracledb starts with autocommit off: see BaseSQL.commit_on_exit (I-1080).
+    commit_on_exit = True
+
     def __init__(self,
                  user,
                  password,

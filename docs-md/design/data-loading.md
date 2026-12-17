@@ -843,7 +843,7 @@ Creates OracleDB data loading client from configuration settings.
 
 **_execute_** - `execute(query_string: str, **kwargs) -> None`
 
-Sends query to the connected OracleDB database. Any changes made to the database will not be saved unless `commit()` is called afterward.
+Sends query to the connected OracleDB database. The statement runs in a transaction: `commit()` saves it, and a `with` block saves it when the block ends without an error. An error rolls it back.
 
 -   **Args**:
     -   `query_string (str)`: The query to execute on the OracleDB database.
@@ -853,7 +853,7 @@ Sends query to the connected OracleDB database. Any changes made to the database
 
 Exports data frame to the OracleDB database from a Pandas data frame. If table doesn't exist, the table is automatically created. The `schema_name` can be set as `None` since it is not required for OracleDB loaders.
 
-Any changes made to the database will not be saved unless `commit()` is called afterward.
+The export commits its rows, and the statements `execute()` ran before it, when it finishes.
 
 -   **Args**:
 
@@ -941,7 +941,7 @@ Saves all changes made to the database since the previous transaction.
 
 **_execute_** - `execute(query_string: str, **kwargs) -> None`
 
-Sends query to the connected MySQL database. Any changes made to the database will not be saved unless `commit()` is called afterward.
+Sends query to the connected MySQL database. The statement runs in a transaction: `commit()` saves it, and a `with` block saves it when the block ends without an error. An error rolls it back.
 
 -   **Args**:
     -   `query_string (str)`: The query to execute on the MySQL database.
@@ -951,7 +951,7 @@ Sends query to the connected MySQL database. Any changes made to the database wi
 
 Exports data frame to the MySQL database from a Pandas data frame. If table doesn't exist, the table is automatically created. The `schema_name` can be set as `None` since it is not required for MySQL loaders.
 
-Any changes made to the database will not be saved unless `commit()` is called afterward.
+The export commits its rows, and the statements `execute()` ran before it, when it finishes.
 
 -   **Args**:
 

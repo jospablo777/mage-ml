@@ -180,8 +180,9 @@ Duplicates after a rerun mean an `append` without a delete or a key.
   transaction still doubles the rows; only a replace or a key prevents that.
 - **Python `export()` replaces by default.** A template copied without changing
   `if_exists` empties the table on every run; write the policy every time.
-- **`execute()` alone was discarded** when the `with` block closed, in MageML 0.9.2 and
-  earlier; there, call `postgres.commit()` after it.
+- **`execute()` alone was discarded** when the `with` block closed, in older releases
+  (PostgreSQL through 0.9.2; MySQL, SQL Server, Oracle, Redshift and Db2 until the release
+  after it); there, call `commit()` after it.
 - **Delete-then-append is two transactions** where each call commits (R `write_table()`,
   Rust `.execute()` then `.write()`): a failure between them leaves the period empty until
   the rerun. Use `write_after` in Rust and one `DBI::dbWithTransaction()` in R

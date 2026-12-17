@@ -53,6 +53,19 @@ def ignore_dbapi_connection_warning():
         yield
 
 class BaseSQL(BaseSQLConnection):
+    # Whether a with block that ends without an error commits what execute() ran. On for
+    # drivers that open a transaction for a statement and roll it back on close, which
+    # discarded execute() without a word (I-1080). Postgres checks its transaction status.
+    commit_on_exit = False
+
+    def __exit__(self, exc_type, *args):
+        connection = self.__dict__.get('_ctx')
+        try:
+            if exc_type is None and self.commit_on_exit and connection is not None:
+                connection.commit()
+        finally:
+            self.close()
+
     @classmethod
     def with_config(cls, config: BaseConfigLoader):
         """

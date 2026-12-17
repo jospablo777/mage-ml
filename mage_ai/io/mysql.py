@@ -102,6 +102,9 @@ def tls_settings(mode: Union[str, None], ca: Union[str, None] = None) -> Dict:
 
 
 class MySQL(BaseSQL):
+    # Autocommit is off by default: see BaseSQL.commit_on_exit (I-1080).
+    commit_on_exit = True
+
     def __init__(
         self,
         database: str,

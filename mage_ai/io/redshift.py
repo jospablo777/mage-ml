@@ -26,6 +26,8 @@ class Redshift(BaseSQL):
     """
     Handles data transfer between a Redshift cluster and the Mage app.
     """
+    # redshift_connector starts with autocommit off: see BaseSQL.commit_on_exit (I-1080).
+    commit_on_exit = True
 
     def __init__(self, **kwargs) -> None:
         """

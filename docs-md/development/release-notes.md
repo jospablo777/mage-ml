@@ -28,6 +28,10 @@ new engine.
 
 ### Fixes
 
+- `with MySQL.with_config(...) as loader: loader.execute(...)` saves the statement when the
+  block ends without an error, as Postgres now does: MySQL, SQL Server, Oracle, Redshift
+  and Db2 open a transaction for it, and closing the client rolled it back without a word.
+  An error still rolls it back.
 - `mage logs --level error` shows lines logged as EXCEPTION, with the traceback under each:
   a sync whose streams could not start had its only error there, and `--level error`
   printed nothing.

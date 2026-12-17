@@ -133,6 +133,9 @@ def _binder(db_type: str, utf8: bool = True):
 
 
 class Db2(BaseSQL):
+    # The connection sets autocommit off: see BaseSQL.commit_on_exit (I-1080).
+    commit_on_exit = True
+
     def __init__(
         self,
         database: str,

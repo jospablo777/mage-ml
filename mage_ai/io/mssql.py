@@ -52,6 +52,9 @@ WHEN MATCHED THEN UPDATE SET
 
 
 class MSSQL(BaseSQL):
+    # pymssql and pyodbc start with autocommit off: see BaseSQL.commit_on_exit (I-1080).
+    commit_on_exit = True
+
     def __init__(
         self,
         database: str,
