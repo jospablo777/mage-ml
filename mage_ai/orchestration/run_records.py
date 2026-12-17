@@ -226,6 +226,12 @@ _known_blobs: Dict[str, set] = {}
 _known_blobs_lock = threading.Lock()
 
 
+def _known_key(root: str) -> str:
+    """The cache of contents known to exist, per records folder and prune generation: a
+    prune may remove contents this process saw (I-1094)."""
+    return f'{os.path.realpath(root)}|{_generation(root)}'
+
+
 def _blob_path(root: str, digest: str) -> str:
     return os.path.join(root, BLOBS_FOLDER, digest[:2], f'{digest}.json')
 
@@ -243,7 +249,7 @@ def _save_code(pipeline, root: str, digest: str, code: Dict[str, str],
     if storage.path_exists(set_path):
         return
     with _known_blobs_lock:
-        known = _known_blobs.setdefault(os.path.realpath(root), set())
+        known = _known_blobs.setdefault(_known_key(root), set())
     for relative, file_digest in code.items():
         if file_digest in known:
             continue
@@ -310,7 +316,7 @@ def remove_kept_credentials(pipeline) -> int:
             storage.remove(blob)
             removed += 1
     with _known_blobs_lock:
-        _known_blobs.get(os.path.realpath(root), set()).difference_update(only_credentials)
+        _known_blobs.get(_known_key(root), set()).difference_update(only_credentials)
     storage.makedirs(root, exist_ok=True)
     storage.write_json_file(
         os.path.join(root, CREDENTIALS_REMOVED),
@@ -585,6 +591,7 @@ def write_manifest(pipeline, pipeline_run, prepared: Dict[str, Any]) -> Dict[str
             environment=manifest['environment']['digest'],
         )},
     ))
+    prune_now_and_then(pipeline)
     return manifest
 
 
@@ -1180,3 +1187,162 @@ def format_reproduction(report: Dict[str, Any]) -> str:
         lines.append(line)
     lines.append('Reproduced.' if report['passed'] else 'Not reproduced.')
     return '\n'.join(lines)
+
+
+# ---------------------------------------------------------------------------------------
+# Retention (I-1094). Records were never removed: a pipeline run every minute added 1,440
+# manifests a day. Manifests older than the retention go, then the code sets, environments
+# and file contents no remaining manifest refers to. Unreferenced files newer than the
+# retention stay too: a run being recorded writes its contents before its manifest.
+
+RETENTION_ENV = 'MAGE_RUN_RECORDS_RETENTION_DAYS'
+DEFAULT_RETENTION_DAYS = 30
+# Written by each prune; a process that cached which contents exist forgets them when it
+# changes, so a code set saved again after a prune writes its contents again.
+GENERATION_FILE = 'generation'
+PRUNED_FILE = 'pruned.json'
+DAY_SECONDS = 86400
+
+
+def retention_days() -> Optional[float]:
+    """Days run records are kept; None keeps them forever (0 or off)."""
+    value = os.getenv(RETENTION_ENV, str(DEFAULT_RETENTION_DAYS)).strip().lower()
+    if value in ('', '0', 'off', 'false', 'never'):
+        return None
+    try:
+        days = float(value)
+    except ValueError:
+        return DEFAULT_RETENTION_DAYS
+    return days if days > 0 else None
+
+
+def _generation(root: str) -> str:
+    try:
+        with open(os.path.join(root, GENERATION_FILE), encoding='utf-8') as file:
+            return file.read().strip()
+    except OSError:
+        return ''
+
+
+def _files_under(folder: str):
+    for directory, _, names in os.walk(folder):
+        for name in names:
+            if name.endswith('.json'):
+                yield os.path.join(directory, name)
+
+
+def _read_json(path: str) -> Any:
+    try:
+        with open(path, encoding='utf-8') as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return None
+
+
+def prune(root: str, older_than_days: float, dry_run: bool = False,
+          now: Optional[float] = None) -> Dict[str, Any]:
+    """
+    Removes the manifests of runs last recorded more than older_than_days ago, then the code
+    sets, environments and contents no remaining manifest refers to (and older than that
+    too). Local records folders only; returns counts and bytes. One prune at a time: a
+    prune that finds another running returns skipped.
+    """
+    import fcntl
+
+    if '://' in root:
+        return dict(skipped='records in object storage: use the bucket\'s lifecycle rules')
+    if not os.path.isdir(root):
+        return dict(manifests=0, code=0, environments=0, blobs=0, bytes=0)
+    now = time.time() if now is None else now
+    cutoff = now - older_than_days * DAY_SECONDS
+    lock = open(os.path.join(root, '.prune.lock'), 'a')
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return dict(skipped='another prune is running')
+        report = dict(manifests=0, code=0, environments=0, blobs=0, bytes=0)
+
+        def remove(path: str, kind: str) -> None:
+            size = sum(os.path.getsize(p) for p in _files_under(path)) \
+                if os.path.isdir(path) else os.path.getsize(path)
+            report[kind] += len(list(_files_under(path))) if os.path.isdir(path) else 1
+            report['bytes'] += size
+            if not dry_run:
+                shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+
+        # Manifests: a run's folder goes when its newest manifest is older than the cutoff.
+        kept_manifests = []
+        runs = os.path.join(root, 'runs')
+        for pipeline_folder in (os.scandir(runs) if os.path.isdir(runs) else []):
+            if not pipeline_folder.is_dir():
+                continue
+            for run in os.scandir(pipeline_folder.path):
+                if not run.is_dir():
+                    continue
+                manifests = list(_files_under(run.path))
+                newest = max((os.path.getmtime(p) for p in manifests), default=0)
+                if newest < cutoff:
+                    remove(run.path, 'manifests')
+                else:
+                    kept_manifests += manifests
+        # What the remaining manifests refer to.
+        code_sets, envs, blobs = set(), set(), set()
+        for path in kept_manifests:
+            manifest = _read_json(path) or {}
+            code = manifest.get('code') or {}
+            if code.get('digest'):
+                code_sets.add(code['digest'])
+            blobs.update((code.get('files') or {}).values())
+            env = (manifest.get('environment') or {}).get('digest')
+            if env:
+                envs.add(env)
+        for digest in code_sets:
+            stored = _read_json(os.path.join(root, 'code', f'{digest}.json'))
+            if isinstance(stored, dict) and stored.get('format') == CODE_FORMAT:
+                blobs.update(stored['files'].values())
+
+        def unreferenced(folder: str, keep: set, kind: str) -> None:
+            for path in list(_files_under(os.path.join(root, folder))):
+                digest = os.path.basename(path)[:-len('.json')]
+                if digest not in keep and os.path.getmtime(path) < cutoff:
+                    remove(path, kind)
+
+        unreferenced('code', code_sets, 'code')
+        unreferenced('environments', envs, 'environments')
+        unreferenced(BLOBS_FOLDER, blobs, 'blobs')
+        if not dry_run:
+            with open(os.path.join(root, GENERATION_FILE), 'w', encoding='utf-8') as file:
+                file.write(str(now))
+            with open(os.path.join(root, PRUNED_FILE), 'w', encoding='utf-8') as file:
+                json.dump(dict(at=now, older_than_days=older_than_days, **report), file)
+        return report
+    finally:
+        lock.close()
+
+
+def prune_now_and_then(pipeline) -> None:
+    """After a run is recorded: prune its project's records at most once a day, in the
+    background, when a retention is set and the records are local."""
+    days = retention_days()
+    if days is None:
+        return
+    root = _root(pipeline)
+    if '://' in root:
+        return
+    last = _read_json(os.path.join(root, PRUNED_FILE)) or {}
+    if time.time() - float(last.get('at') or 0) < DAY_SECONDS:
+        return
+    threading.Thread(target=_prune_quietly, args=(root, days), daemon=True,
+                     name='run-records-prune').start()
+
+
+def _prune_quietly(root: str, days: float) -> None:
+    try:
+        report = prune(root, days)
+    except Exception as error:  # noqa: BLE001 - a prune must never fail a run
+        print(f'[WARNING] Pruning run records in {root} failed: {error}')
+        return
+    if report.get('manifests'):
+        print(f'[INFO] Run records older than {days:g} days removed: {report["manifests"]} '
+              f'manifests, {report["bytes"]} bytes.')

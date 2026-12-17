@@ -195,3 +195,13 @@ set, still compare and restore. A project with more than 5,000 source files, or 
 records the digests but keeps no copy; such runs compare but can't be reproduced.
 
 Set `MAGE_RUN_RECORDS=0` to stop recording.
+
+### How long records are kept
+
+A run's record is kept for `MAGE_RUN_RECORDS_RETENTION_DAYS` days, 30 by default (`0` or
+`off` keeps records forever). Once a day, after a run is recorded, MageML removes the
+manifests of runs recorded longer ago than that, then the code sets, environments and file
+contents that no remaining run uses. `mage storage show <project>` lists what the records
+take and what can go; `mage storage clean <project> --area run_records` removes it now. Runs
+older than the retention can no longer be compared or reproduced. Records in object storage
+(`remote_variables_dir`) are not pruned by MageML: use the bucket's lifecycle rules.

@@ -1,5 +1,21 @@
 # Release notes
 
+## MageML 0.9.4 (unreleased)
+
+### Fixes
+
+- Run records are kept 30 days (`MAGE_RUN_RECORDS_RETENTION_DAYS`, `0` keeps them forever):
+  once a day the manifests past it go, with the code, environments and file contents only
+  they used. `mage storage show` lists the records and `mage storage clean --area
+  run_records` prunes them; they grew without bound before (a run a minute added 1,440
+  manifests a day).
+
+### Upgrade notes
+
+- The first run recorded after the upgrade removes run records older than 30 days: runs
+  that old can no longer be compared (`mage run-diff`) or reproduced. Set
+  `MAGE_RUN_RECORDS_RETENTION_DAYS` higher, or to `0`, before upgrading to keep them.
+
 ## MageML 0.9.3 (2026-12-17)
 
 A patch release from the third round of the Linux test campaign (Ubuntu 24.04, x86_64, the

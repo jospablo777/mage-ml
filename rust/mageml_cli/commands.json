@@ -4764,7 +4764,7 @@
     {
      "name": "--area",
      "kind": "option",
-     "help": "only these areas (repeat): rust_builds, environments, project_run, project_triggers, ..., block_outputs.",
+     "help": "only these areas (repeat): rust_builds, environments, project_run, project_triggers, ..., block_outputs, run_records.",
      "default": null,
      "required": false
     },

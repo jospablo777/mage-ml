@@ -14,6 +14,8 @@ Areas:
 - The project's engine folders (.mage/run, triggers, dev, dev-exec, build, deploy): each
   run's or build's folder not touched for --older-than days.
 - The project's block outputs: as `mage clean-cached-variables` removes them.
+- The project's run records (.run_records): manifests past the retention
+  (MAGE_RUN_RECORDS_RETENTION_DAYS, 30 days), then what no remaining manifest refers to.
 
 Nothing a running build, run or worker holds is removed: Cargo's lock of a profile, a
 trigger slot's lock, an environment's lock are tried first.
@@ -316,6 +318,49 @@ def block_outputs(project: Path, older_than_days: float) -> Area:
     return area
 
 
+def run_records(project: Path) -> Area:
+    """The project's run records: kept for the retention, not --older-than, since mage
+    reproduce and run-diff read them (I-1094)."""
+    from mage_ai.orchestration import run_records as records
+
+    area = Area('run_records', 'Run records', str(project))
+    try:
+        from mage_ai.settings.repo import get_variables_dir, set_repo_path
+
+        set_repo_path(str(project))
+        root = os.path.join(str(get_variables_dir()), records.RECORDS_FOLDER)
+    except Exception as error:  # noqa: BLE001 - a project without a variables folder
+        area.note = f'Not read: {error}'
+        return area
+    area.path = root
+    days = records.retention_days()
+    if days is None:
+        area.note = f'Kept forever ({records.RETENTION_ENV} is 0 or off).'
+        days_shown = None
+    else:
+        days_shown = days
+        area.note = f'Kept {days:g} days ({records.RETENTION_ENV}); mage reproduce and ' \
+                    'run-diff read them.'
+    if '://' in root:
+        area.note = 'In object storage: remove old records with the bucket\'s lifecycle rules.'
+        return area
+    if not os.path.isdir(root):
+        return area
+    total, files, last = _walk(root)
+    if days_shown is not None:
+        report = records.prune(root, days_shown, dry_run=True)
+        gone = report.get('bytes') or 0
+        if gone:
+            area.items.append(Item(
+                name=f'{report["manifests"]} manifests past the retention, and what only they '
+                     f'used', paths=[root], bytes=gone, files=0, last_used=None, removable=True,
+                reason=f'older than {days_shown:g} days'))
+        total -= gone
+    area.items.append(Item(name='records kept', paths=[], bytes=max(total, 0), files=files,
+                           last_used=last, removable=False, reason='within the retention'))
+    return area
+
+
 def scan(project: Optional[str] = None, older_than_days: float = 14,
          everything: bool = False) -> List[Area]:
     """Every area, with what is in it and what can go."""
@@ -333,6 +378,7 @@ def scan(project: Optional[str] = None, older_than_days: float = 14,
         root = Path(project).resolve()
         areas += project_folders(root, older_than_days, now)
         areas.append(block_outputs(root, older_than_days))
+        areas.append(run_records(root))
     return areas
 
 
@@ -343,6 +389,19 @@ def clean(areas: List[Area], only: Optional[Iterable[str]] = None, dry_run: bool
     removed, errors, freed = [], [], 0
     for area in areas:
         if area.key not in wanted:
+            continue
+        if area.key == 'run_records':
+            from mage_ai.orchestration import run_records as records
+
+            gone = [i for i in area.items if i.removable]
+            if gone and not dry_run:
+                report = records.prune(area.path, records.retention_days())
+                if report.get('skipped'):
+                    errors.append(f'run records: {report["skipped"]}')
+                    continue
+            for item in gone:
+                removed.append(dict(area=area.key, name=item.name, bytes=item.bytes))
+                freed += item.bytes
             continue
         if area.key == 'block_outputs':
             outputs = [i for i in area.items if i.removable]

@@ -21,7 +21,8 @@ OLDER_THAN = typer.Option(14.0, '--older-than', help='days without use after whi
 EVERYTHING = typer.Option(False, '--all',
                           help='also the dependencies Rust blocks share (they build again).')
 AREAS = typer.Option(None, '--area', help='only these areas (repeat): rust_builds, '
-                     'environments, project_run, project_triggers, ..., block_outputs.')
+                     'environments, project_run, project_triggers, ..., block_outputs, '
+                     'run_records.')
 
 
 def _scan(project: Optional[str], older_than: float, everything: bool):

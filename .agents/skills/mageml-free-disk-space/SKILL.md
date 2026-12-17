@@ -32,7 +32,7 @@ mage clean-cached-variables <project> --dry-run  # old block outputs, with sizes
 | Block outputs | `MAGE_DATA_DIR/<project>` (`~/.mage_data/<project>`) | Every run's stored outputs, per partition |
 | Run logs | The same folder, `pipelines/<pipeline>/.logs` | Runs, chatty blocks |
 | Engine run folders | `<project>/.mage/run`, `triggers`, `dev`, `build`, `deploy` | `mage run`, streams, service builds |
-| Run records | `MAGE_DATA_DIR/<project>/.run_records` | A manifest per run (files are stored once); nothing removes them yet |
+| Run records | `MAGE_DATA_DIR/<project>/.run_records` | A manifest per run (files are stored once); kept `MAGE_RUN_RECORDS_RETENTION_DAYS` (30), pruned daily and by `mage storage clean --area run_records` |
 | The metadata database | `mage-ai.db` in the data folder, or PostgreSQL | Pipeline and block runs, audit log |
 
 ## Free it, safest first
