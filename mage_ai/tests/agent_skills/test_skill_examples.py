@@ -115,3 +115,21 @@ class PandasAndPolarsExamplesTest(unittest.TestCase):
             {'segment': 'a', 'orders': 2, 'revenue': 20.0, 'top_share': 0.75},
             {'segment': 'b', 'orders': 1, 'revenue': 10.0, 'top_share': 1.0},
         ], 'the 30th is left out; shares are within each segment')
+
+
+class ControlFlowExampleTest(unittest.TestCase):
+    def test_the_condition_follows_the_runs_day_and_the_join_takes_the_branch_that_ran(self):
+        import contextlib
+        import io
+
+        namespace = {'condition': lambda f: f, 'data_exporter': lambda f: f}
+        condition, publish = python_blocks('mageml-control-flow')
+        exec(condition, namespace)
+        exec(publish, namespace)
+
+        self.assertTrue(namespace['is_first_of_month'](day='2026-02-01'))
+        self.assertFalse(namespace['is_first_of_month'](day='2026-02-02'))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            namespace['publish'](None, {'mode': 'refresh_incremental'})
+        self.assertEqual(printed.getvalue().strip(), 'published refresh_incremental')
