@@ -232,6 +232,8 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [Pipeline sidekick](guides/developer-ux/sidekick.md)
 - [Disk use](guides/developer-ux/disk-use.md)
 - [Free the room old builds take](guides/developer-ux/free-disk-space.md)
+- [Agent skills](guides/developer-ux/agent-skills.md)
+- [Let a coding agent build a pipeline](guides/developer-ux/agent-skills-tutorial.md)
 
 ### Version control
 

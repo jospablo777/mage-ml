@@ -147,4 +147,4 @@ with a later MageML; until then the documentation page is the guide.
 
 | Feature | Skill | Docs |
 | --- | --- | --- |
-| Skills for coding agents (mage agents) | `mageml-cli` | [projects-and-runs](https://github.com/jospablo777/mage-ml/blob/main/docs-md/cli/projects-and-runs.md) |
+| Skills for coding agents (mage agents) | `mageml-cli` | [agent-skills](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/developer-ux/agent-skills.md) |

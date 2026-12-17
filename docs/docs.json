@@ -382,7 +382,9 @@
               "guides/developer-ux/file-browser",
               "guides/developer-ux/sidekick",
               "guides/developer-ux/disk-use",
-              "guides/developer-ux/free-disk-space"
+              "guides/developer-ux/free-disk-space",
+              "guides/developer-ux/agent-skills",
+              "guides/developer-ux/agent-skills-tutorial"
             ]
           },
           {
