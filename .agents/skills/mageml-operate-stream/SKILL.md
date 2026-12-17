@@ -24,7 +24,11 @@ on positions, dead letters and instances. Building one: `mageml-stream-pipeline`
 ## Read its state
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" "$SERVICE/v1/streams"   # a service, or mage service run
+# A stream started here with `mage service run <service>`: its address and token.
+SERVICE=http://127.0.0.1:6790
+TOKEN=$(cat <project>/.mage/run/<service>/token)
+# A deployed service: its own address, and the MAGE_SERVICE_TOKEN it was started with.
+curl -H "Authorization: Bearer $TOKEN" "$SERVICE/v1/streams"
 ```
 
 Per stream: `messages_in`, `messages_out`, `dead_lettered_messages`, each partition's

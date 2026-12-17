@@ -29,8 +29,13 @@ Code is in Git. What Git doesn't hold must be backed up, together, from the same
 ## Back up
 
 ```bash
-# PostgreSQL metadata database
-pg_dump --format=custom --file=mage-$(date +%F).dump "$MAGE_DB_URL"
+DATA=~/.mage_data          # the data folder: `mage config <project>` prints it
+BACKUP=/backups/mage       # where backups go: another disk or machine
+
+# PostgreSQL metadata database. pg_dump takes a plain postgresql:// address:
+# MAGE_DATABASE_CONNECTION_URL without its "+psycopg2".
+pg_dump --format=custom --file="$BACKUP/mage-$(date +%F).dump" \
+  "${MAGE_DATABASE_CONNECTION_URL/+psycopg2/}"
 # SQLite metadata database, safely while the server runs
 sqlite3 "$DATA/<project>/mage-ai.db" ".backup '$BACKUP/mage-ai-$(date +%F).db'"
 # The secrets key, with the database backup

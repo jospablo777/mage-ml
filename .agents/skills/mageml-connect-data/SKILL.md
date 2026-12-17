@@ -62,6 +62,7 @@ goes to git. Read them at run time:
 `--value` (it stays in the shell's history):
 
 ```bash
+read -rs SHOP_DB_PASSWORD        # type or paste the password; nothing is shown or saved
 printf '%s' "$SHOP_DB_PASSWORD" | mage secrets set <project> shop_db_password
 mage secrets list <project>
 ```

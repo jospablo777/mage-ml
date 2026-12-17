@@ -65,6 +65,7 @@ rate over the last minute. `/metrics` has the same for Prometheus. Deploying it:
 Thresholds, rules and flags that change while the stream runs, without a restart:
 
 ```bash
+SERVICE=http://127.0.0.1:6790        # or the deployed service's address
 curl -X PUT -H "Authorization: Bearer $TOKEN" \
   "$SERVICE/v1/streams/payments/broadcast/fraud_threshold" -d '{"value": 0.92, "by": "ana"}'
 ```

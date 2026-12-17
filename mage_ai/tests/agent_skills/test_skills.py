@@ -193,6 +193,31 @@ class SkillStructureTest(unittest.TestCase):
                 self.assertRegex(found['Gotchas'], r'(?m)^- ', 'gotchas are a list')
 
 
+SHELL_BLOCK = re.compile(r'```(?:bash|sh|shell)\n(.*?)```', re.S)
+SHELL_VARIABLE = re.compile(r'\$\{?([A-Z][A-Z0-9_]+)')
+# Set by every shell or by CI.
+SHELL_GIVEN = {'HOME', 'PATH', 'PWD', 'USER', 'TMPDIR', 'SHELL'}
+
+
+class SkillShellTest(unittest.TestCase):
+    def test_shell_examples_define_the_variables_they_use(self):
+        # An agent that runs an example as written runs "$BACKUP/..." with BACKUP empty:
+        # every variable is assigned in the file (NAME=..., read NAME, for NAME in), or the
+        # text names it in backticks as a setting the reader has.
+        for path in markdown_files():
+            text = path.read_text(encoding='utf-8')
+            assigned = set(re.findall(r'\b([A-Z][A-Z0-9_]+)=', text))
+            assigned |= set(re.findall(r'\bread (?:-\w+ )*([A-Z][A-Z0-9_]+)', text))
+            assigned |= set(re.findall(r'\bfor ([A-Z][A-Z0-9_]+) in\b', text))
+            named = set(re.findall(r'`([A-Z][A-Z0-9_]+)`', SHELL_BLOCK.sub('', text)))
+            for block in SHELL_BLOCK.findall(text):
+                for name in sorted(set(SHELL_VARIABLE.findall(block))):
+                    with self.subTest(file=str(path.relative_to(SKILLS)), variable=name):
+                        self.assertTrue(
+                            name in assigned or name in named or name in SHELL_GIVEN,
+                            f'${name} is used in a shell example and never set or explained')
+
+
 class SkillCodeTest(unittest.TestCase):
     def test_every_python_example_compiles(self):
         import textwrap
