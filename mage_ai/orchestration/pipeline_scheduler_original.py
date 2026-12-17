@@ -1,5 +1,6 @@
 import collections
 import os
+import shutil
 import time
 import traceback
 from dataclasses import dataclass
@@ -93,11 +94,30 @@ logger = Logger().new_server_logger(__name__)
 
 
 
+# Free space under which a disk counts as full: a block's process could not start or write
+# its logs and outputs (L-216).
+DISK_FULL_BYTES = 64 * 2**20
+
+
+def _full_disk(path: str) -> Optional[str]:
+    """The path, when the disk that holds it has less than DISK_FULL_BYTES free."""
+    try:
+        return path if shutil.disk_usage(path).free < DISK_FULL_BYTES else None
+    except OSError:
+        return None
+
+
 def _crash_cause(metrics: Dict) -> str:
     """Why a block's process died, when the control group's counter of out-of-memory kills
-    says: the kernel kills such a process without a word in its log."""
+    says: the kernel kills such a process without a word in its log. Or when the disk that
+    holds the project's data was full as it died: the process could not start or write, and
+    its logs are empty (L-216)."""
     from mage_ai.shared import cgroups
 
+    if metrics.get('disk_full'):
+        return (f'When it died, the disk that holds {metrics["disk_full"]} was full: a block '
+                'cannot start or write its logs and outputs without space. Free space there '
+                'and run it again.')
     before, now = metrics.get('oom_kills'), cgroups.oom_kills()
     if before is None or now is None or now <= before:
         return ('It may run out of memory or crash in native code; its logs show how far it '
@@ -1261,6 +1281,9 @@ class PipelineScheduler:
                     # native code, or a kill. Such a block was run again with no limit, so
                     # one that runs out of memory restarted forever.
                     metrics['crashes'] = int(metrics.get('crashes') or 0) + 1
+                    disk_full = _full_disk(self.pipeline.variables_dir)
+                    if disk_full:
+                        metrics['disk_full'] = disk_full
             if message is None and int(metrics.get('crashes') or 0) >= BLOCK_RUN_MAX_CRASHES:
                 message = (
                     f'The process died while this block ran, {metrics["crashes"]} times. '

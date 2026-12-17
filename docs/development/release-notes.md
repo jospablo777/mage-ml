@@ -128,6 +128,8 @@ returns or writes.
   both ran, and in the 72-hour soak test one run's exporter wrote its 1,000 rows four times,
   then the run failed. Without Redis, the server and the scheduler took no lock against
   each other here. Creating a run also takes one commit less (L-215).
+- A block whose process died while the disk that holds the project's data was full says
+  so; the error said it "may run out of memory or crash in native code" (L-216).
 - The audit log's download has every event the filters match: it asked for 10,000 once and a
   longer log was cut without a word (L-110).
 - A server whose metadata database refuses its login stops at the start with the reason; it
