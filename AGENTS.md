@@ -50,6 +50,7 @@ install <project>` puts them in a user's project.
 | `mageml-migrate` | Migrates pipelines across MageML versions, library majors and languages, proving outputs unchanged. |
 | `mageml-model-inference` | Scores data with trained models in Python, R or Rust blocks, in batch pipelines or behind HTTP. |
 | `mageml-monitor-and-alert` | Alerts people when pipelines fail, run late or produce stale data, through Slack, email and other channels. |
+| `mageml-monitor-model` | Watches a released model's inputs, scores and performance with drift checks, metrics and NannyML. |
 | `mageml-object-storage` | Reads and writes files on S3, GCS, Azure Blob, IBM COS, MinIO and R2 from Python, R, Rust and DuckDB. |
 | `mageml-operate-service` | Deploys, watches, scales and rolls back exported pipeline services on Docker or Kubernetes. |
 | `mageml-operate-stream` | Keeps streams healthy when they lag, repeat, drop or stop, with positions, dead letters and savepoints. |
