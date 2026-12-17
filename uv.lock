@@ -4740,7 +4740,7 @@ provides-extras = ["airtable", "bigquery", "couchbase", "doris", "facebook-ads",
 
 [[package]]
 name = "mage-ml"
-version = "0.9.3"
+version = "0.9.4"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -5293,7 +5293,7 @@ source = { editable = "rust/mageml_cli" }
 
 [[package]]
 name = "mageml-engine"
-version = "0.2.8"
+version = "0.2.9"
 source = { editable = "packages/mageml-engine" }
 
 [[package]]
