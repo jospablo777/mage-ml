@@ -131,6 +131,17 @@ class Db2ConnectionTest(unittest.TestCase):
         with open(path) as file:
             self.assertEqual(file.read(), PEM)
 
+    def test_ssl_reads_any_true_or_false_text_and_refuses_others(self):
+        # 'on' or ' true' gave a plain connection without a word (L-248).
+        for value in ('on', ' true', 'TRUE', 'yes', 1, True):
+            self.assertIn('SECURITY=SSL;', db2(**{ConfigKey.DB2_SSL: value}).connection_string(),
+                          value)
+        for value in ('off', 'false', 'no', 0, False, None):
+            self.assertNotIn('SECURITY=SSL', db2(**{ConfigKey.DB2_SSL: value}).connection_string(),
+                             value)
+        with self.assertRaisesRegex(ValueError, 'DB2_SSL'):
+            db2(**{ConfigKey.DB2_SSL: 'ture'})
+
     def test_credentials_stay_out_of_the_dsn_and_semicolons_there_are_refused(self):
         client = db2(**{ConfigKey.DB2_PASSWORD: 'a;b'})  # pragma: allowlist secret
         text = client.connection_string()

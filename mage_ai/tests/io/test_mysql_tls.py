@@ -4,10 +4,12 @@ they were not read at all, so a profile that asked for a verified connection got
 mysql.connector does by default, unchecked. The modes are MySQL's, as the Rust blocks read
 them; VERIFY_CA is refused, since this client always trusts the public CAs too.
 """
+import os
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from mage_ai.io.config import ConfigFileLoader
+from mage_ai.io.config import ConfigFileLoader, ConfigKey
 from mage_ai.io.mysql import MySQL, tls_settings
 
 PROFILE = dict(MYSQL_HOST='db', MYSQL_PORT=3306, MYSQL_USER='u', MYSQL_PASSWORD='p',
@@ -72,3 +74,44 @@ class ProfileTest(unittest.TestCase):
         client = self.client(MYSQL_SSL_MODE='REQUIRED')
         client._ctx = MagicMock(in_transaction=False)
         self.assertIsNone(client._MySQL__native_connection())
+
+
+class LocalInfileTest(unittest.TestCase):
+    """
+    MYSQL_ALLOW_LOCAL_INFILE reached mysql-connector as given, and it turns local infile on
+    for any text: a quoted 'false', or an env_var() whose variable is false, let the server
+    ask for any file the process can read (L-247).
+    """
+
+    def local_files(self, client) -> bool:
+        from mysql.connector.connection import MySQLConnection
+        from mysql.connector.constants import ClientFlag
+
+        connection = MySQLConnection()
+        connection.config(**client.settings)
+        return bool(connection.client_flags & ClientFlag.LOCAL_FILES)
+
+    def client(self, **keys):
+        return MySQL.with_config(ConfigFileLoader(config=dict(PROFILE, **keys)))
+
+    def test_false_as_text_or_from_the_environment_leaves_it_off(self):
+        self.assertFalse(self.local_files(self.client(MYSQL_ALLOW_LOCAL_INFILE='false')))
+        self.assertFalse(self.local_files(self.client(MYSQL_ALLOW_LOCAL_INFILE='no')))
+        self.assertFalse(self.local_files(self.client(MYSQL_ALLOW_LOCAL_INFILE=False)))
+        self.assertFalse(self.local_files(self.client()))
+        # As a profile writes it: env_var() always gives text.
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.dict('os.environ', MAGE_TEST_INFILE='false'):
+            path = os.path.join(folder, 'io_config.yaml')
+            with open(path, 'w') as file:
+                file.write('default:\n' + ''.join(f'  {k}: {v}\n' for k, v in PROFILE.items())
+                           + "  MYSQL_ALLOW_LOCAL_INFILE: \"{{ env_var('MAGE_TEST_INFILE') }}\"\n")
+            loaded = ConfigFileLoader(path, 'default')
+            self.assertEqual(loaded[ConfigKey.MYSQL_ALLOW_LOCAL_INFILE], 'false')
+            self.assertFalse(self.local_files(MySQL.with_config(loaded)))
+
+    def test_true_turns_it_on_and_other_text_is_refused(self):
+        self.assertTrue(self.local_files(self.client(MYSQL_ALLOW_LOCAL_INFILE='true')))
+        self.assertTrue(self.local_files(self.client(MYSQL_ALLOW_LOCAL_INFILE=True)))
+        with self.assertRaisesRegex(ValueError, 'MYSQL_ALLOW_LOCAL_INFILE'):
+            self.client(MYSQL_ALLOW_LOCAL_INFILE='maybe')

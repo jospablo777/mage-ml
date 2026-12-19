@@ -22,6 +22,7 @@ from mage_ai.io.config import BaseConfigLoader, ConfigKey
 from mage_ai.io.constants import UNIQUE_CONFLICT_METHOD_UPDATE
 from mage_ai.io.export_utils import PandasTypes, insert_rows, to_pandas_frame
 from mage_ai.io.sql import BaseSQL, strip_bound_comments
+from mage_ai.shared.flags import flag
 from mage_ai.shared.parsers import encode_complex
 from mage_ai.shared.utils import clean_name
 
@@ -152,7 +153,10 @@ class MySQL(BaseSQL):
             port=port or 3306,
             user=user,
             verbose=verbose,
-            allow_local_infile=allow_local_infile,
+            # As a true/false setting: mysql-connector turned local infile on for any text,
+            # so a quoted 'false', or an env_var() of false, let the server ask for any file
+            # this process can read (L-247).
+            allow_local_infile=flag(allow_local_infile, False, 'MYSQL_ALLOW_LOCAL_INFILE'),
             **kwargs,
         )
 

@@ -21,6 +21,7 @@ from mage_ai.io.config import BaseConfigLoader, ConfigKey
 from mage_ai.io.constants import UNIQUE_CONFLICT_METHOD_UPDATE
 from mage_ai.io.export_utils import PandasTypes
 from mage_ai.io.sql import BaseSQL
+from mage_ai.shared.flags import flag
 
 # Db2's longest VARCHAR, in bytes; longer text goes to a CLOB.
 VARCHAR_MAX_BYTES = 32672
@@ -160,7 +161,8 @@ class Db2(BaseSQL):
         """
         super().__init__(
             database=database, host=host, port=port, user=user, password=password,
-            schema=schema, ssl=ssl, ssl_certificate=ssl_certificate,
+            # 'on', ' true' or a typo gave a plain connection without a word (L-248).
+            schema=schema, ssl=flag(ssl, False, 'DB2_SSL'), ssl_certificate=ssl_certificate,
             connect_timeout=connect_timeout, verbose=verbose, **kwargs,
         )
 
@@ -173,7 +175,7 @@ class Db2(BaseSQL):
             user=config[ConfigKey.DB2_USER],
             password=config[ConfigKey.DB2_PASSWORD],
             schema=config[ConfigKey.DB2_SCHEMA],
-            ssl=str(config[ConfigKey.DB2_SSL]).lower() in ('1', 'true', 'yes'),
+            ssl=config[ConfigKey.DB2_SSL],
             ssl_certificate=config[ConfigKey.DB2_SSL_CERTIFICATE],
             connect_timeout=config[ConfigKey.DB2_CONNECT_TIMEOUT],
         )
