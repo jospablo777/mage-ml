@@ -442,8 +442,11 @@ def build_triggers(
                 if problems is not None:
                     name = trigger_config.get('name') if isinstance(trigger_config, dict) \
                         else None
+                    reason = str(e).rstrip()
+                    if not reason.endswith('.'):
+                        reason += '.'
                     problems.append((name, f'Trigger {name!r} of pipeline {pipeline_uuid!r} '
-                                           f'cannot be read: {e}'))
+                                           f'cannot be read: {reason}'))
     return triggers
 
 

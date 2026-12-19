@@ -148,7 +148,7 @@ class TriggerSyncTest(DBTestCase):
         self.assertEqual(sorted((s.name, s.status) for s in self.schedules(pipeline)),
                          [('cron', ScheduleStatus.INACTIVE), ('typo', ScheduleStatus.INACTIVE)])
         self.assertIn(f"Trigger 'typo' of pipeline {pipeline.uuid!r} cannot be read", logged)
-        self.assertIn("'disabled' is not a valid ScheduleStatus", logged)
+        self.assertIn("'disabled' is not a valid ScheduleStatus. It is not synced", logged)
         self.assertIn("schedule_interval '0 25 * * *' is not a cron expression", logged)
         self.assertEqual(logged.count('The trigger is paused until its entry is fixed.'), 2)
 
