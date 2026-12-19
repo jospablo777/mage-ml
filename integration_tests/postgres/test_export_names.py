@@ -232,3 +232,41 @@ def test_not_null_violation_names_the_column(mage_postgres, pg, schema, engine):
             if_exists='append',
             verbose=False,
         )
+
+
+LONG = 'customer_lifetime_value_after_discounts_and_refunds_in_local_currency'
+
+
+@pytest.mark.parametrize('engine', ENGINES)
+def test_a_long_name_is_found_again_on_later_exports(mage_postgres, pg, schema, engine):
+    # PostgreSQL keeps 63 bytes of a name. The first replace made the table with the cut
+    # name, and every later export failed: "Column ... is not in table" (L-239).
+    data = {'id': [1, 2], LONG: [1.5, 2.5], 'é' * 40: ['a', 'b']}
+    for if_exists in ('replace', 'replace', 'append'):
+        mage_postgres.export(frame(engine, data), schema_name=schema, table_name='t',
+                             if_exists=if_exists, verbose=False)
+    assert table_columns(pg, schema) == ['id', LONG[:63], 'é' * 31]
+    assert fetch(pg, f'SELECT count(*), sum("{LONG[:63]}") FROM {schema}.t') == [(4, 8.0)]
+
+
+def test_a_table_postgres_cut_before_takes_the_full_name(mage_postgres, pg, schema):
+    # A table made before this fix, or by hand, with the full name PostgreSQL cut.
+    run(pg, f'CREATE TABLE {schema}.t (id bigint, "{LONG}" double precision)')
+    mage_postgres.export(pd.DataFrame({'id': [1], LONG: [2.5]}), schema_name=schema,
+                         table_name='t', if_exists='append', verbose=False)
+    assert fetch(pg, f'SELECT id, "{LONG[:63]}" FROM {schema}.t') == [(1, 2.5)]
+
+
+@pytest.mark.parametrize('engine', ENGINES)
+def test_columns_that_become_one_name_are_named(mage_postgres, pg, schema, engine):
+    # a b and a-b both clean to a_b: the export ended in "AttributeError: 'DataFrame'
+    # object has no attribute 'dtype'" (L-240). Nothing is created.
+    data = {'id': [1], 'a b': [1], 'a-b': [2]}
+    with pytest.raises(ValueError, match=r"\['a b', 'a-b'\] all become 'a_b'"):
+        mage_postgres.export(frame(engine, data), schema_name=schema, table_name='t',
+                             verbose=False)
+    assert table_columns(pg, schema) == []
+    long_pair = {'id': [1], f'{LONG}_one': [1], f'{LONG}_two': [2]}
+    with pytest.raises(ValueError, match='all become'):
+        mage_postgres.export(frame(engine, long_pair), schema_name=schema, table_name='t',
+                             verbose=False)
