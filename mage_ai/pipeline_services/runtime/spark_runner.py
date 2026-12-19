@@ -26,6 +26,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional
 
+from mage_ai.shared.flags import flag
+
 HERE = Path(__file__).parent
 # The target of a dead letter in the blocks' output; a sink's is the block it follows.
 DEAD_LETTER = '__dead_letter__'
@@ -208,7 +210,9 @@ def sink_target(sink: Dict[str, Any], plan: Dict[str, Any],
                for name, text in (config.get('columns') or {}).items()}
     partitions = [partition_sql(kind, text, where)
                   for text in partition_items(config.get('partition_by'))]
-    target = dict(kind=kind, sink=sink['name'], create=bool(config.get('create_table')),
+    create = flag(config.get('create_table'), False,
+                  f"Sink {sink['name']}: the create_table setting")
+    target = dict(kind=kind, sink=sink['name'], create=create,
                   columns=columns, partitions=partitions, conf={},
                   app_id=f"mageml-{plan['pipeline_uuid']}-{sink['name']}")
     if kind == 'iceberg':

@@ -42,6 +42,14 @@ PREVIEWABLE_BLOCK_TYPES = [
 ]
 
 
+def _exact_numbers(configuration: Dict, block) -> bool:
+    """The block's exact_numbers setting; a quoted "false" is false (L-245)."""
+    from mage_ai.shared.flags import flag
+
+    return flag(configuration.get('exact_numbers'), False,
+                f'Block {getattr(block, "uuid", block)}: the exact_numbers setting')
+
+
 def execute_sql_code(
     block,
     query: str,
@@ -355,7 +363,7 @@ def execute_sql_code(
                 )
 
                 if should_query:
-                    if configuration.get('exact_numbers'):
+                    if _exact_numbers(configuration, block):
                         # Decimals stay exact, in pyarrow-backed columns.
                         return [loader.load(
                             f'SELECT * FROM {schema}.{table_name}',
@@ -539,7 +547,7 @@ def execute_sql_code(
             schema = schema or loader.default_schema()
 
             if use_raw_sql:
-                loader.exact_numbers = bool(configuration.get('exact_numbers'))
+                loader.exact_numbers = _exact_numbers(configuration, block)
                 return execute_raw_sql(
                     loader,
                     block,
@@ -568,7 +576,7 @@ def execute_sql_code(
                             loader,
                             f'SELECT * FROM {loader._full_table_name(schema, table_name)}',
                             limit,
-                            exact_numbers=bool(configuration.get('exact_numbers')),
+                            exact_numbers=_exact_numbers(configuration, block),
                         ),
                     ]
     elif DataSource.REDSHIFT.value == data_provider:

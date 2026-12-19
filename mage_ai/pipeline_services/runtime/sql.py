@@ -28,6 +28,8 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
+from mage_ai.shared.flags import flag
+
 QUERY_ROW_LIMIT = 10_000_000
 CONFIG_KEY_UPSTREAM = 'upstream_block_configuration'
 # Per database, what Mage's branch for it does differently:
@@ -688,7 +690,8 @@ def run(block: Dict, inputs: List, variables: Dict, repo_path: str) -> List:
                                       copied=_copied(configuration, io_config, provider))
             query = render(query, variables)
             schema = schema or loader.default_schema()
-            exact = bool(configuration.get('exact_numbers'))
+            exact = flag(configuration.get('exact_numbers'), False,
+                         f"Block {block.get('uuid')}: the exact_numbers setting")
             if configuration.get('use_raw_sql'):
                 loader.exact_numbers = exact
                 return execute_raw_sql(loader, query, configuration, limit)
@@ -718,7 +721,7 @@ def _run_on(loader, name, provider, configuration, upstreams, inputs, query, io_
             f'SELECT * FROM {table}', limit=limit, verbose=False, nullable_integers=True,
         )]
     loader.export(None, schema, table_name=table, query_string=query, **options)
-    if configuration.get('exact_numbers'):
+    if flag(configuration.get('exact_numbers'), False, 'The exact_numbers setting'):
         return [loader.load(f'SELECT * FROM {schema}.{table}', verbose=False, exact_types=True)]
     return [loader.load(f'SELECT * FROM {schema}.{table}', verbose=False, nullable_integers=True)]
 

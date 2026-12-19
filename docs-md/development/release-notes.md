@@ -27,8 +27,15 @@
   metric, a release policy judged a model with twice the champion's RMSE as no regression,
   and an automatic policy promoted it. The texts true, false, yes, no, on, off, 1 and 0 (any
   case) now read as their boolean, unquoted true and false as before, and any other value
-  stops the file with an error naming the setting. Settings: a release policy's
-  `higher_is_better` and `fail_block`, a monitor's `fail_block` (L-244).
+  stops the file with an error naming the setting. A trigger with such a value is not
+  scheduled, and the scheduler log names it while the other triggers run. Settings: a
+  release policy's `higher_is_better` and `fail_block`, a monitor's `fail_block` (L-244); a
+  trigger's `skip_if_previous_running` (a quoted `"false"` skipped runs while one was
+  running), `allow_blocks_to_fail` (runs went on past failed blocks),
+  `create_initial_pipeline_run` and `landing_time_enabled` (the first and the last also in
+  exported services); a contract column's `nullable` (the engine refused the contract, and
+  service builds read the column as nullable); a SQL block's `exact_numbers`; a Spark sink's
+  `create_table`; a pipeline's `keep_block_outputs`; a run variable's `required` (L-245).
 - One trigger whose settings do not load no longer stops the scheduler. A trigger's
   settings were read before the part of the pass that keeps one trigger's failure to
   itself, so a misspelled setting in `triggers.yaml` (`skip_if_previous_runing`) stopped

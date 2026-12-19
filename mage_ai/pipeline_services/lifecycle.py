@@ -19,6 +19,7 @@ from typing import Dict, List, Optional
 import yaml
 
 from mage_ai.pipeline_services import definitions, export, exports
+from mage_ai.shared.flags import flag
 
 BUILD_DIR = Path('.mage') / 'build'
 LOCK_HEADER = (
@@ -220,7 +221,9 @@ def output_schemas(repo_path: str, captured: export.Capture) -> Dict[str, Dict]:
                 contract=binding.name,
                 version=contract.get('version'),
                 columns={
-                    c['name']: dict(type=c.get('type'), nullable=bool(c.get('nullable', True)))
+                    c['name']: dict(type=c.get('type'), nullable=flag(
+                        c.get('nullable'), True,
+                        f"Contract {binding.name}, column {c['name']}: nullable"))
                     for c in contract.get('columns') or []
                 },
             )

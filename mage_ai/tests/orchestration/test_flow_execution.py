@@ -923,6 +923,40 @@ class FlowExecutionTest(DBTestCase):
             status=PipelineRun.PipelineRunStatus.RUNNING,
         )
 
+    def cancelled(self, schedule):
+        """The trigger's skipped runs: skip_if_previous_running records each as cancelled."""
+        return PipelineRun.query.filter_by(
+            pipeline_schedule_id=schedule.id, status=PipelineRun.PipelineRunStatus.CANCELLED,
+        ).count()
+
+    @freeze_time('2026-09-10 12:00:10')
+    def test_a_quoted_false_does_not_skip_and_a_bad_value_fails_only_its_trigger(self):
+        """L-245: skip_if_previous_running: "false" (quoted) was kept as text and read as
+        true, so the trigger skipped its runs while one was running. A value that is
+        neither true nor false fails its own trigger, named, and the others run."""
+        from mage_ai.shared.flags import FlagError
+
+        self.branched_flow()
+        quoted = self.minute_trigger('quoted_false', {'skip_if_previous_running': 'false'})
+        bad = self.minute_trigger('bad', {'skip_if_previous_running': 'maybe'})
+        valid = self.minute_trigger('valid', {})
+        self.running_run(quoted)
+
+        with patch.object(PipelineScheduler, 'schedule'):
+            schedule_all()
+
+        counts = [PipelineRun.query.filter_by(pipeline_schedule_id=s.id).count()
+                  for s in (quoted, bad, valid)]
+        self.assertEqual(counts, [2, 0, 1])
+        # Scheduled, not skipped: a skip is a cancelled run.
+        self.assertEqual(self.cancelled(quoted), 0)
+        with self.assertRaisesRegex(
+            FlagError,
+            r"Trigger 'bad' \(id \d+\): The skip_if_previous_running setting must be true or "
+            r"false, not 'maybe'\.",
+        ):
+            bad.get_settings()
+
     @freeze_time('2026-09-10 12:00:10')
     def test_a_misspelled_setting_fails_only_its_trigger(self):
         """L-246: a trigger's settings were read before the per-trigger try, and an unknown
@@ -940,6 +974,40 @@ class FlowExecutionTest(DBTestCase):
         self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=valid.id).count(), 1)
         # The pass reached the running runs after the triggers.
         self.assertTrue(schedule.called, running)
+
+    @freeze_time('2026-09-10 12:00:10')
+    def test_a_quoted_true_in_triggers_yaml_still_skips(self):
+        from mage_ai.data_preparation.models.triggers import load_trigger_configs
+
+        self.branched_flow()
+        trigger = load_trigger_configs(
+            'triggers:\n'
+            '- name: quoted_true\n'
+            '  schedule_type: time\n'
+            "  schedule_interval: '* * * * *'\n"
+            '  status: active\n'
+            '  settings:\n'
+            '    skip_if_previous_running: "true"\n',
+            pipeline_uuid=self.pipeline.uuid, raise_exception=True,
+        )[0]
+        self.assertEqual(trigger.settings['skip_if_previous_running'], 'true')
+        schedule = self.minute_trigger('quoted_true', trigger.settings)
+        self.assertIs(schedule.get_settings().skip_if_previous_running, True)
+        self.running_run(schedule)
+
+        with patch.object(PipelineScheduler, 'schedule'):
+            schedule_all()
+
+        self.assertEqual(self.cancelled(schedule), 1)
+
+    def test_a_quoted_false_does_not_let_blocks_fail(self):
+        # L-245: allow_blocks_to_fail: "false" was truthy: a run went on past a failed block.
+        self.branched_flow()
+        schedule = self.minute_trigger('quoted', {'allow_blocks_to_fail': 'false'})
+        run = self.running_run(schedule)
+        self.assertIs(PipelineScheduler(run).allow_blocks_to_fail, False)
+        schedule.update(settings={'allow_blocks_to_fail': 'yes'})
+        self.assertIs(PipelineScheduler(run).allow_blocks_to_fail, True)
 
     @freeze_time('2026-09-10 12:00:10')
     def test_time_trigger_runs_once_per_cron_interval(self):

@@ -50,6 +50,11 @@ class ScheduleInterval(StrEnum):
     ALWAYS_ON = '@always_on'
 
 
+# SettingsConfig's true/false settings.
+FLAG_SETTINGS = ('skip_if_previous_running', 'allow_blocks_to_fail',
+                 'create_initial_pipeline_run', 'landing_time_enabled')
+
+
 @dataclass
 class SettingsConfig(BaseConfig):
     skip_if_previous_running: bool = False
@@ -62,6 +67,21 @@ class SettingsConfig(BaseConfig):
     # After-run triggers: the pipeline whose runs start this one, and which endings do.
     after_pipeline: str = None
     after_status: str = None
+
+    @classmethod
+    def parse_config(cls, config: Dict = None) -> Dict:
+        """
+        The true/false settings as booleans (L-245): a quoted "false" in triggers.yaml was
+        kept as text and read as true, so the trigger skipped runs while one was running or
+        let runs go on past failed blocks. A value that is neither raises FlagError.
+        """
+        from mage_ai.shared.flags import flag
+
+        config = dict(config or {})
+        for name in FLAG_SETTINGS:
+            if name in config:
+                config[name] = flag(config[name], False, f'The {name} setting')
+        return config
 
 
 @dataclass

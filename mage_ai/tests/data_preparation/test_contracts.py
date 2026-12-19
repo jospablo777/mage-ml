@@ -91,6 +91,35 @@ class DataContractTest(DBTestCase):
                 error = caught
         return stdout.getvalue(), error
 
+    def test_a_quoted_false_nullable_refuses_nulls(self):
+        """L-245: nullable: "false" (quoted) was kept as text, read as true, so the column
+        took nulls; a value that is neither names the contract and the column."""
+        folder = Path(self.repo_path) / contracts.CONTRACTS_FOLDER
+        path = folder / 'quoted_nullable.yaml'
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        path.write_text(
+            'version: 1.0.0\ncolumns:\n  customer_id: {type: integer, nullable: "false"}\n')
+        block = self.block('quoted', 'data_loader', """
+            import pandas as pd
+
+            @data_loader
+            def load(*args, **kwargs):
+                return pd.DataFrame({'customer_id': pd.array([1, None], dtype='Int64')})
+        """, contract='quoted_nullable')
+
+        printed, error = self.run_in_notebook(block)
+
+        self.assertIn('broke contract quoted_nullable', str(error), printed)
+        self.assertIn('customer_id', printed)
+        path.write_text(
+            'version: 1.0.0\ncolumns:\n  customer_id: {type: integer, nullable: "maybe"}\n')
+        with self.assertRaisesRegex(
+            contracts.ContractError,
+            "Contract quoted_nullable, column customer_id: nullable must be true or false, "
+            "not 'maybe'",
+        ):
+            contracts.load_contract('quoted_nullable', self.repo_path)
+
     def test_a_broken_contract_fails_the_block_and_lists_every_rule(self):
         block = self.block('load', 'data_loader', LOAD, contract='customer_scores')
 
