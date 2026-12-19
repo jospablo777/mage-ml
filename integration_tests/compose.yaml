@@ -172,6 +172,23 @@ services:
       timeout: 5s
       retries: 60
 
+  # MariaDB as MageML's metadata database through mysql URLs (L-236): its migrations
+  # complete there, where MySQL's stop (integration_tests/mysql/test_metadata_database.py).
+  mariadb:
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD: test
+      MARIADB_DATABASE: test
+    tmpfs:
+      - /var/lib/mysql
+    ports:
+      - "${MAGE_TEST_MARIADB_PORT:-13307}:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
   # OpenSSH in front of the databases: connection_method ssh_tunnel reaches MySQL as
   # mysql:3306 through it.
   ssh-bastion:

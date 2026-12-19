@@ -16,6 +16,12 @@
   record could not show its code. A run now marks what it reuses as used, no prune runs
   while a run saves its record, a prune keeps the contents of every code set it keeps, and
   a run that ends after a prune saves again what its record names (L-237).
+- A MySQL server as the metadata database is refused at the first connection, with the
+  databases that work: SQLite, PostgreSQL, MariaDB, and SQL Server (not officially
+  supported). MageML's schema migrations stop on MySQL (error 1170 on the access token
+  column) and have since April 2024; the server, each command and `mage db copy` ended in
+  that traceback. MariaDB, reached through the same `mysql+...://` URLs, completes the
+  migrations (11.8 tested) and keeps working (L-236).
 
 ## MageML 0.9.4 (2026-12-19)
 

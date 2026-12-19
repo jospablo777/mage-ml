@@ -31,6 +31,13 @@ The database's driver comes with an extra: `uv pip install "mage-ml[postgres]"` 
 PostgreSQL, `"mage-ml[mssql]"` for SQL Server. Without it, `mage start` stops with
 "its driver ... is not installed" and names the extra.
 
+MySQL cannot hold the metadata database: its schema migrations do not complete there.
+`mage start`, every command that opens the database, and `mage db copy` refuse a MySQL
+server at the first connection and name the databases that work: SQLite, PostgreSQL,
+MariaDB, and SQL Server (not officially supported). MariaDB (10.4 and later; 11.8 tested)
+completes the migrations through the same `mysql+...://` URLs. MySQL and MariaDB keep times
+to the second.
+
 #### PostgreSQL
 `export MAGE_DATABASE_CONNECTION_URL=postgresql+psycopg2://user:password@host:port/dbname`
 
