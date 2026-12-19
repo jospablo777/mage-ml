@@ -3,6 +3,7 @@ Exports that create the same table at once. Each checked that the table was not 
 ran CREATE TABLE, and every export but the first failed because the table already existed
 (L-222, as for MySQL, ClickHouse and SQL Server).
 """
+import re
 import threading
 
 import pandas as pd
@@ -10,7 +11,8 @@ import pandas as pd
 EXPORTS = 8
 
 
-def test_exports_that_create_one_table_at_once_all_write(db2_settings, db2_schema):
+def exports_at_once(db2_settings, db2_schema, if_exists, table):
+    """EXPORTS exports into table at once, with if_exists; their errors."""
     from mage_ai.io.db2 import Db2
 
     schema, connection = db2_schema
@@ -22,7 +24,7 @@ def test_exports_that_create_one_table_at_once_all_write(db2_settings, db2_schem
             with Db2(**db2_settings, schema=schema, verbose=False) as client:
                 frame = pd.DataFrame({'id': [number], 'who': [f'export {number}']})
                 barrier.wait(60)
-                client.export(frame, schema, 'made_at_once', if_exists='append', index=False)
+                client.export(frame, schema, table, if_exists=if_exists, index=False)
         except Exception as error:
             errors.append(f'{number}: {type(error).__name__}: {str(error)[:200]}')
 
@@ -32,7 +34,26 @@ def test_exports_that_create_one_table_at_once_all_write(db2_settings, db2_schem
     for thread in threads:
         thread.join(180)
 
+    return errors
+
+
+def test_exports_that_create_one_table_at_once_all_write(db2_settings, db2_schema):
+    errors = exports_at_once(db2_settings, db2_schema, 'append', 'made_at_once')
     assert errors == []
+    schema, connection = db2_schema
     with connection.cursor() as cursor:
         cursor.execute(f'SELECT id FROM {schema}.made_at_once ORDER BY id')
         assert [row[0] for row in cursor.fetchall()] == list(range(EXPORTS))
+
+
+def test_fail_exports_that_create_one_table_at_once_write_once(db2_settings, db2_schema):
+    """With if_exists='fail', one export creates the table and every other one fails:
+    a create that skipped an existing table let them all write (I-1110)."""
+    errors = exports_at_once(db2_settings, db2_schema, 'fail', 'made_once')
+    assert len(errors) == EXPORTS - 1, errors
+    assert all(re.search('already|exist', e, re.IGNORECASE) for e in errors), errors
+    schema, connection = db2_schema
+    with connection.cursor() as cursor:
+        cursor.execute(f'SELECT id FROM {schema}.made_once')
+        rows = cursor.fetchall()
+    assert len(rows) == 1, rows

@@ -288,6 +288,7 @@ class MSSQL(BaseSQL):
                 schema_name,
                 table_name,
                 unique_constraints=unique_constraints,
+                if_not_exists=policy != ExportWritePolicy.FAIL.value,
             ))
         native.write(buffer.getvalue(), f'{schema_name}.{table_name}', statements)
         return True
@@ -563,6 +564,10 @@ class MSSQL(BaseSQL):
         create = super().build_create_table_command(
             dtypes, schema_name, table_name, unique_constraints=unique_constraints, **kwargs,
         )
+        if not kwargs.get('if_not_exists', True):
+            # if_exists='fail': unguarded, so the second of two exports at once fails
+            # instead of writing too (I-1110).
+            return create
         return f'IF OBJECT_ID({_object_name(schema_name, table_name)}, N\'U\') IS NULL {create}'
 
     @classmethod

@@ -4,6 +4,7 @@ ran CREATE TABLE, and every export but the first failed because the table alread
 (L-222, as for MySQL and ClickHouse). Run on Babelfish; the SQL Server job runs it on
 Microsoft's engine too.
 """
+import re
 import threading
 
 import pandas as pd
@@ -13,7 +14,8 @@ from mage_ai.io.mssql import MSSQL
 EXPORTS = 8
 
 
-def test_exports_that_create_one_table_at_once_all_write(mssql_settings, mssql_schema):
+def exports_at_once(mssql_settings, mssql_schema, if_exists, table):
+    """EXPORTS exports into table at once, with if_exists; their errors."""
     schema, connection = mssql_schema
     barrier = threading.Barrier(EXPORTS)
     errors = []
@@ -24,7 +26,7 @@ def test_exports_that_create_one_table_at_once_all_write(mssql_settings, mssql_s
         try:
             frame = pd.DataFrame({'id': [number], 'who': [f'export {number}']})
             barrier.wait(30)
-            client.export(frame, schema, 'made_at_once', if_exists='append', index=False)
+            client.export(frame, schema, table, if_exists=if_exists, index=False)
         except Exception as error:
             errors.append(f'{number}: {type(error).__name__}: {str(error)[:200]}')
         finally:
@@ -36,7 +38,26 @@ def test_exports_that_create_one_table_at_once_all_write(mssql_settings, mssql_s
     for thread in threads:
         thread.join(120)
 
+    return errors
+
+
+def test_exports_that_create_one_table_at_once_all_write(mssql_settings, mssql_schema):
+    errors = exports_at_once(mssql_settings, mssql_schema, 'append', 'made_at_once')
     assert errors == []
+    schema, connection = mssql_schema
     with connection.cursor() as cursor:
         cursor.execute(f'SELECT id FROM {schema}.made_at_once ORDER BY id')
         assert [row[0] for row in cursor.fetchall()] == list(range(EXPORTS))
+
+
+def test_fail_exports_that_create_one_table_at_once_write_once(mssql_settings, mssql_schema):
+    """With if_exists='fail', one export creates the table and every other one fails:
+    a create that skipped an existing table let them all write (I-1110)."""
+    errors = exports_at_once(mssql_settings, mssql_schema, 'fail', 'made_once')
+    assert len(errors) == EXPORTS - 1, errors
+    assert all(re.search('already|exist', e, re.IGNORECASE) for e in errors), errors
+    schema, connection = mssql_schema
+    with connection.cursor() as cursor:
+        cursor.execute(f'SELECT id FROM {schema}.made_once')
+        rows = cursor.fetchall()
+    assert len(rows) == 1, rows
