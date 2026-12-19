@@ -11,6 +11,13 @@
   and default. Times stored before the upgrade keep their whole seconds. The migration
   rewrites each MageML table once, so on a large metadata database the first start after the
   upgrade takes longer (L-238).
+- A trigger in `triggers.yaml` that the database or the scheduler cannot take no longer stops
+  the others. The scheduler syncs every pipeline's triggers in one batch, and one refused
+  value (a cron such as `61 * * * *`, an `sla` of `10m`) failed it: no trigger change of any
+  pipeline reached the database while that trigger stayed. Such a trigger is now left out
+  and the scheduler log names it, its pipeline and the value; an `sla` given as text of
+  digits is read as seconds; unknown settings and `variables` that are not a mapping are
+  named too. Saving such a file in the editor is refused with the same message (L-249).
 
 ## MageML 0.9.5 (unreleased)
 

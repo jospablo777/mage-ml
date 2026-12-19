@@ -30,6 +30,8 @@ from mage_ai.data_preparation.models.triggers import (
     ScheduleInterval,
     ScheduleStatus,
     ScheduleType,
+    TriggerError,
+    check_trigger,
     get_triggers_by_pipeline_with_cache,
 )
 from mage_ai.data_preparation.repo_manager import get_repo_config
@@ -3058,6 +3060,13 @@ def sync_schedules(pipeline_uuids: List[str]):
             continue
         for pipeline_trigger in pipeline_triggers:
             if pipeline_trigger.envs and get_env() not in pipeline_trigger.envs:
+                continue
+            # One the database would refuse failed the whole batch, every pipeline's
+            # triggers with it (L-249): it is left out, and named.
+            try:
+                check_trigger(pipeline_trigger)
+            except TriggerError as error:
+                logger.error(f'{error} It is not synced from triggers.yaml.')
                 continue
 
             trigger_configs.append(pipeline_trigger)

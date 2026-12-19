@@ -1,0 +1,87 @@
+"""
+triggers.yaml to the database (sync_schedules), as the scheduler runs it on every pass.
+"""
+import os
+import time
+from datetime import datetime
+
+from mage_ai.data_preparation.models.pipeline import Pipeline
+from mage_ai.data_preparation.models.triggers import (
+    ScheduleStatus,
+    get_triggers_file_path,
+    load_trigger_configs,
+    triggers_cache,
+)
+from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+from mage_ai.orchestration.pipeline_scheduler_original import sync_schedules
+from mage_ai.tests.base_test import DBTestCase
+
+HOURLY = "  schedule_type: time\n  schedule_interval: '0 * * * *'\n  status: active\n"
+
+
+class TriggerSyncTest(DBTestCase):
+    def setUp(self):
+        super().setUp()
+        triggers_cache.clear()
+        self.addCleanup(triggers_cache.clear)
+
+    def pipeline(self, suffix=''):
+        pipeline = Pipeline.create(f'{self._testMethodName[:40]}{suffix}',
+                                   repo_path=self.repo_path)
+        self.addCleanup(pipeline.delete)
+        return pipeline
+
+    def write(self, pipeline, text, age=10):
+        """The file as an earlier edit left it: old enough for the cache to trust."""
+        path = get_triggers_file_path(pipeline.uuid)
+        with open(path, 'w') as f:
+            f.write(text)
+        past = time.time() - age
+        os.utime(path, (past, past))
+        return path
+
+    def schedules(self, pipeline):
+        return PipelineSchedule.query.filter_by(pipeline_uuid=pipeline.uuid).all()
+
+    def sync(self, *pipelines):
+        with self.assertLogs(level='DEBUG') as logs:
+            sync_schedules([p.uuid for p in pipelines])
+        return '\n'.join(logs.output)
+
+    def test_a_bad_trigger_in_one_file_does_not_stop_another_files(self):
+        """L-249: one batch for every file; a value the database refused failed it, and no
+        trigger change of any pipeline reached the database while it stayed."""
+        bad, good = self.pipeline('_a'), self.pipeline('_b')
+        self.write(bad, f"triggers:\n- name: cron\n{HOURLY.replace('0 * * * *', '61 * * * *')}"
+                        f"- name: sla\n{HOURLY}  sla: 10m\n"
+                        f"- name: setting\n{HOURLY}  settings:\n    timout: 60\n"
+                        f"- name: variables\n{HOURLY}  variables: [1, 2]\n")
+        self.write(good, f'triggers:\n- name: t\n{HOURLY}  sla: "600"\n'
+                         f"  start_time: '2030-01-01 06:00:00'\n"
+                         f'- name: day\n{HOURLY}  start_time: 2030-01-02\n')
+
+        logged = self.sync(bad, good)
+
+        self.assertEqual(
+            sorted((s.name, s.sla, s.start_time.replace(tzinfo=None))
+                   for s in self.schedules(good)),
+            [('day', None, datetime(2030, 1, 2)), ('t', 600, datetime(2030, 1, 1, 6))])
+        self.assertEqual(self.schedules(bad), [])
+        for name, words in (('cron', "'61 * * * *' is not a cron expression"),
+                            ('sla', "sla '10m' must be a number of seconds"),
+                            ('setting', "unexpected keyword argument 'timout'"),
+                            ('variables', 'variables must be a mapping')):
+            self.assertIn(f"Trigger {name!r} of pipeline {bad.uuid!r}", logged)
+            self.assertIn(words, logged)
+
+    def test_the_editor_refuses_a_file_the_scheduler_would_refuse(self):
+        from mage_ai.data_preparation.models.triggers import TriggerError
+
+        content = f"triggers:\n- name: t\n{HOURLY}  sla: 10m\n"
+        with self.assertRaises(Exception) as caught:
+            load_trigger_configs(content, pipeline_uuid='p', raise_exception=True)
+        self.assertIsInstance(caught.exception.__cause__, TriggerError)
+        self.assertEqual(
+            [t.status for t in load_trigger_configs(f'triggers:\n- name: t\n{HOURLY}',
+                                                    pipeline_uuid='p', raise_exception=True)],
+            [ScheduleStatus.ACTIVE])

@@ -1,8 +1,10 @@
+import copy
+import logging
 import os
 import time
 import traceback
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Dict, List, Optional
 
 import yaml
@@ -18,6 +20,8 @@ from mage_ai.shared.io import safe_write
 from mage_ai.shared.yaml import load_yaml
 
 TRIGGER_FILE_NAME = 'triggers.yaml'
+
+logger = logging.getLogger(__name__)
 
 
 class ScheduleStatus(StrEnum):
@@ -78,6 +82,8 @@ class SettingsConfig(BaseConfig):
         from mage_ai.shared.flags import flag
 
         config = dict(config or {})
+        # The editor's mark of a trigger with an invalid cron, not a setting.
+        config.pop('invalid_schedule_interval', None)
         for name in FLAG_SETTINGS:
             if name in config:
                 config[name] = flag(config[name], False, f'The {name} setting')
@@ -143,6 +149,62 @@ class Trigger(BaseConfig):
             status=self.status.value if self.status else self.status,
             variables=self.variables,
         )
+
+
+class TriggerError(ValueError):
+    """A trigger the scheduler cannot run as written, named with its pipeline."""
+
+
+def check_trigger(trigger: Trigger) -> Trigger:
+    """
+    Raises TriggerError, naming the trigger and the value, for what the database or the
+    scheduler would refuse: one such trigger failed the sync of every pipeline's triggers
+    (L-249). sla as text of digits becomes a number, start_time as ISO text or a date a
+    date and time.
+    """
+    def refuse(problem: str):
+        raise TriggerError(
+            f'Trigger {trigger.name!r} of pipeline {trigger.pipeline_uuid!r}: {problem}')
+
+    if (
+        trigger.schedule_type == ScheduleType.TIME
+        and trigger.schedule_interval
+        and trigger.schedule_interval not in [e.value for e in ScheduleInterval]
+        and not croniter.is_valid(trigger.schedule_interval)
+    ):
+        refuse(f'schedule_interval {trigger.schedule_interval!r} is not a cron expression '
+               f'(five fields, such as "0 6 * * *") or one of '
+               f'{", ".join(e.value for e in ScheduleInterval)}.')
+    start_time = trigger.start_time
+    if isinstance(start_time, str):
+        try:
+            start_time = datetime.fromisoformat(start_time.strip().replace('Z', '+00:00'))
+        except ValueError:
+            pass
+    elif isinstance(start_time, date) and not isinstance(start_time, datetime):
+        start_time = datetime(start_time.year, start_time.month, start_time.day)
+    if start_time is not None and not isinstance(start_time, datetime):
+        refuse(f'start_time {trigger.start_time!r} is not a date and time, such as '
+               '2026-01-01 06:00:00.')
+    trigger.start_time = start_time
+    sla = trigger.sla
+    if isinstance(sla, str) and sla.strip().isdigit():
+        sla = int(sla.strip())
+    if sla is not None and (isinstance(sla, bool) or not isinstance(sla, int) or sla < 0):
+        refuse(f'sla {trigger.sla!r} must be a number of seconds.')
+    trigger.sla = sla
+    if trigger.variables is not None and not isinstance(trigger.variables, dict):
+        refuse(f'variables must be a mapping of names to values, not {trigger.variables!r}.')
+    if trigger.settings is not None and not isinstance(trigger.settings, dict):
+        refuse(f'settings must be a mapping of names to values, not {trigger.settings!r}.')
+    try:
+        SettingsConfig.load(config=trigger.settings or {})
+    except TypeError as error:
+        known = ', '.join(SettingsConfig.__annotations__)
+        refuse(f'settings: {error}. Known settings: {known}.')
+    except ValueError as error:
+        refuse(str(error))
+    return trigger
 
 
 """
@@ -291,6 +353,9 @@ def build_triggers(
             trigger = Trigger.load(config=trigger_config)
             if trigger.repo_path is None:
                 trigger.repo_path = repo_path
+            if raise_exception:
+                # A file saved in the editor: refused as the scheduler would refuse it.
+                check_trigger(copy.copy(trigger))
 
             # Add flag to settings so frontend can detect triggers with invalid cron expressions
             if not trigger.has_valid_schedule_interval:
