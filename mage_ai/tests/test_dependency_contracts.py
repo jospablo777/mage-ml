@@ -92,7 +92,7 @@ class CliContractTest(unittest.TestCase):
              'verify-fusion',
              'project-export', 'project-import', 'help', 'logs', 'health', 'config',
              'status', 'doctor', 'completions', 'tui', 'upgrade-check', 'r',
-             'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden',
+             'rust', 'examples', 'export', 'service', 'data', 'workers', 'golden', 'db',
              'storage', 'feature-store', 'triggers', 'secrets', 'variables', 'backfills', 'runs',
              'pipelines', 'agents', 'outputs'],
         )
