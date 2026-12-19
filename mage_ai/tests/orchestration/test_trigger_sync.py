@@ -241,3 +241,63 @@ class TriggerSyncTest(DBTestCase):
         run.refresh()
         self.assertEqual(run.execution_date.replace(tzinfo=timezone.utc),
                          datetime(2030, 1, 1, 6, tzinfo=timezone.utc))
+
+    def test_a_trigger_gone_from_the_file_is_paused(self):
+        """L-255: the sync only created and updated: a trigger removed from triggers.yaml,
+        renamed there, or left out of this instance by its envs stayed active and kept
+        running. A trigger made in the UI only is not the file's to pause."""
+        pipeline = self.pipeline()
+        ui_only = PipelineSchedule.create(
+            name='ui_only', pipeline_uuid=pipeline.uuid, schedule_type='time',
+            schedule_interval='0 * * * *', status=ScheduleStatus.ACTIVE)
+        self.write(pipeline, f'triggers:\n- name: kept\n{HOURLY}- name: removed\n{HOURLY}'
+                             f'- name: old_name\n{HOURLY}- name: elsewhere\n{HOURLY}', age=20)
+        self.sync(pipeline)
+        self.write(pipeline, f'triggers:\n- name: kept\n{HOURLY}- name: new_name\n{HOURLY}'
+                             f'- name: elsewhere\n{HOURLY}  envs: [prod]\n', age=10)
+
+        logged = self.sync(pipeline)
+
+        found = {s.name: (s.status, s.in_code) for s in self.schedules(pipeline)}
+        self.assertEqual(found, {
+            'kept': (ScheduleStatus.ACTIVE, True),
+            'new_name': (ScheduleStatus.ACTIVE, True),
+            'removed': (ScheduleStatus.INACTIVE, False),
+            'old_name': (ScheduleStatus.INACTIVE, False),
+            'elsewhere': (ScheduleStatus.INACTIVE, False),
+            'ui_only': (ScheduleStatus.ACTIVE, None),
+        })
+        for name in ('removed', 'old_name', 'elsewhere'):
+            self.assertIn(f'Trigger {name!r} of pipeline {pipeline.uuid!r} is no longer in '
+                          'triggers.yaml for this instance: it is paused.', logged)
+        self.assertNotIn("'ui_only'", logged)
+        ui_only.refresh()
+
+        # Back in the file: the file's trigger again, as the file says.
+        self.write(pipeline, f'triggers:\n- name: kept\n{HOURLY}- name: removed\n{HOURLY}',
+                   age=5)
+        self.sync(pipeline)
+        [removed] = [s for s in self.schedules(pipeline) if s.name == 'removed']
+        removed.refresh()
+        self.assertEqual((removed.status, removed.in_code), (ScheduleStatus.ACTIVE, True))
+
+    def test_a_file_that_cannot_be_read_pauses_its_triggers_once(self):
+        pipeline = self.pipeline()
+        self.write(pipeline, f'triggers:\n- name: t\n{HOURLY}', age=30)
+        self.sync(pipeline)
+        self.write(pipeline, 'triggers:\n- name: t\n  schedule_type: [time\n', age=20)
+
+        logged = self.sync(pipeline)
+        again = self.sync(pipeline)
+
+        self.assertEqual([(s.status, s.in_code) for s in self.schedules(pipeline)],
+                         [(ScheduleStatus.INACTIVE, True)])
+        self.assertIn(f'The triggers.yaml of pipeline {pipeline.uuid!r} cannot be read', logged)
+        self.assertIn('Paused until it is fixed: t.', logged)
+        self.assertNotIn('cannot be read', again)
+
+        self.write(pipeline, f'triggers:\n- name: t\n{HOURLY}', age=10)
+        self.sync(pipeline)
+        [schedule] = self.schedules(pipeline)
+        schedule.refresh()
+        self.assertEqual(schedule.status, ScheduleStatus.ACTIVE)

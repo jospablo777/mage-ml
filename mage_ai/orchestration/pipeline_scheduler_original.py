@@ -34,6 +34,7 @@ from mage_ai.data_preparation.models.triggers import (
     check_trigger,
     get_triggers_by_pipeline_with_cache,
     get_triggers_file_path,
+    trigger_file_error,
     trigger_file_problems,
     triggers_cache,
 )
@@ -3086,6 +3087,46 @@ def _pause_unreadable_triggers(pipeline_uuid: str, unreadable: List) -> None:
         logger.error(f'{message} It is not synced from triggers.yaml.{paused}')
 
 
+def _code_triggers(pipeline_uuid: str):
+    return PipelineSchedule.repo_query.filter(
+        PipelineSchedule.pipeline_uuid == pipeline_uuid,
+        PipelineSchedule.in_code.is_(True),
+    )
+
+
+def _pause_code_triggers(pipeline_uuid: str, message: str) -> None:
+    """A triggers.yaml that cannot be read at all: its triggers are paused, as an entry
+    that cannot be read pauses its own (L-258), until the file is fixed."""
+    paused = []
+    for schedule in _code_triggers(pipeline_uuid).all():
+        if schedule.status == ScheduleStatus.ACTIVE:
+            schedule.update(status=ScheduleStatus.INACTIVE)
+            paused.append(schedule.name)
+    note = f' Paused until it is fixed: {", ".join(paused)}.' if paused else ''
+    logger.error(f'{message}{note}')
+
+
+def _pause_removed_triggers(pipeline_uuid: str, present) -> None:
+    """
+    A trigger read from triggers.yaml whose entry is gone (removed, renamed, or left out of
+    this instance by its envs) stayed active and kept running (L-255). It is paused and
+    becomes a trigger of the UI only: re-enabled there it stays, and an entry of its name
+    in the file makes it a trigger of the file again.
+    """
+    query = _code_triggers(pipeline_uuid)
+    if present:
+        query = query.filter(PipelineSchedule.name.notin_(present))
+    for schedule in query.all():
+        was = schedule.status
+        schedule.update(status=ScheduleStatus.INACTIVE, in_code=False)
+        if was == ScheduleStatus.ACTIVE:
+            logger.warning(
+                f'Trigger {schedule.name!r} of pipeline {pipeline_uuid!r} is no longer in '
+                'triggers.yaml for this instance: it is paused. Delete it in the UI to '
+                'remove it, or add it to the file again.'
+            )
+
+
 def sync_schedules(pipeline_uuids: List[str]):
     trigger_configs = []
     read = []
@@ -3101,6 +3142,14 @@ def sync_schedules(pipeline_uuids: List[str]):
             # No updates need to be made to database
             continue
         read.append(pipeline_uuid)
+        file_error = trigger_file_error(pipeline_uuid)
+        if file_error:
+            _pause_code_triggers(
+                pipeline_uuid,
+                f'The triggers.yaml of pipeline {pipeline_uuid!r} cannot be read: '
+                f'{file_error}.',
+            )
+            continue
         unreadable = trigger_file_problems(pipeline_uuid)
         here = [t for t in pipeline_triggers if not t.envs or get_env() in t.envs]
         # Two entries of one name each became a trigger, both active (L-252): which one
@@ -3123,6 +3172,10 @@ def sync_schedules(pipeline_uuids: List[str]):
 
             trigger_configs.append(pipeline_trigger)
         _pause_unreadable_triggers(pipeline_uuid, unreadable)
+        _pause_removed_triggers(
+            pipeline_uuid,
+            {t.name for t in here} | {name for name, _ in unreadable if name},
+        )
 
     try:
         PipelineSchedule.create_or_update_batch(trigger_configs)

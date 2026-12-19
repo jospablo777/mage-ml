@@ -70,6 +70,15 @@
 - An API trigger call whose `execution_date` is not a date and time gets an error (code 400)
   that names the value. It failed when the run was made, and the caller got a server
   error (L-262).
+- A trigger removed from `triggers.yaml` stops running. The sync only created and updated
+  triggers: one removed from the file, renamed there, or left out of an instance by a new
+  `envs` list stayed active and kept running. Such a trigger is now paused and the scheduler
+  log names it; it is not deleted, and its runs are kept. Triggers made in the UI only are
+  not touched: a migration adds `pipeline_schedule.in_code`, set by the sync on the triggers
+  it reads from a file. A trigger removed from its file before the upgrade is not known as
+  one and stays as it is. A `triggers.yaml` that cannot be read at all, such as one with a
+  YAML syntax error, is reported once per change instead of on every pass, and its triggers
+  are paused until it is fixed (L-255).
 
 ## MageML 0.9.5 (unreleased)
 

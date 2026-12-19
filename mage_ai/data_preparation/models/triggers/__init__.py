@@ -351,11 +351,27 @@ def get_triggers_by_pipeline_with_cache(
             'signature': signature,
             'stable': time.time_ns() - stat.st_mtime_ns > CACHE_SETTLE_NS,
         }
-    except Exception:
+    except Exception as error:
         traceback.print_exc()
         triggers = []
+        # Kept like a read, so a file that cannot be read is reported once per change, not
+        # on every pass; the sync leaves its triggers paused (L-255).
+        triggers_cache[trigger_file_path] = {
+            'error': str(error) or error.__class__.__name__,
+            'problems': [],
+            'signature': signature,
+            'stable': time.time_ns() - stat.st_mtime_ns > CACHE_SETTLE_NS,
+            'triggers': triggers,
+            'updated_at': trigger_file_updated_at,
+        }
 
     return triggers, False
+
+
+def trigger_file_error(pipeline_uuid: str, repo_path: str = None) -> Optional[str]:
+    """Why the pipeline's triggers.yaml, as last read, could not be read at all."""
+    path = get_triggers_file_path(pipeline_uuid, repo_path=repo_path)
+    return (triggers_cache.get(path) or {}).get('error')
 
 
 def get_triggers_by_pipeline(

@@ -141,6 +141,8 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
     repo_path = Column(String(255))
     settings = Column(JSON)
     global_data_product_uuid = Column(String(255), index=True, default=None)
+    # Read from triggers.yaml by the sync: paused when its entry is gone (L-255).
+    in_code = Column(Boolean, default=None)
 
     backfills = relationship('Backfill', back_populates='pipeline_schedule')
     pipeline_runs = relationship('PipelineRun', back_populates='pipeline_schedule')
@@ -449,10 +451,12 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
                 status=trigger_config.status,
                 token=trigger_config.token,
                 variables=trigger_config.variables,
+                in_code=True,
             )
 
             if existing_trigger:
                 if any([
+                    existing_trigger.in_code is not True,
                     existing_trigger.last_enabled_at != kwargs.get('last_enabled_at'),
                     existing_trigger.description != kwargs.get('description'),
                     existing_trigger.name != kwargs.get('name'),
