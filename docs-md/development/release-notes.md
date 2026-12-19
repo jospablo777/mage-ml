@@ -1,6 +1,12 @@
 # Release notes
 
-## MageML 0.9.5 (unreleased)
+## MageML 0.9.5 (2026-12-19)
+
+A fix release for 0.9.4 from the fifth round of the Linux test campaign: one misspelled
+trigger setting stopped a project's scheduler, quoted true/false settings meant the
+opposite, MySQL local infile and Db2 TLS settings read as text, `mage db copy` shifted
+times on PostgreSQL servers outside UTC, and long or merged column names broke exports.
+No schema change. Upgrading from 0.9.4: read the upgrade notes.
 
 ### Fixes
 
