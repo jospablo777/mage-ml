@@ -41,7 +41,11 @@ def after(*args, **kwargs):
 }
 
 async function run(page: Page, index: number) {
-  await page.locator('.monaco-editor .view-lines').nth(index).click();
+  // The editor's visible window, not its lines: a click goes to an element's center, and
+  // the lines of a block with a line longer than the editor is wide are wider than the
+  // window. Playwright scrolled the column sideways to reach their center, which then lay
+  // under the overview ruler or the file tree, and the click waited out the test (G1, I-1043).
+  await page.locator('.monaco-editor .overflow-guard').nth(index).click();
   await page.keyboard.press('ControlOrMeta+Enter');
 }
 
@@ -152,13 +156,10 @@ def die(*args, **kwargs):
 test('a kernel that stops taking runs says so and the next block runs', async ({ page }) => {
   // The kernel finishes the block, says it is idle, then stops (SIGSTOP a second later):
   // alive, and answering nothing, as kernels in CI were after an interrupt (I-939).
-  // Not reliable yet (I-942): here the stopped kernel sometimes exits with code 0 about
-  // 10 s later, and in CI the run sent after the new kernel started never reached it. The
-  // guard itself is covered by test_kernel_watch.py; the server logs each restart's steps.
-  // Freezing the kernel from inside it was not reliable in a browser run (I-942); the guard
-  // is tested against a real kernel frozen from outside in
+  // The run that never reached the new kernel (I-942) was the run helper's click, which
+  // never reached the editor (G1); 50 repeats of this spec passed once it clicks the
+  // editor's window. The guard is also tested against a kernel frozen from outside in
   // mage_ai/tests/server/test_kernel_watch_real.py.
-  test.fixme(true, 'I-942: covered by test_kernel_watch_real.py');
   test.setTimeout(240000);
   const uuid = await pipelineWith('ui_kernel_quiet', `
 import os
