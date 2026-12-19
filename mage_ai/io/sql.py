@@ -98,6 +98,10 @@ class BaseSQL(BaseSQLConnection):
     ) -> str:
         return f'CREATE SCHEMA IF NOT EXISTS {schema_name};'
 
+    def _create_table(self, cursor, query: str) -> None:
+        """Runs the CREATE TABLE statement of an export."""
+        cursor.execute(query)
+
     def build_create_table_command(
         self,
         dtypes: Mapping[str, str],
@@ -428,7 +432,7 @@ class BaseSQL(BaseSQLConnection):
                             overwrite_types=overwrite_types,
                             skip_semicolon_at_end=skip_semicolon_at_end,
                         )
-                        cur.execute(query)
+                        self._create_table(cur, query)
                     self.upload_dataframe(
                         cur,
                         df,

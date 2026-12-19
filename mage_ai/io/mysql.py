@@ -1,7 +1,9 @@
 import decimal
 import json
 import os
+import random
 import socket
+import time
 from typing import IO, Dict, List, Mapping, Union
 
 import numpy as np
@@ -9,8 +11,9 @@ import pandas as pd
 import polars as pl
 import pyarrow as pa
 import simplejson
-from mysql.connector import connect
+from mysql.connector import connect, errorcode
 from mysql.connector.cursor import MySQLCursor
+from mysql.connector.errors import DatabaseError
 from pandas import DataFrame, Series
 
 from mage_ai.io import mysql_types
@@ -21,6 +24,9 @@ from mage_ai.io.export_utils import PandasTypes, insert_rows, to_pandas_frame
 from mage_ai.io.sql import BaseSQL, strip_bound_comments
 from mage_ai.shared.parsers import encode_complex
 from mage_ai.shared.utils import clean_name
+
+# Tries of an export's CREATE TABLE IF NOT EXISTS that MySQL ends as a deadlock victim.
+CREATE_TABLE_TRIES = 5
 
 QUERY_ROW_LIMIT = 10_000_000
 # A UNIQUE key cannot cover a TEXT column. Text key columns are VARCHAR(255): 1,020 bytes
@@ -166,6 +172,19 @@ class MySQL(BaseSQL):
         if config[ConfigKey.MYSQL_SSL_CA]:
             conn_kwargs['ssl_ca'] = config[ConfigKey.MYSQL_SSL_CA]
         return cls(**conn_kwargs)
+
+    def _create_table(self, cursor, query: str) -> None:
+        # Creates of one table at once (CREATE TABLE IF NOT EXISTS, L-222) can end with
+        # "1213: Deadlock found": 3 rounds in 300 of 16 creates at once on MySQL 8.4, and
+        # once in CI. DDL commits what came before it, so the create alone runs again.
+        for attempt in range(1, CREATE_TABLE_TRIES + 1):
+            try:
+                cursor.execute(query)
+                return
+            except DatabaseError as error:
+                if error.errno != errorcode.ER_LOCK_DEADLOCK or attempt == CREATE_TABLE_TRIES:
+                    raise
+            time.sleep(random.uniform(0.01, 0.05) * attempt)
 
     def build_create_table_command(
         self,

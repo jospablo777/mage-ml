@@ -35,6 +35,8 @@ use crate::prelude::*;
 /// Placeholders MySQL accepts in one prepared statement.
 const MAX_PLACEHOLDERS: usize = 65_535;
 const MAX_BATCH_ROWS: usize = 5_000;
+/// Tries of a CREATE TABLE that MySQL ends as a deadlock victim (1213).
+const CREATE_TRIES: u32 = 5;
 /// The character set of binary strings and BLOBs.
 const BINARY_CHARSET: u16 = 63;
 /// TIME holds -838:59:59 to 838:59:59.
@@ -616,9 +618,10 @@ impl MySql {
             (true, WritePolicy::Fail) => bail!("Table {table} already exists"),
             (true, WritePolicy::Recreate) => {
                 self.execute(&format!("DROP TABLE {name}"))?;
-                self.create(frame, &name)?;
+                self.create(frame, &name, true)?;
             }
-            (false, _) => self.create(frame, &name)?,
+            // Fail keeps a plain CREATE TABLE, so a table made since the check fails it.
+            (false, policy) => self.create(frame, &name, policy != WritePolicy::Fail)?,
             (true, WritePolicy::Append | WritePolicy::Replace) => {}
         }
         let delete_first = exists && policy == WritePolicy::Replace;
@@ -675,7 +678,12 @@ impl MySql {
         Ok(frame.height() as u64)
     }
 
-    fn create(&mut self, frame: &DataFrame, name: &str) -> Result<()> {
+    /// Creates the table. Writers that found no table at once each created it, and every
+    /// one but the first failed with "1050: Table ... already exists": with
+    /// `if_not_exists` the others append to the table the first one made. Such creates can
+    /// end with "1213: Deadlock found" (3 rounds in 300 of 16 at once on MySQL 8.4); DDL
+    /// commits on its own, so the create alone runs again.
+    fn create(&mut self, frame: &DataFrame, name: &str, if_not_exists: bool) -> Result<()> {
         let fields: Vec<String> = frame
             .columns()
             .iter()
@@ -688,8 +696,23 @@ impl MySql {
                 ))
             })
             .collect::<Result<_>>()?;
-        self.execute(&format!("CREATE TABLE {name} ({})", fields.join(", ")))?;
-        Ok(())
+        let statement = format!(
+            "CREATE TABLE {}{name} ({})",
+            if if_not_exists { "IF NOT EXISTS " } else { "" },
+            fields.join(", ")
+        );
+        for attempt in 1..=CREATE_TRIES {
+            match self.conn.query_drop(&statement) {
+                Ok(()) => return Ok(()),
+                Err(mysql::Error::MySqlError(error))
+                    if error.code == 1213 && attempt < CREATE_TRIES =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20 * u64::from(attempt)));
+                }
+                Err(error) => bail!("MySQL could not run {statement}: {error}"),
+            }
+        }
+        unreachable!("the last try returns")
     }
 }
 
@@ -908,6 +931,43 @@ mod tests {
         .map(|(k, v)| (k.to_string(), v))
         .collect();
         Some(MySql::connect_settings(&settings).unwrap())
+    }
+
+    #[test]
+    fn live_writers_that_create_one_table_at_once_all_write() -> Result<()> {
+        // Each found no table and ran CREATE TABLE; all but the first failed with "1050:
+        // Table ... already exists". 16 writers, 20 rounds.
+        const WRITERS: u8 = 16;
+        let Some(mut client) = live() else {
+            return Ok(());
+        };
+        for round in 0..20 {
+            let table = format!("rust_at_once_{}_{round}", std::process::id());
+            client.execute(&format!("DROP TABLE IF EXISTS {table}"))?;
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(usize::from(WRITERS)));
+            let writers: Vec<_> = (0..WRITERS)
+                .map(|number| {
+                    let (barrier, table) = (barrier.clone(), table.clone());
+                    std::thread::spawn(move || -> Result<u64> {
+                        let mut writer = live().expect("MySQL");
+                        let frame =
+                            df!("id" => [i64::from(number)], "who" => [format!("w{number}")])?;
+                        barrier.wait();
+                        writer.write(&frame, &table, WritePolicy::Append)
+                    })
+                })
+                .collect();
+            for writer in writers {
+                writer.join().expect("writer thread")?;
+            }
+            let rows = client.query(&format!("SELECT COUNT(*) AS n FROM {table}"))?;
+            assert_eq!(
+                rows.column("n")?.cast(&DataType::Int64)?.i64()?.get(0),
+                Some(i64::from(WRITERS))
+            );
+            client.execute(&format!("DROP TABLE {table}"))?;
+        }
+        Ok(())
     }
 
     #[test]

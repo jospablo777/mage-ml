@@ -87,7 +87,9 @@
   Delta Lake and Iceberg catalogs. The export now creates
   the table (and Db2's schema) only if it is not there, and the others append to it; on
   SQL Server, exports that find no table wait for each other under an application lock
-  until the first one commits (L-222).
+  until the first one commits (L-222). On MySQL, such creates can end with "1213:
+  Deadlock found" (3 rounds in 300 of 16 at once); the export runs its create again. Rust
+  blocks' `MySql::write` had the same race and now creates the table the same way.
 
 ### Upgrade notes
 
