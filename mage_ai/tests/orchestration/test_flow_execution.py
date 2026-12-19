@@ -908,6 +908,39 @@ class FlowExecutionTest(DBTestCase):
         ]
         self.assertEqual(counts, [0, 0, 1])
 
+    def minute_trigger(self, name, settings):
+        return PipelineSchedule.create(
+            name=name, pipeline_uuid=self.pipeline.uuid, schedule_type=ScheduleType.TIME,
+            status=ScheduleStatus.ACTIVE, schedule_interval='* * * * *',
+            start_time=datetime(2026, 9, 10, 11, 0, tzinfo=timezone.utc), settings=settings,
+        )
+
+    def running_run(self, schedule):
+        """A run of the trigger from the minute before, still running."""
+        return PipelineRun.create(
+            pipeline_schedule_id=schedule.id, pipeline_uuid=self.pipeline.uuid,
+            execution_date=datetime(2026, 9, 10, 11, 59, tzinfo=timezone.utc),
+            status=PipelineRun.PipelineRunStatus.RUNNING,
+        )
+
+    @freeze_time('2026-09-10 12:00:10')
+    def test_a_misspelled_setting_fails_only_its_trigger(self):
+        """L-246: a trigger's settings were read before the per-trigger try, and an unknown
+        setting (a typo in triggers.yaml) raised there: the whole pass stopped, so no later
+        trigger was scheduled and no running run went on, on every pass."""
+        self.branched_flow()
+        typo = self.minute_trigger('typo', {'skip_if_previous_runing': True})
+        valid = self.minute_trigger('valid', {})
+        running = self.running_run(self.minute_trigger('other', {}))
+
+        with patch.object(PipelineScheduler, 'schedule') as schedule:
+            schedule_all()
+
+        self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=typo.id).count(), 0)
+        self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=valid.id).count(), 1)
+        # The pass reached the running runs after the triggers.
+        self.assertTrue(schedule.called, running)
+
     @freeze_time('2026-09-10 12:00:10')
     def test_time_trigger_runs_once_per_cron_interval(self):
         self.branched_flow()

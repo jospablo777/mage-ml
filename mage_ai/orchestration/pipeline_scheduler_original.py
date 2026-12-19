@@ -2647,13 +2647,17 @@ def _schedule_all():
                 lock.release_lock(lock_key)
                 continue
 
-            trigger_pipeline_run_limit = pipeline_schedule.get_settings().pipeline_run_limit
-            if trigger_pipeline_run_limit is None:
-                trigger_pipeline_run_limit = concurrency_config.pipeline_run_limit
-            if trigger_pipeline_run_limit is not None:
-                trigger_pipeline_run_limit = int(trigger_pipeline_run_limit)
-
             try:
+                # Inside the trigger's own try: settings that do not load (a misspelled
+                # setting, a value of the wrong kind) fail this trigger, logged by name, and
+                # the pass goes on with the others. Read before it, they stopped every pass
+                # (L-246).
+                trigger_pipeline_run_limit = pipeline_schedule.get_settings().pipeline_run_limit
+                if trigger_pipeline_run_limit is None:
+                    trigger_pipeline_run_limit = concurrency_config.pipeline_run_limit
+                if trigger_pipeline_run_limit is not None:
+                    trigger_pipeline_run_limit = int(trigger_pipeline_run_limit)
+
                 previous_runtimes = []
                 if pipeline_schedule.id in active_pipeline_schedule_ids_with_landing_time_enabled:
                     previous_pipeline_run = previous_pipeline_run_by_pipeline_schedule_id.get(

@@ -29,6 +29,12 @@
   case) now read as their boolean, unquoted true and false as before, and any other value
   stops the file with an error naming the setting. Settings: a release policy's
   `higher_is_better` and `fail_block`, a monitor's `fail_block` (L-244).
+- One trigger whose settings do not load no longer stops the scheduler. A trigger's
+  settings were read before the part of the pass that keeps one trigger's failure to
+  itself, so a misspelled setting in `triggers.yaml` (`skip_if_previous_runing`) stopped
+  every scheduler pass of the project: no trigger was scheduled and no running run went on,
+  the error repeating every 10 seconds. The trigger now fails alone, named in the scheduler
+  log, and the others are scheduled (L-246).
 
 ## MageML 0.9.4 (2026-12-19)
 
