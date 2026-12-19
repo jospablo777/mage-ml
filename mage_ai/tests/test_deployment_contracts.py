@@ -546,5 +546,98 @@ class DependencyUpdateTest(unittest.TestCase):
                 self.assertIn('/%s' % lockfile.parent.relative_to(REPO_ROOT), directories)
 
 
+class IntegrationPythonTest(unittest.TestCase):
+    """
+    CI's integration groups ran on Python 3.12 only. A weekly run, and one started by hand
+    before a release, runs them on 3.14; pushes stay on 3.12, where the cost pays (the
+    unit suite runs on both, and the release qualifies both).
+    """
+
+    def setUp(self):
+        self.workflow = yaml.safe_load(
+            (REPO_ROOT / '.github/workflows/build_and_test.yml').read_text(encoding='utf-8'))
+        self.triggers = self.workflow[True]
+
+    def test_a_weekly_run_and_a_run_by_hand_can_choose_314(self):
+        self.assertEqual(len(self.triggers['schedule']), 1)
+        choice = self.triggers['workflow_dispatch']['inputs']['integration_python']
+        self.assertEqual(choice['type'], 'choice')
+        self.assertEqual(choice['options'], ['3.12', '3.14'])
+        self.assertEqual(choice['default'], '3.12')
+
+    def test_the_integration_groups_take_that_python(self):
+        job = self.workflow['jobs']['integration']
+        setups = [step for step in job['steps']
+                  if 'actions/setup-python' in (step.get('uses') or '')]
+        self.assertEqual(len(setups), 1)
+        version = setups[0]['with']['python-version']
+        self.assertIn("github.event_name == 'schedule' && '3.14'", version)
+        self.assertIn('inputs.integration_python', version)
+        self.assertIn('3.14', job['name'])
+
+    def test_the_environment_is_built_and_checked_on_that_python(self):
+        # uv picks its interpreter by its own order (managed Pythons first), not the one
+        # setup-python put on PATH: a "(Python 3.14)" job could have run on 3.12.
+        steps = self.workflow['jobs']['integration']['steps']
+        names = [step.get('name') for step in steps]
+        setup = next(step for step in steps
+                     if 'actions/setup-python' in (step.get('uses') or ''))
+        python = setup['with']['python-version']
+        sync = steps[names.index('Install dependencies')]
+        self.assertEqual(sync['env']['UV_PYTHON'], python)
+        check = steps[names.index('The environment runs the chosen Python')]
+        self.assertEqual(check['env']['WANTED'], python)
+        self.assertIn('.venv/bin/python', check['run'])
+        self.assertLess(names.index('Install dependencies'),
+                        names.index('The environment runs the chosen Python'))
+
+    def test_pushes_keep_312_elsewhere(self):
+        for name, job in self.workflow['jobs'].items():
+            if name in ('integration', 'test_backend'):
+                continue
+            for step in job.get('steps', []):
+                if 'actions/setup-python' in (step.get('uses') or ''):
+                    with self.subTest(job=name):
+                        self.assertEqual(step['with']['python-version'], '3.12')
+
+
+class HelmChartTest(unittest.TestCase):
+    """
+    The documented Kubernetes path: upstream Mage's chart with a MageML image. The weekly
+    container validation installs the chart at the version the Helm page names, with the
+    image it built, and fails with the pods' logs when the server does not come up.
+    """
+
+    def setUp(self):
+        self.workflow = yaml.safe_load(
+            (REPO_ROOT / '.github/workflows/trivy.yml').read_text(encoding='utf-8'))
+        self.steps = self.workflow['jobs']['build']['steps']
+        self.step = next(step for step in self.steps
+                         if step.get('name') == "Upstream's Helm chart runs the image")
+
+    def test_the_tested_chart_version_is_the_documented_one(self):
+        version = self.step['env']['CHART_VERSION']
+        self.assertRegex(version, r'^\d+\.\d+\.\d+$')
+        page = (REPO_ROOT / 'docs/production/deploying-to-cloud/using-helm.mdx').read_text(
+            encoding='utf-8')
+        self.assertIn(f'--version {version}', page)
+        self.assertIn(f'chart version {version}', page)
+
+    def test_the_chart_runs_the_built_image_without_a_pull(self):
+        run = self.step['run']
+        self.assertIn('kind load docker-image', run)
+        self.assertIn('image.pullPolicy=Never', run)
+        self.assertIn('${{ github.sha }}', run)
+
+    def test_a_failed_rollout_prints_why(self):
+        run = self.step['run']
+        self.assertIn('kubectl rollout status', run)
+        self.assertIn('kubectl describe pods', run)
+        self.assertIn('--previous', run)
+        # A pod the liveness probe restarted came up late: a failure too.
+        self.assertIn('restartCount', run)
+        self.assertIn('/api/status', run)
+
+
 if __name__ == '__main__':
     unittest.main()

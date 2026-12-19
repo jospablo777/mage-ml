@@ -146,6 +146,28 @@ fn column_schema(column_type: &str) -> (Vec<&'static str>, Option<&'static str>,
     }
 }
 
+/// The scale of an exact column a decimal128 holds: `numeric(18,2)` and `decimal(10,2)
+/// unsigned` have 2. None without a declared precision (`numeric`) or with more digits
+/// than 38, which object store destinations write as text.
+fn exact_scale(column_type: &str) -> Option<u32> {
+    let inside = column_type.split_once('(')?.1.split_once(')')?.0;
+    let (precision, scale) = inside.split_once(',').unwrap_or((inside, "0"));
+    let precision: u32 = precision.trim().parse().ok()?;
+    let scale: u32 = scale.trim().parse().ok()?;
+    (precision <= 38 && scale <= precision).then_some(scale)
+}
+
+/// `multipleOf` for a scale, as tap-postgres writes it: 0.01 for 2, 1 for 0. It carries the
+/// scale to the destinations; a value of the column is always such a multiple (L-229 checks
+/// it as Python does). No `maximum`: a value of 16 nines rounds to the bound as a float.
+fn scale_step(scale: u32) -> PyValue {
+    if scale == 0 {
+        PyValue::Int("1".into())
+    } else {
+        PyValue::Float(format!("1e-{scale}").parse().unwrap_or(1.0))
+    }
+}
+
 /// A property as singer's `Schema.to_dict` writes it: properties, items, then minimum,
 /// format and type in its fixed order.
 fn property(
@@ -154,6 +176,7 @@ fn property(
     object: bool,
     minimum: bool,
     items: Option<PyValue>,
+    multiple_of: Option<PyValue>,
 ) -> PyValue {
     let mut fields = Vec::new();
     if object {
@@ -164,6 +187,9 @@ fn property(
     }
     if minimum {
         fields.push(("minimum".to_string(), PyValue::Int("0".into())));
+    }
+    if let Some(step) = multiple_of {
+        fields.push(("multipleOf".to_string(), step));
     }
     if let Some(format) = format {
         fields.push(("format".to_string(), PyValue::Str(format.into())));
@@ -193,8 +219,8 @@ fn entry(stream: &str, rows: &[&ColumnRow]) -> PyValue {
             types.push("array");
             let mut all = vec!["null"];
             all.extend(item_types);
-            let items = property(&all, item_format, false, false, None);
-            property(&types, None, false, false, Some(items))
+            let items = property(&all, item_format, false, false, None, None);
+            property(&types, None, false, false, Some(items), None)
         } else if column_type == "sql_variant" {
             // SQL Server's sql_variant holds a value of any base type: any value, a JSON
             // column in the destinations (SINGER_GAPS D1).
@@ -203,7 +229,11 @@ fn entry(stream: &str, rows: &[&ColumnRow]) -> PyValue {
             let (more, format, object) = column_schema(&column_type);
             types.extend(more);
             let minimum = types.contains(&"integer") && column_type.contains("unsigned");
-            property(&types, format, object, minimum, None)
+            let step = (format == Some(FORMAT_EXACT_NUMBER))
+                .then(|| exact_scale(&column_type))
+                .flatten()
+                .map(scale_step);
+            property(&types, format, object, minimum, None, step)
         };
         // A column a second row names again replaces its schema in place.
         match properties.iter_mut().find(|(n, _)| *n == row.name) {
@@ -455,7 +485,10 @@ mod tests {
             PyValue::Dict(pairs) => PyValue::Dict(
                 pairs
                     .into_iter()
-                    .filter(|(k, v)| !(k == "format" && v.as_str() == Some(FORMAT_EXACT_NUMBER)))
+                    .filter(|(k, v)| {
+                        !(k == "format" && v.as_str() == Some(FORMAT_EXACT_NUMBER)
+                            || k == "multipleOf")
+                    })
                     .map(|(k, v)| (k, without_exact_numbers(v)))
                     .collect(),
             ),
@@ -463,6 +496,49 @@ mod tests {
                 PyValue::List(items.into_iter().map(without_exact_numbers).collect())
             }
             other => other,
+        }
+    }
+
+    /// An exact column with a declared precision of 38 or fewer digits carries its scale
+    /// as `multipleOf`, where singer's `Schema.to_dict` puts it; one without a precision, or
+    /// with more digits, does not (object stores write it as text).
+    #[test]
+    fn exact_columns_carry_their_scale() {
+        let catalog = catalog(&[
+            row("t", "price", "numeric(18,2)"),
+            row("t", "units", "decimal(10,0) unsigned"),
+            row("t", "free", "numeric"),
+            row("t", "huge", "numeric(50,2)"),
+            row("t", "money", "decimal(19,4)"),
+        ]);
+        let properties = catalog.get("streams").and_then(|s| s.as_list()).unwrap()[0]
+            .get("schema")
+            .and_then(|s| s.get("properties"))
+            .cloned()
+            .unwrap();
+        for (name, schema) in [
+            (
+                "price",
+                r#"{"multipleOf": 0.01, "format": "decimal", "type": ["null", "number"]}"#,
+            ),
+            (
+                "units",
+                r#"{"multipleOf": 1, "format": "decimal", "type": ["null", "number"]}"#,
+            ),
+            (
+                "free",
+                r#"{"format": "decimal", "type": ["null", "number"]}"#,
+            ),
+            (
+                "huge",
+                r#"{"format": "decimal", "type": ["null", "number"]}"#,
+            ),
+            (
+                "money",
+                r#"{"multipleOf": 0.0001, "format": "decimal", "type": ["null", "number"]}"#,
+            ),
+        ] {
+            assert_eq!(properties.get(name).unwrap().dumps(), schema, "{name}");
         }
     }
 

@@ -1,3 +1,5 @@
+import random
+import time
 from typing import Dict, List, Mapping, Union
 
 import pandas as pd
@@ -52,6 +54,36 @@ class ConnectionWrapper(Connection):
         )
 
 
+
+
+
+# Appends to one Iceberg table at once: tries of one insert that lost a commit (L-223).
+ICEBERG_COMMIT_TRIES = 8
+
+
+def _lost_commit(error: Exception) -> bool:
+    """An Iceberg commit another commit beat: it wrote nothing. Not a commit whose outcome is
+    unknown, which may have landed and must not be made again."""
+    return (
+        getattr(error, 'error_name', None) == 'ICEBERG_COMMIT_ERROR'
+        and 'Failed to update table due to concurrent updates' in str(error)
+    )
+
+
+def _insert(run, statement: str) -> None:
+    """
+    Iceberg commits optimistically: an append that lost to another failed with
+    ICEBERG_COMMIT_ERROR, and its run failed (L-223). Made again after a short, growing
+    wait with jitter, at most ICEBERG_COMMIT_TRIES times.
+    """
+    for attempt in range(1, ICEBERG_COMMIT_TRIES + 1):
+        try:
+            run(statement)
+            return
+        except Exception as error:
+            if attempt == ICEBERG_COMMIT_TRIES or not _lost_commit(error):
+                raise
+            time.sleep(min(0.1 * 2 ** attempt, 3.0) * random.uniform(0.5, 1.0))
 
 
 class Trino(BaseSQL):
@@ -145,7 +177,9 @@ class Trino(BaseSQL):
             table_name,
         ])))
 
-        return f'CREATE TABLE {full_table_name} (' + ','.join(query) + ')'
+        # IF NOT EXISTS: exports that found no table at once each ran CREATE TABLE, and every
+        # one but the first failed with ALREADY_EXISTS (L-222); the others append to it.
+        return f'CREATE TABLE IF NOT EXISTS {full_table_name} (' + ','.join(query) + ')'
 
     @checks_row_limit
     def load(
@@ -420,12 +454,21 @@ class Trino(BaseSQL):
             create_types[name] = column_type
 
         if not existing:
-            run(self.build_create_table_command(
-                create_types,
-                None,
-                full_table_name,
-                auto_clean_name=False,
-            ))
+            try:
+                run(self.build_create_table_command(
+                    create_types,
+                    None,
+                    full_table_name,
+                    auto_clean_name=False,
+                ))
+            except Exception as error:
+                # Iceberg with a JDBC catalog does not hold to IF NOT EXISTS when another
+                # export creates the table at the same moment: its catalog's insert fails
+                # (GENERIC_INTERNAL_ERROR, a duplicate key). The table is there: append (L-222).
+                try:
+                    run(f'SELECT * FROM {full_table_name} LIMIT 0')
+                except Exception:
+                    raise error
 
         rows = df.itertuples(index=False, name=None)
         for statement in trino_types.insert_statements(
@@ -435,4 +478,4 @@ class Trino(BaseSQL):
             rows,
             self.QUERY_MAX_LENGTH,
         ):
-            run(statement)
+            _insert(run, statement)

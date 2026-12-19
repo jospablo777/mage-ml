@@ -190,7 +190,9 @@ class ClickHouse(BaseSQLDatabase):
     ):
         """
         CREATE TABLE for a frame. Tables used the Memory engine, which keeps data in RAM
-        only, so a restart of ClickHouse emptied them; they use MergeTree.
+        only, so a restart of ClickHouse emptied them; they use MergeTree. IF NOT EXISTS:
+        exports that found no table at once each ran CREATE TABLE, and every one but the
+        first failed with TABLE_ALREADY_EXISTS (L-222); the others append to its table.
         """
         db_dtypes = {column: self.get_type(df[column]) for column in df.columns}
         for column, column_type in (overwrite_types or {}).items():
@@ -201,7 +203,7 @@ class ClickHouse(BaseSQLDatabase):
             for column, column_type in db_dtypes.items()
         ]
         return (
-            f'CREATE TABLE {self._full_name(database, table_name)} ('
+            f'CREATE TABLE IF NOT EXISTS {self._full_name(database, table_name)} ('
             + ', '.join(fields)
             + f') ENGINE = {TABLE_ENGINE}'
         )

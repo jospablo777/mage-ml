@@ -158,6 +158,79 @@ class OutputsTest(WorkerTestCase):
         self.assertIs(type(back['placed_at'][0]), pd.Timestamp)
         self.assertEqual(back['placed_at'][0].nanosecond, 1)
 
+    def test_dates_beside_datetimes_keep_their_times(self):
+        """An object column of dates and datetimes went to Arrow, which made it a date column
+        from its first value: 2026-01-01T12:00:00+00:00 came back as 2026-01-01, its time
+        and zone dropped without an error (L-227)."""
+        import datetime
+
+        moment = datetime.datetime(2026, 1, 1, 12, tzinfo=datetime.timezone.utc)
+        frame = pd.DataFrame({'at': pd.Series([datetime.date(2026, 1, 1), moment, None],
+                                              dtype=object)})
+        back = worker.read_input(self.write(frame, 'dates_and_times'))
+        self.assertEqual(back['at'].tolist(), [datetime.date(2026, 1, 1), moment, None])
+
+    def test_named_zones_cross_as_named_zones(self):
+        """Times sent as ISO text came back in fixed offsets: America/New_York was UTC-05:00,
+        and a day after 2026-03-07 12:00 there was 12:00-05:00, across the change to
+        daylight saving time, where the block that made it would have 12:00-04:00 (L-228)."""
+        import datetime
+        import zoneinfo
+
+        import pytz
+
+        new_york, paris = zoneinfo.ZoneInfo('America/New_York'), zoneinfo.ZoneInfo('Europe/Paris')
+        columns = {
+            'zoneinfo': [datetime.datetime(2026, 3, 7, 12, tzinfo=new_york),
+                         datetime.datetime(2026, 3, 7, 12, tzinfo=paris), None],
+            'pytz': [pytz.timezone('America/New_York').localize(datetime.datetime(2026, 3, 7, 12)),
+                     pytz.timezone('Europe/Paris').localize(datetime.datetime(2026, 3, 7, 12)),
+                     None],
+            'timestamps': [pd.Timestamp('2026-03-07 12:00', tz='America/New_York'),
+                           pd.Timestamp('2026-03-07 12:00', tz='Europe/Paris'), None],
+        }
+        for name, values in columns.items():
+            with self.subTest(name):
+                frame = pd.DataFrame({'at': pd.Series(values, dtype=object)})
+                back = worker.read_input(self.write(frame, f'zones_{name}'))['at'].tolist()
+                self.assertEqual(back, values)
+                for sent, got in zip(values[:2], back[:2]):
+                    self.assertIs(type(got), type(sent))
+                    self.assertEqual(str(got.tzinfo), str(sent.tzinfo))
+                    later = got + datetime.timedelta(days=1)
+                    self.assertEqual(later.isoformat(),
+                                     (sent + datetime.timedelta(days=1)).isoformat())
+
+    def test_an_object_column_of_times_in_one_zone_stays_datetimes(self):
+        """An object column of datetime objects in one zone went to Arrow and came back as
+        Timestamps: a day later was 24 hours later, 13:00 across the change to daylight
+        saving time instead of 12:00 (L-228). Naive times stay naive."""
+        import datetime
+        import zoneinfo
+
+        new_york = zoneinfo.ZoneInfo('America/New_York')
+        for name, values in (
+            ('zoned', [datetime.datetime(2026, 3, 7, 12, tzinfo=new_york),
+                       datetime.datetime(2026, 7, 7, 12, tzinfo=new_york), None]),
+            ('naive', [datetime.datetime(2026, 3, 7, 12), datetime.datetime(1, 1, 1), None]),
+        ):
+            with self.subTest(name):
+                frame = pd.DataFrame({'at': pd.Series(values, dtype=object)})
+                record = self.write(frame, f'one_zone_{name}')
+                # Still a timestamp column in the file: other languages' blocks read times.
+                import pyarrow as pa
+                import pyarrow.ipc as ipc
+
+                with pa.memory_map(record['path']) as source:
+                    self.assertTrue(pa.types.is_timestamp(
+                        ipc.open_file(source).read_all().schema.field('at').type))
+                back = worker.read_input(record)['at']
+                self.assertEqual(back.dtype, object)
+                self.assertEqual(back.tolist(), values)
+                self.assertIs(type(back[0]), datetime.datetime)
+                self.assertEqual((back[0] + datetime.timedelta(days=1)).isoformat(),
+                                 (values[0] + datetime.timedelta(days=1)).isoformat())
+
     def test_ints_beside_floats_keep_each_value(self):
         frame = pd.DataFrame({'amount': pd.Series([1, 2.5, None], dtype=object)})
         back = worker.read_input(self.write(frame, 'numbers'))

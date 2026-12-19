@@ -579,6 +579,13 @@ impl Load<'_> {
 }
 
 impl Writer for SingerMssql {
+    /// Numbers come with every digit, for the table's DECIMAL columns: read as floats,
+    /// 1234567890123456.78 was stored as .80 and 9999999999999999.99 overflowed
+    /// DECIMAL(18, 2) (L-226). Both the INSERT statements and bulk load write the text.
+    fn exact_numbers(&self) -> bool {
+        true
+    }
+
     fn reconnect(&mut self) -> Result<(), SingerError> {
         self.conn = Some(self.handle.block_on(open(&self.settings))?);
         Ok(())

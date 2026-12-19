@@ -282,14 +282,24 @@ class Db2(BaseSQL):
             return cursor.fetchone() is not None
 
     def build_create_schema_command(self, schema_name: str) -> str:
-        # Db2 has no CREATE SCHEMA IF NOT EXISTS.
+        """
+        Db2 has no CREATE SCHEMA IF NOT EXISTS. A missing schema is created here, and
+        "already exists" (SQLSTATE 42710) is ignored: exports that found no schema at once
+        each ran CREATE SCHEMA, and every one but the first failed with SQL0601N (L-222).
+        Db2 rolls back only the failed statement. Not an inline block with a handler: each
+        one left a package in the schema, which then could not be dropped.
+        """
         with self.conn.cursor() as cursor:
             cursor.execute(
                 'SELECT 1 FROM SYSCAT.SCHEMATA WHERE SCHEMANAME = ?', (_stored_name(schema_name),),
             )
-            if cursor.fetchone() is not None:
-                return 'VALUES 1'
-        return f'CREATE SCHEMA {quote(schema_name)}'
+            if cursor.fetchone() is None:
+                try:
+                    cursor.execute(f'CREATE SCHEMA {quote(schema_name)}')
+                except Exception as error:
+                    if 'SQLSTATE=42710' not in str(error):
+                        raise
+        return 'VALUES 1'
 
     def build_create_table_command(
         self,
@@ -312,8 +322,10 @@ class Db2(BaseSQL):
         if unique:
             names = ', '.join(quote(c, case_sensitive) for c in unique)
             columns.append(f'UNIQUE ({names})')
+        # IF NOT EXISTS: exports that found no table at once each ran CREATE TABLE, and every
+        # one but the first failed with SQL0601N (L-222); the others append to its table.
         return (
-            f'CREATE TABLE {self._full_table_name(schema_name, table_name)} (\n    '
+            f'CREATE TABLE IF NOT EXISTS {self._full_table_name(schema_name, table_name)} (\n    '
             + ',\n    '.join(columns) + '\n)'
         )
 

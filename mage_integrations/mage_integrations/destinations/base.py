@@ -13,6 +13,7 @@ import fastjsonschema
 import singer
 import yaml
 
+from mage_integrations.destinations import exact_numbers
 from mage_integrations.destinations.constants import (
     COLUMN_TYPE_ARRAY,
     COLUMN_TYPE_OBJECT,
@@ -446,6 +447,14 @@ class Destination(ABC):
     def remove_duplicate_rows(self, row_data: List[Dict], stream: str) -> List[Dict]:
         return row_data
 
+    @property
+    def exact_numbers(self) -> bool:
+        """
+        Whether records keep the text of numbers a float cannot hold (ExactFloat), for
+        destinations that write exact columns with every digit.
+        """
+        return False
+
     def _process(self, input_buffer) -> None:
         batch_number = 0
         batches_by_stream = {}
@@ -455,12 +464,25 @@ class Destination(ABC):
 
         tags = dict()
 
+        exact_decode = json.JSONDecoder(parse_float=exact_numbers.parse_float).decode
+
+        def decoder():
+            # The exact parser costs about 0.15 µs a number: only for streams with exact columns.
+            if self.exact_numbers and any(
+                exact_numbers.exact_forms((schema or {}).get('properties'))
+                for schema in (self.schemas or {}).values()
+            ):
+                return exact_decode
+            return json.loads
+
+        decode = decoder()
+
         for line in self.__text_input(input_buffer):
             tags = dict()
             record_data = None
 
             try:
-                row = json.loads(line)
+                row = decode(line)
             except json.decoder.JSONDecodeError:
                 self.logger.info(f'Unable to parse: {line}', tags=tags)
                 continue
@@ -528,6 +550,7 @@ class Destination(ABC):
                     schema = row.get(KEY_SCHEMA)
                     tags.update(schema=schema)
                     self.process_schema(stream, schema, row, tags=tags)
+                    decode = decoder()
                 elif self.streams_from_catalog and stream in self.streams_from_catalog:
                     self.logger.info(
                         f'Schema for stream {stream} already exists from catalog JSON.',

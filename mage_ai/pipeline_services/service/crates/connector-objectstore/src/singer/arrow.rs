@@ -209,6 +209,17 @@ pub fn column(column: &Column) -> (Field, ArrayRef) {
             };
             (array.data_type().clone(), Arc::new(array))
         }
+        Data::Decimal(values, scale) => {
+            // decimal128(38, scale): every value a numeric(p <= 38, scale) column holds.
+            let scale_i8 = i8::try_from(*scale).unwrap_or(38);
+            let array = values
+                .iter()
+                .copied()
+                .collect::<arrow_array::Decimal128Array>()
+                .with_precision_and_scale(38, scale_i8)
+                .expect("a scale of at most 38");
+            (DataType::Decimal128(38, scale_i8), Arc::new(array))
+        }
     };
     (Field::new(&column.name, t, true), array)
 }

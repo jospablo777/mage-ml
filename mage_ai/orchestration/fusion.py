@@ -5,6 +5,7 @@ status, logs, retries and stored output. See docs/development/block-fusion.md.
 """
 import copy
 import gc
+import logging
 import os
 import sys
 import threading
@@ -15,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pytz
 from sqlalchemy import exists, func, select, update
+from sqlalchemy.exc import OperationalError
 
 from mage_ai.data_preparation.models.constants import (
     BlockLanguage,
@@ -31,6 +33,8 @@ from mage_ai.orchestration.trigger_rules import (
     decide,
     has_trigger_rule,
 )
+
+logger = logging.getLogger(__name__)
 
 BLOCK_FUSION_CHAINS = 'chains'
 
@@ -320,7 +324,51 @@ def claim_block_run(block_run_id: int, pipeline_run_id: int) -> Optional[int]:
 claim_first = claim_block_run
 
 
+# How long a stage keeps trying to record a block run's completion when the database is
+# locked or the connection drops: after its side effects, giving up runs the block again.
+COMPLETION_PATIENCE_SECONDS = 120
+
+
 def complete_and_claim(
+    completed_id: int,
+    next_id: Optional[int],
+    pipeline_run_id: int,
+    metrics: Optional[Dict] = None,
+    attempt: Optional[int] = None,
+) -> Tuple[bool, Optional[int]]:
+    """
+    _complete_and_claim, tried again while the database is locked (SQLite) or the connection
+    drops, for up to COMPLETION_PATIENCE_SECONDS. On SQLite the completion met "database is
+    locked" after the busy timeout and raised; the block run stayed RUNNING, the crash check
+    found no job, and a block that had exported ran again, writing its rows twice (L-224).
+    A retry after a write that did land records nothing: the block run is no longer RUNNING
+    in this attempt.
+    """
+    started = time.monotonic()
+    wait = 0.5
+    tries = 0
+    while True:
+        tries += 1
+        try:
+            return _complete_and_claim(completed_id, next_id, pipeline_run_id, metrics, attempt)
+        except OperationalError as error:
+            waited = time.monotonic() - started
+            if waited >= COMPLETION_PATIENCE_SECONDS:
+                logger.error(
+                    'BlockRun %s ran and its side effects are done, but its completion could '
+                    'not be recorded in %d s (%d tries): %s. If it runs again, it may repeat '
+                    'them (rows written twice).', completed_id, waited, tries, error,
+                )
+                raise
+            logger.warning(
+                'Recording the completion of BlockRun %s failed (try %d): %s. Trying again '
+                'in %.1f s.', completed_id, tries, error, wait,
+            )
+            time.sleep(wait)
+            wait = min(wait * 2, 10.0)
+
+
+def _complete_and_claim(
     completed_id: int,
     next_id: Optional[int],
     pipeline_run_id: int,

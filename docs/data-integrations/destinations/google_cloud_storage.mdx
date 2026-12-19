@@ -22,6 +22,7 @@ You must provide the following parameters when configuring GCS as a destination:
 | `file_type`                   | Format of the files to be written. Supported values: `parquet`, `csv`.                                                                                                | `parquet` or `csv`                            | ✅        |
 | `object_key_path`             | Relative path inside the bucket where files will be stored. Do **not** include `gs://`, bucket name, or table name.                                                   | `users/ds/20221225`                           | ✅        |
 | `date_partition_format`       | *(Optional)* Datetime format to use for partitioned folders. If `null`, partitioning will be skipped. Examples: `%Y%m%d`, `%Y%m%dT%H`.                                  | `null` or `%Y%m%d`                            | ❌        |
+| `exact_numbers`               | *(Optional)* Write exact columns (`format: decimal`) with every digit: Parquet decimals, CSV digits. `false` writes them as doubles, as before 0.9.4.                   | `true`                                        | ❌        |
 
 ---
 
@@ -34,7 +35,9 @@ You must provide the following parameters when configuring GCS as a destination:
 - Each batch is one file:
   `<object_key_path>/<table>/[<date_partition_format>/]<YYYYMMDD-HHMMSS-microseconds>-<8 hex>.<file_type>`.
 - Columns are typed as for [Amazon S3](/data-integrations/destinations/amazon_s3#columns),
-  except that `format: date-time` columns stay text.
+  except that `format: date-time` columns stay text. Exact numbers (`format: decimal`) keep
+  every digit, as described for
+  [Amazon S3](/data-integrations/destinations/amazon_s3#exact-numbers).
 
 ## The Rust destination
 

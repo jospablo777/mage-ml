@@ -56,7 +56,8 @@ class Db2StatementsTest(unittest.TestCase):
             unique_constraints=['id'],
         )
         self.assertEqual(sql, (
-            'CREATE TABLE shop.orders (\n    id BIGINT NOT NULL,\n    city VARCHAR(255),\n'
+            'CREATE TABLE IF NOT EXISTS shop.orders (\n    id BIGINT NOT NULL,\n'
+            '    city VARCHAR(255),\n'
             '    UNIQUE (id)\n)'
         ))
 
@@ -138,3 +139,44 @@ class Db2ConnectionTest(unittest.TestCase):
         self.assertNotIn('SECURITY', text)
         with self.assertRaises(ValueError):
             db2(**{ConfigKey.DB2_HOST: 'h;SECURITY=NONE'}).connection_string()
+
+
+class Db2SchemaCreationTest(unittest.TestCase):
+    """L-222: exports that found no schema at once each ran CREATE SCHEMA."""
+
+    def schema_command(self, found, create_error=None):
+        from unittest.mock import MagicMock, PropertyMock, patch
+
+        cursor = MagicMock()
+        cursor.fetchone.return_value = (1,) if found else None
+        executed = []
+
+        def execute(sql, params=None):
+            executed.append(sql)
+            if sql.startswith('CREATE SCHEMA') and create_error:
+                raise create_error
+
+        cursor.execute.side_effect = execute
+        connection = MagicMock()
+        connection.cursor.return_value.__enter__.return_value = cursor
+        with patch.object(Db2, 'conn', new_callable=PropertyMock, return_value=connection):
+            return db2().build_create_schema_command('shop'), executed
+
+    def test_a_missing_schema_is_created_once_and_nothing_is_left_to_run(self):
+        command, executed = self.schema_command(found=False)
+        self.assertEqual(command, 'VALUES 1')
+        self.assertEqual(executed[-1], 'CREATE SCHEMA shop')
+
+    def test_a_schema_another_export_made_meanwhile_is_used(self):
+        error = Exception('SQL0601N ... of type "SCHEMA" already exists.  SQLSTATE=42710')
+        command, _ = self.schema_command(found=False, create_error=error)
+        self.assertEqual(command, 'VALUES 1')
+
+    def test_another_failure_is_raised(self):
+        with self.assertRaisesRegex(Exception, '42501'):
+            self.schema_command(found=False, create_error=Exception('SQLSTATE=42501'))
+
+    def test_an_existing_schema_is_not_created(self):
+        command, executed = self.schema_command(found=True)
+        self.assertEqual(command, 'VALUES 1')
+        self.assertFalse(any(sql.startswith('CREATE SCHEMA') for sql in executed))

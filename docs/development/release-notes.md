@@ -34,6 +34,60 @@
   they used. `mage storage show` lists the records and `mage storage clean --area
   run_records` prunes them; they grew without bound before (a run a minute added 1,440
   manifests a day).
+- The S3 and Google Cloud Storage destinations keep every digit of a decimal or numeric
+  column. They wrote it as a double: 1234567890123456.78 became 1234567890123456.8.
+  Parquet files now store a column with a declared scale as `decimal(38, scale)` and one
+  without as text; CSV files get the digits. A table whose newest Parquet file has the
+  column as a double keeps writing doubles, so its files keep one type (L-231).
+- Discovery of MySQL, PostgreSQL and SQL Server tables on the engine declares the scale of a
+  decimal or numeric column of up to 38 digits as `multipleOf`: 0.01 for `numeric(18, 2)`,
+  1 for `decimal(10, 0)`, 0.0001 for SQL Server's `money`. The S3 and Google Cloud Storage
+  destinations write such a column as a decimal of that scale (L-231). A catalog saved
+  before keeps working; selecting its streams again adds the scale (L-230).
+- The engine's destinations accept a number that is a multiple of the schema's
+  `multipleOf`, as the Python destinations do. The check divided floats, and 0.07 / 0.01
+  is 7.000000000000001 as floats, so a record with 0.07 or 19.01 under `multipleOf: 0.01`
+  was refused. The check now divides the numbers' decimal digits, as fastjsonschema does
+  (L-229).
+- Times keep their named zones between workers. A column of times in several zones
+  crossed as text with fixed offsets: `America/New_York` came back as `UTC-05:00`, so a
+  day after 2026-03-07 12:00 there was 12:00-05:00 across the change to daylight saving
+  time, not 12:00-04:00. A column of `datetime` objects in one zone came back as pandas
+  Timestamps, whose day is 24 hours: 13:00 there. Each value now comes back in its zone,
+  as the object it was (`datetime` or Timestamp, zoneinfo or pytz); a one-zone column is
+  still a timestamp column for Rust and R blocks (L-228).
+- A worker passes a column of dates and datetimes with each value as it is: Arrow made it a
+  date column from its first value, so `2026-01-01T12:00:00+00:00` reached the next block
+  as `2026-01-01`, its time and zone dropped without an error (L-227).
+- The SQL Server destination writes numbers into a `DECIMAL` column of a table made
+  beforehand with every digit: records were read as 64-bit floats, so
+  `1234567890123456.78` was stored as `.80` and `9999999999999999.99` failed
+  `DECIMAL(18, 2)` with "numeric field overflow". Checked on Babelfish; on SQL Server the
+  same text goes through bulk load (L-226).
+- A run whose start meets a locked database (SQLite) or a dropped connection starts on a
+  later scheduler pass. It was failed for good, "The run did not start: OperationalError:
+  database is locked", and its data was not loaded. After 10 passes in a row with such an
+  error it fails with the reason, as other start errors do (L-225).
+- A block in a fused stage whose completion meets a locked database (SQLite) or a dropped
+  connection is recorded once the database answers, for up to 2 minutes. The record failed
+  after SQLite's 5 s wait: the block run stayed running, the scheduler found its process
+  gone, and the block ran again; an exporter wrote its rows twice, in 5 runs of 1,000
+  under heavy SQLite contention. Each retry is logged, and a completion that still cannot
+  be recorded says that a rerun of the block may repeat what it did (L-224).
+- Exports that append to one Iceberg table through Trino at once all land. Iceberg commits
+  optimistically, and an append that lost to another failed with `ICEBERG_COMMIT_ERROR`
+  "Failed to update table due to concurrent updates", which failed its run. Such a commit
+  wrote nothing, so the append is made again, up to 8 times with a short, growing wait. A
+  commit whose outcome Iceberg does not know is not made again (L-223).
+- MySQL, ClickHouse, SQL Server, Db2 and Trino exports that create the same table at once
+  all write their rows. Each found no table and ran `CREATE TABLE`, and every one but the
+  first failed with "Table ... already exists": eight MySQL exports at once failed seven
+  times in every round of twenty, six of eight on ClickHouse, seven of eight on SQL Server
+  (Babelfish), on Db2, where they failed on the new schema first, and on Trino's memory,
+  Delta Lake and Iceberg catalogs. The export now creates
+  the table (and Db2's schema) only if it is not there, and the others append to it; on
+  SQL Server, exports that find no table wait for each other under an application lock
+  until the first one commits (L-222).
 
 ### Upgrade notes
 
@@ -52,6 +106,12 @@
 - The first run recorded after the upgrade removes run records older than 30 days: runs
   that old can no longer be compared (`mage run-diff`) or reproduced. Set
   `MAGE_RUN_RECORDS_RETENTION_DAYS` higher, or to `0`, before upgrading to keep them.
+- Parquet files from the S3 and Google Cloud Storage destinations hold a new table's decimal
+  and numeric columns as `decimal(38, scale)`, or as text when the source declares no scale
+  (L-231). pandas reads them as `Decimal` objects, and adding a `Decimal` to a float raises
+  `TypeError`: convert with `astype(float)` where code needs floats. Tables that already
+  have files keep doubles. `exact_numbers: false` in the destination's config writes
+  doubles for every column.
 
 ## MageML 0.9.3 (2026-12-17)
 

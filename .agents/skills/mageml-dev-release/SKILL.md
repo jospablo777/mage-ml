@@ -32,8 +32,8 @@ for that version.
   python3 scripts/release/unchanged_sources.py previous.json
   ```
 
-- The install pages' pins (`mage-ml==X.Y.Z`) name the new version; a docs test fails until
-  they do.
+- The install pages' pins (`mage-ml==X.Y.Z`) name the new version after the notes' section
+  is dated; a docs test fails until they do.
 - Add the release's database head to `RELEASE_HEADS` in
   `mage_ai/tests/orchestration/db/migration_fixtures.py`, so later versions are tested to
   upgrade a database this one made.

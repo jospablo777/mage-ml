@@ -140,6 +140,12 @@ The integration tests run as seven jobs in parallel. "Integration" groups test M
 external tools; "MageML" groups test MageML's own pipelines. Each job starts only its
 services, and fails when one of its tests is skipped.
 
+They run on Python 3.12 on every push. On Mondays at 07:23 UTC a scheduled run of main runs
+them on Python 3.14, with "(Python 3.14)" in their names; a run started by hand (Actions,
+"Build and test", "Run workflow") can choose 3.14 for them too, for example before a
+release. The unit tests run on both versions on every push, and a release qualifies its
+installs on both.
+
 | Job | Tests | Services | R | Rust warm-up |
 | --- | --- | --- | --- | --- |
 | Integration: SQL databases | `postgres`, `mysql`, `clickhouse`, `trino`, `duckdb` | PostgreSQL, MySQL, ClickHouse, Trino (with MinIO) | No | Yes |

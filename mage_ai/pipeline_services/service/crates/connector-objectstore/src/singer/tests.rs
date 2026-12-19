@@ -273,3 +273,136 @@ fn settings_name_the_objects_as_python_does() {
     assert_eq!(posix_join(&["", "t", "f"]), "t/f");
     assert_eq!(posix_join(&["a/", "t"]), "a/t");
 }
+
+struct Lines(Vec<PyValue>);
+
+impl Records for Lines {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn record(&self, index: usize) -> Result<PyValue, SingerError> {
+        Ok(self.0[index].clone())
+    }
+}
+
+fn in_memory(
+    rt: &tokio::runtime::Runtime,
+    store: &Arc<dyn ObjectStore>,
+    extra: &str,
+) -> SingerObjects {
+    let config = PyValue::parse(&format!(
+        r#"{{"bucket": "lake", "object_key_path": "raw", "table": "t", "file_type": "parquet",
+            "aws_access_key_id": "k", "aws_secret_access_key": "s"{extra}}}"#
+    ))
+    .unwrap();
+    let mut objects =
+        SingerObjects::connect(rt.handle().clone(), Program::AmazonS3, &config).unwrap();
+    objects.store = store.clone();
+    objects
+}
+
+/// Column `p` of each Parquet file in the store, in name (time) order.
+fn p_columns(rt: &tokio::runtime::Runtime, store: &Arc<dyn ObjectStore>) -> Vec<ArrayRef> {
+    rt.block_on(async {
+        let mut metas = Vec::new();
+        let mut listed = store.list(None);
+        while let Some(meta) = listed.next().await {
+            metas.push(meta.unwrap());
+        }
+        metas.sort_by(|a, b| a.location.cmp(&b.location));
+        let mut columns = Vec::new();
+        for meta in metas {
+            let bytes = store
+                .get(&meta.location)
+                .await
+                .unwrap()
+                .bytes()
+                .await
+                .unwrap();
+            let Ok(reader) = ParquetRecordBatchReaderBuilder::try_new(bytes) else {
+                continue;
+            };
+            let batches: Vec<_> = reader.build().unwrap().map(Result::unwrap).collect();
+            columns.push(batches[0].column_by_name("p").unwrap().clone());
+        }
+        columns
+    })
+}
+
+#[test]
+fn exact_columns_keep_every_digit_and_a_dataset_keeps_its_type() {
+    use arrow_array::types::Decimal128Type;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let schema = PyValue::parse(
+        r#"{"properties": {"p": {"type": ["null", "number"], "format": "decimal",
+                                 "multipleOf": 0.01}}}"#,
+    )
+    .unwrap();
+    let stream = StreamSchema::new("s", schema, Vec::new(), None, 0);
+    let records = Lines(
+        ["1234567890123456.78", "0.075", "-0.075", "null"]
+            .iter()
+            .map(|p| PyValue::parse_exact(&format!(r#"{{"p": {p}}}"#)).unwrap())
+            .collect(),
+    );
+
+    let fresh: Arc<dyn ObjectStore> = Arc::new(object_store::memory::InMemory::new());
+    let mut objects = in_memory(&rt, &fresh, "");
+    assert!(objects.exact_numbers());
+    objects.write(&stream, &records, false, 1).unwrap();
+    let columns = p_columns(&rt, &fresh);
+    assert_eq!(columns[0].data_type(), &DataType::Decimal128(38, 2));
+    let decimals = columns[0].as_primitive::<Decimal128Type>();
+    let values: Vec<Option<String>> = (0..decimals.len())
+        .map(|i| decimals.is_valid(i).then(|| decimals.value_as_string(i)))
+        .collect();
+    assert_eq!(
+        values,
+        [
+            Some("1234567890123456.78".to_string()),
+            Some("0.08".to_string()),
+            Some("-0.08".to_string()),
+            None
+        ]
+    );
+    assert!(objects.take_warnings().is_empty());
+
+    // A dataset of doubles, written before 0.9.4 or with the opt-out, stays doubles.
+    let doubles: Arc<dyn ObjectStore> = Arc::new(object_store::memory::InMemory::new());
+    let mut before = in_memory(&rt, &doubles, r#", "exact_numbers": false"#);
+    assert!(!before.exact_numbers());
+    before.write(&stream, &records, false, 1).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    in_memory(&rt, &doubles, "")
+        .write(&stream, &records, false, 1)
+        .unwrap();
+    let columns = p_columns(&rt, &doubles);
+    assert_eq!(columns.len(), 2);
+    assert!(columns.iter().all(|c| c.data_type() == &DataType::Float64));
+
+    // A newest file that cannot be read: doubles, and a warning that says why.
+    let broken: Arc<dyn ObjectStore> = Arc::new(object_store::memory::InMemory::new());
+    rt.block_on(broken.put(
+        &Path::from("raw/t/old.parquet"),
+        PutPayload::from_static(b"this is not a Parquet file"),
+    ))
+    .unwrap();
+    let mut objects = in_memory(&rt, &broken, "");
+    objects.write(&stream, &records, false, 1).unwrap();
+    assert_eq!(p_columns(&rt, &broken)[0].data_type(), &DataType::Float64);
+    let warnings = objects.take_warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with(
+            "The files already under raw/t could not be read (raw/t/old.parquet: no Parquet \
+             footer): the exact columns p are written as float64"
+        ),
+        "{}",
+        warnings[0]
+    );
+    assert!(objects.take_warnings().is_empty());
+}

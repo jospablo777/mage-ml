@@ -31,6 +31,7 @@ import sys
 import time
 import traceback
 import types
+import zoneinfo
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from inspect import Parameter, signature
@@ -116,6 +117,8 @@ INT_COLUMNS_KEY = b'mageml.int_columns'
 ZONED_COLUMNS_KEY = b'mageml.zoned_columns'
 # Zoned columns of pandas Timestamps only, read back as Timestamps (nanoseconds kept).
 ZONED_TIMESTAMP_COLUMNS_KEY = b'mageml.zoned_timestamp_columns'
+# Object columns of datetime objects in one zone: read back as datetime objects (L-228).
+DATETIME_OBJECT_COLUMNS_KEY = b'mageml.datetime_object_columns'
 _PLAIN = (bool, int, float, str, type(None))
 
 
@@ -142,12 +145,13 @@ def _python_objects(frame) -> Tuple[bool, Dict[bytes, List[int]]]:
 
     kinds = (dict, tuple, set, uuid.UUID)
     marked: Dict[bytes, List[int]] = {LIST_COLUMNS_KEY: [], INT_COLUMNS_KEY: [],
-                                      ZONED_COLUMNS_KEY: [], ZONED_TIMESTAMP_COLUMNS_KEY: []}
+                                      ZONED_COLUMNS_KEY: [], ZONED_TIMESTAMP_COLUMNS_KEY: [],
+                                      DATETIME_OBJECT_COLUMNS_KEY: []}
     for position, dtype in enumerate(frame.dtypes):
         if not pd.api.types.is_object_dtype(dtype):
             continue
         has_list = False
-        present = ints = floats = times = timestamps = 0
+        present = ints = floats = times = timestamps = dates = 0
         zones = set()
         for item in frame.iloc[:, position].array:
             if isinstance(item, kinds):
@@ -172,18 +176,71 @@ def _python_objects(frame) -> Tuple[bool, Dict[bytes, List[int]]]:
                 times += 1
                 timestamps += isinstance(item, pd.Timestamp)
                 zones.add(str(item.tzinfo))
+            elif isinstance(item, date):
+                dates += 1
         if has_list:
             marked[LIST_COLUMNS_KEY].append(position)
         elif ints and floats:
             # Arrow makes the column floats: 1 would come back as 1.0.
             return True, {}
+        elif dates and times:
+            # Arrow makes the column dates from its first value: a datetime lost its time
+            # and zone without an error (L-227).
+            return True, {}
         elif present and ints == present:
             marked[INT_COLUMNS_KEY].append(position)
         elif present and times == present and len(zones) > 1:
+            # Several zones: Arrow read them back in the first (I-1052). Sent as text, each
+            # with its zone's name (L-228).
             marked[ZONED_COLUMNS_KEY].append(position)
             if timestamps == present:
                 marked[ZONED_TIMESTAMP_COLUMNS_KEY].append(position)
+        elif present and times == present and timestamps < present:
+            # datetime objects in one zone (or none) stay an Arrow timestamp column, which
+            # other languages' blocks read as times; Python reads them back as datetime
+            # objects: as Timestamps, a day after them was 24 hours across a change of
+            # daylight saving (L-228).
+            marked[DATETIME_OBJECT_COLUMNS_KEY].append(position)
     return False, marked
+
+
+def _zone_name(tzinfo) -> Optional[str]:
+    """A named zone as zoneinfo:America/New_York or pytz:America/New_York; None for a fixed
+    offset or no zone, which ISO text keeps."""
+    key = getattr(tzinfo, 'key', None)
+    if isinstance(key, str):
+        return f'zoneinfo:{key}'
+    zone = getattr(tzinfo, 'zone', None)
+    if isinstance(zone, str) and type(tzinfo).__module__.startswith('pytz'):
+        return f'pytz:{zone}'
+    return None
+
+
+def _time_text(value) -> str:
+    """A time as ISO text, with its zone's name in brackets (as RFC 9557 does): the offset
+    alone lost the zone's changes of daylight saving (L-228)."""
+    text = value.isoformat()
+    zone = _zone_name(value.tzinfo)
+    return f'{text}[{zone}]' if zone else text
+
+
+def _time_from_text(text: str, parse):
+    """_time_text's value back, in its named zone when the text names one."""
+    if not text.endswith(']'):
+        return parse(text)
+    text, zone = text[:-1].split('[', 1)
+    value = parse(text)
+    kind, key = zone.split(':', 1)
+    if kind == 'pytz':
+        try:
+            import pytz
+
+            tz = pytz.timezone(key)
+        except Exception:
+            tz = zoneinfo.ZoneInfo(key)
+    else:
+        tz = zoneinfo.ZoneInfo(key)
+    return value.tz_convert(tz) if hasattr(value, 'tz_convert') else value.astimezone(tz)
 
 
 def _python_lists(value):
@@ -304,7 +361,7 @@ def write_output(value: Any, directory: str, index: int) -> Dict:
                 for position in marked[ZONED_COLUMNS_KEY]:
                     column = frame.iloc[:, position]
                     frame.isetitem(position, column.__class__(
-                        [None if v is None or v != v else v.isoformat() for v in column.array],
+                        [None if v is None or v != v else _time_text(v) for v in column.array],
                         index=column.index, name=column.name, dtype=object,
                     ))
             table = pa_module.Table.from_pandas(frame, preserve_index=None)
@@ -570,7 +627,15 @@ def read_input(record: Dict) -> Any:
 
             parse = pandas.Timestamp
         frame.isetitem(position, column.__class__(
-            [None if v is None else parse(v) for v in table.column(position).to_pylist()],
+            [None if v is None else _time_from_text(v, parse)
+             for v in table.column(position).to_pylist()],
+            index=column.index, name=column.name, dtype=object,
+        ))
+    for position in json.loads(metadata.get(DATETIME_OBJECT_COLUMNS_KEY) or b'[]'):
+        column = frame.iloc[:, position]
+        # From Arrow's timestamps: nulls are NaT, which equals nothing, itself included.
+        frame.isetitem(position, column.__class__(
+            [None if v is None or v != v else v.to_pydatetime() for v in column.array],
             index=column.index, name=column.name, dtype=object,
         ))
     freq = metadata.get(INDEX_FREQ_KEY)

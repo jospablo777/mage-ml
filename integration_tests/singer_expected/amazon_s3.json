@@ -1,4 +1,343 @@
 {
+ "exact_after_doubles": {
+  "files": [
+   {
+    "contents": {
+     "columns": [
+      "pyarrow.Field<id: int64>",
+      "pyarrow.Field<price: double>",
+      "pyarrow.Field<units: large_string>",
+      "pyarrow.Field<ratio: double>",
+      "pyarrow.Field<plain: double>"
+     ],
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [
+       {
+        "field_name": null,
+        "metadata": {
+         "encoding": "UTF-8"
+        },
+        "name": null,
+        "numpy_type": "str",
+        "pandas_type": "unicode"
+       }
+      ],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "Int64",
+        "pandas_type": "int64"
+       },
+       {
+        "field_name": "price",
+        "metadata": null,
+        "name": "price",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       },
+       {
+        "field_name": "units",
+        "metadata": null,
+        "name": "units",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "ratio",
+        "metadata": null,
+        "name": "ratio",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       },
+       {
+        "field_name": "plain",
+        "metadata": null,
+        "name": "plain",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       }
+      ],
+      "index_columns": [
+       {
+        "kind": "range",
+        "name": null,
+        "start": 0,
+        "step": 1,
+        "stop": 3
+       }
+      ]
+     },
+     "rows": [
+      {
+       "id": 1,
+       "plain": 1234567890123456.8,
+       "price": 1234567890123456.8,
+       "ratio": 1.2345678901234567e+19,
+       "units": "12345678901234567890"
+      },
+      {
+       "id": 2,
+       "plain": 0.1,
+       "price": 0.07,
+       "ratio": 1e+16,
+       "units": "5"
+      },
+      {
+       "id": 3,
+       "plain": null,
+       "price": null,
+       "ratio": null,
+       "units": null
+      }
+     ]
+    },
+    "folder": "doubles"
+   },
+   {
+    "contents": {
+     "columns": [
+      "pyarrow.Field<id: int64>",
+      "pyarrow.Field<price: double>",
+      "pyarrow.Field<units: large_string>",
+      "pyarrow.Field<ratio: double>",
+      "pyarrow.Field<plain: double>"
+     ],
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [
+       {
+        "field_name": null,
+        "metadata": {
+         "encoding": "UTF-8"
+        },
+        "name": null,
+        "numpy_type": "str",
+        "pandas_type": "unicode"
+       }
+      ],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "Int64",
+        "pandas_type": "int64"
+       },
+       {
+        "field_name": "price",
+        "metadata": null,
+        "name": "price",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       },
+       {
+        "field_name": "units",
+        "metadata": null,
+        "name": "units",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "ratio",
+        "metadata": null,
+        "name": "ratio",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       },
+       {
+        "field_name": "plain",
+        "metadata": null,
+        "name": "plain",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       }
+      ],
+      "index_columns": [
+       {
+        "kind": "range",
+        "name": null,
+        "start": 0,
+        "step": 1,
+        "stop": 3
+       }
+      ]
+     },
+     "rows": [
+      {
+       "id": 1,
+       "plain": 1234567890123456.8,
+       "price": 1234567890123456.8,
+       "ratio": 1.2345678901234567e+19,
+       "units": "12345678901234567890"
+      },
+      {
+       "id": 2,
+       "plain": 0.1,
+       "price": 0.07,
+       "ratio": 1e+16,
+       "units": "5"
+      },
+      {
+       "id": 3,
+       "plain": null,
+       "price": null,
+       "ratio": null,
+       "units": null
+      }
+     ]
+    },
+    "folder": "doubles"
+   }
+  ],
+  "state": null
+ },
+ "exact_csv": {
+  "files": [
+   {
+    "contents": [
+     [
+      "id",
+      "price",
+      "units",
+      "ratio",
+      "plain"
+     ],
+     [
+      "1",
+      "1234567890123456.78",
+      "12345678901234567890",
+      "12345678901234567890.123456789",
+      "1234567890123456.8"
+     ],
+     [
+      "2",
+      "0.07",
+      "5",
+      "1e+16",
+      "0.1"
+     ],
+     [
+      "3",
+      "",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "folder": "exact"
+   }
+  ],
+  "state": null
+ },
+ "exact_parquet": {
+  "files": [
+   {
+    "contents": {
+     "columns": [
+      "pyarrow.Field<id: int64>",
+      "pyarrow.Field<price: decimal128(38, 2)>",
+      "pyarrow.Field<units: decimal128(38, 0)>",
+      "pyarrow.Field<ratio: large_string>",
+      "pyarrow.Field<plain: double>"
+     ],
+     "pandas": {
+      "attributes": {},
+      "column_indexes": [
+       {
+        "field_name": null,
+        "metadata": {
+         "encoding": "UTF-8"
+        },
+        "name": null,
+        "numpy_type": "str",
+        "pandas_type": "unicode"
+       }
+      ],
+      "columns": [
+       {
+        "field_name": "id",
+        "metadata": null,
+        "name": "id",
+        "numpy_type": "Int64",
+        "pandas_type": "int64"
+       },
+       {
+        "field_name": "price",
+        "metadata": {
+         "precision": 38,
+         "scale": 2
+        },
+        "name": "price",
+        "numpy_type": "object",
+        "pandas_type": "decimal"
+       },
+       {
+        "field_name": "units",
+        "metadata": {
+         "precision": 38,
+         "scale": 0
+        },
+        "name": "units",
+        "numpy_type": "object",
+        "pandas_type": "decimal"
+       },
+       {
+        "field_name": "ratio",
+        "metadata": null,
+        "name": "ratio",
+        "numpy_type": "str",
+        "pandas_type": "object"
+       },
+       {
+        "field_name": "plain",
+        "metadata": null,
+        "name": "plain",
+        "numpy_type": "float64",
+        "pandas_type": "float64"
+       }
+      ],
+      "index_columns": [
+       {
+        "kind": "range",
+        "name": null,
+        "start": 0,
+        "step": 1,
+        "stop": 3
+       }
+      ]
+     },
+     "rows": [
+      {
+       "id": 1,
+       "plain": 1234567890123456.8,
+       "price": "1234567890123456.78",
+       "ratio": "12345678901234567890.123456789",
+       "units": "12345678901234567890"
+      },
+      {
+       "id": 2,
+       "plain": 0.1,
+       "price": "0.07",
+       "ratio": "1e+16",
+       "units": "5"
+      },
+      {
+       "id": 3,
+       "plain": null,
+       "price": null,
+       "ratio": null,
+       "units": null
+      }
+     ]
+    },
+    "folder": "exact"
+   }
+  ],
+  "state": null
+ },
  "many_csv": {
   "files": [
    {

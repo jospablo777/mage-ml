@@ -357,6 +357,12 @@ pub struct SingerObjects {
     settings: Settings,
     store: Arc<dyn ObjectStore>,
     config: PyValue,
+    /// Whether exact columns keep every digit: on unless the config's `exact_numbers` is
+    /// false. They were float64, so 1234567890123456.78 was 1234567890123456.8.
+    exact_numbers: bool,
+    /// Each stream's exact columns as this run writes them, decided at its first batch.
+    exact: std::collections::HashMap<String, mage_singer::pandas::ExactColumns>,
+    warnings: Vec<String>,
 }
 
 impl SingerObjects {
@@ -372,6 +378,141 @@ impl SingerObjects {
             settings,
             store,
             config: config.clone(),
+            exact_numbers: config.get("exact_numbers") != Some(&PyValue::Bool(false)),
+            exact: std::collections::HashMap::new(),
+            warnings: Vec::new(),
+        })
+    }
+
+    /// How the stream's exact columns are written in this run: decimal(38, scale) with a
+    /// declared scale, text without one. A dataset whose newest Parquet file has a column
+    /// as a double keeps it a double (and a decimal or text column its type): files of
+    /// mixed types fail readers that merge schemas. A newest file that cannot be read keeps
+    /// every exact column a double for the run, with a warning naming why.
+    fn exact_columns(&mut self, stream: &StreamSchema) -> mage_singer::pandas::ExactColumns {
+        use mage_singer::pandas::{Exact, exact_form};
+        if let Some(found) = self.exact.get(&stream.name) {
+            return found.clone();
+        }
+        let mut forms = mage_singer::pandas::ExactColumns::new();
+        if self.exact_numbers
+            && let Some(PyValue::Dict(properties)) = stream.schema.get("properties")
+        {
+            for (name, property) in properties {
+                if let Some(form) = exact_form(property) {
+                    forms.insert(name.clone(), form);
+                }
+            }
+        }
+        if !forms.is_empty() && self.settings.file_type == FileType::Parquet {
+            match self.existing_types() {
+                Ok(None) => {}
+                Ok(Some(types)) => {
+                    for (name, form) in &mut forms {
+                        match types.get(name) {
+                            Some(
+                                arrow_schema::DataType::Float64
+                                | arrow_schema::DataType::Float32
+                                | arrow_schema::DataType::Float16,
+                            ) => *form = Exact::Float,
+                            Some(arrow_schema::DataType::Decimal128(_, scale))
+                                if u8::try_from(*scale).is_ok() =>
+                            {
+                                *form = Exact::Decimal(u8::try_from(*scale).unwrap_or(0));
+                            }
+                            Some(
+                                arrow_schema::DataType::Utf8 | arrow_schema::DataType::LargeUtf8,
+                            ) => *form = Exact::Text,
+                            _ => {}
+                        }
+                    }
+                }
+                Err(reason) => {
+                    let mut names: Vec<&String> = forms.keys().collect();
+                    names.sort();
+                    self.warnings.push(format!(
+                        "The files already under {} could not be read ({reason}): the exact \
+                         columns {} are written as float64 in this run, as before 0.9.4. \
+                         Give the destination read access to the files, or set exact_numbers: \
+                         false to keep float64.",
+                        self.settings.prefix,
+                        names
+                            .iter()
+                            .map(|n| n.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                    for form in forms.values_mut() {
+                        *form = Exact::Float;
+                    }
+                }
+            }
+        }
+        self.exact.insert(stream.name.clone(), forms.clone());
+        forms
+    }
+
+    /// The column types of the newest Parquet file under the stream's prefix, from its
+    /// footer (two ranged reads); None when there is none.
+    fn existing_types(
+        &self,
+    ) -> Result<Option<std::collections::HashMap<String, arrow_schema::DataType>>, String> {
+        let prefix = Path::from(self.settings.prefix.as_str());
+        let store = self.store.clone();
+        self.handle.block_on(async move {
+            let mut newest: Option<object_store::ObjectMeta> = None;
+            let mut listed = store.list(Some(&prefix));
+            while let Some(item) = listed.next().await {
+                let meta = item.map_err(|e| format!("listing: {e}"))?;
+                if !meta.location.as_ref().ends_with(".parquet") {
+                    continue;
+                }
+                if newest
+                    .as_ref()
+                    .is_none_or(|n| meta.last_modified > n.last_modified)
+                {
+                    newest = Some(meta);
+                }
+            }
+            let Some(meta) = newest else {
+                return Ok(None);
+            };
+            let location = meta.location.clone();
+            let size = meta.size;
+            let broken = |why: &str| format!("{location}: {why}");
+            if size < 12 {
+                return Err(broken("too short to be Parquet"));
+            }
+            let tail = store
+                .get_range(&location, (size - 8)..size)
+                .await
+                .map_err(|e| broken(&e.to_string()))?;
+            if tail.len() != 8 || &tail[4..8] != b"PAR1" {
+                return Err(broken("no Parquet footer"));
+            }
+            let length = u64::from(u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]));
+            if length + 8 > size {
+                return Err(broken("a footer longer than the file"));
+            }
+            let footer = store
+                .get_range(&location, (size - 8 - length)..(size - 8))
+                .await
+                .map_err(|e| broken(&e.to_string()))?;
+            let metadata = parquet::file::metadata::ParquetMetaDataReader::decode_metadata(&footer)
+                .map_err(|e| broken(&e.to_string()))?;
+            let file = metadata.file_metadata();
+            let schema = parquet::arrow::parquet_to_arrow_schema(
+                file.schema_descr(),
+                file.key_value_metadata(),
+            )
+            .map_err(|e| broken(&e.to_string()))?;
+            Ok(Some(
+                schema
+                    .fields()
+                    .iter()
+                    .map(|f| (f.name().clone(), f.data_type().clone()))
+                    .collect(),
+            ))
         })
     }
 
@@ -413,6 +554,7 @@ impl SingerObjects {
 fn collect(
     records: &dyn Records,
     properties: Option<&PyValue>,
+    exact: &mage_singer::pandas::ExactColumns,
 ) -> Result<Vec<mage_singer::pandas::Column>, SingerError> {
     let workers = std::thread::available_parallelism()
         .map_or(4, std::num::NonZero::get)
@@ -441,7 +583,7 @@ fn collect(
         }
         start = end;
     }
-    Ok(collector.finish(properties))
+    collector.finish_exact(properties, exact)
 }
 
 /// The frame's Parquet file, as `to_parquet(coerce_timestamps='us')` writes it.
@@ -510,6 +652,15 @@ impl Writer for SingerObjects {
         false
     }
 
+    /// Records come with every digit for the exact columns (`exact_numbers`).
+    fn exact_numbers(&self) -> bool {
+        self.exact_numbers
+    }
+
+    fn take_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.warnings)
+    }
+
     fn write(
         &mut self,
         stream: &StreamSchema,
@@ -519,7 +670,8 @@ impl Writer for SingerObjects {
     ) -> Result<u64, SingerError> {
         let rows = records.len();
         let properties = stream.schema.get("properties");
-        let columns = collect(records, properties)?;
+        let exact = self.exact_columns(stream);
+        let columns = collect(records, properties, &exact)?;
         let bytes = file_bytes(&self.settings, columns, rows, properties)?;
         let key = self.key(&chrono::Utc::now())?;
         let path = Path::from(key.as_str());

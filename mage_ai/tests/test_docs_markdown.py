@@ -177,26 +177,67 @@ class TutorialInstallTest(unittest.TestCase):
         self.assertEqual(missing, [])
 
 
+def released_version(notes: str) -> str:
+    """The newest released version: the first dated section of the release notes
+    ("## MageML X.Y.Z (YYYY-MM-DD)"). An unreleased section is not one."""
+    import re
+
+    found = re.search(r'^## MageML ([0-9][0-9a-z.]*) \(\d{4}-\d{2}-\d{2}\)$', notes, re.M)
+    if found is None:
+        raise AssertionError('The release notes have no dated section.')
+    return found.group(1)
+
+
+def stale_pins(root: Path, version: str) -> list:
+    """Pins of MageML and requirements-file links in the README and docs that name another
+    version than version. The release pages name the versions they describe."""
+    import re
+
+    pins = re.compile(
+        r'mage-ml(?:\[[a-z0-9,-]+\])?==([0-9][0-9a-z.]*)|install/v([0-9][0-9a-z.]*)/')
+    stale = []
+    for path in [root / 'README.md', *(root / 'docs').rglob('*.md*')]:
+        relative = path.relative_to(root).as_posix()
+        if relative.startswith('docs/development/releases/'):
+            continue
+        for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+            for match in pins.finditer(line):
+                if (match.group(1) or match.group(2)) != version:
+                    stale.append(f'{relative}:{number}: {match.group(0)}')
+    return stale
+
+
 class InstallPinsTest(unittest.TestCase):
     """The install pages pinned mage-ml==0.5.0 after 0.6.0 came out: every pin of MageML and
-    every requirements file link in the docs and the README names the version in
-    pyproject.toml, so the version bump of a release brings them along."""
+    every requirements file link in the docs and the README names the latest released
+    version, the first dated section of the release notes. They named pyproject.toml's
+    version, so from a version bump until its release the published docs told users to
+    install a version PyPI did not have (I-1107). Dating the notes' section at release prep
+    makes the pins follow."""
 
-    def test_every_pin_names_the_current_version(self):
-        import re
+    def test_every_pin_names_the_latest_released_version(self):
         import tomllib
 
+        notes = (ROOT / 'docs/development/release-notes.md').read_text(encoding='utf-8')
+        released = released_version(notes)
         version = tomllib.loads((ROOT / 'pyproject.toml').read_text())['project']['version']
-        pins = re.compile(
-            r'mage-ml(?:\[[a-z0-9,-]+\])?==([0-9][0-9a-z.]*)|install/v([0-9][0-9a-z.]*)/')
-        sources = [ROOT / 'README.md', *(ROOT / 'docs').rglob('*.md*')]
-        stale = []
-        for path in sources:
-            relative = path.relative_to(ROOT).as_posix()
-            if relative.startswith('docs/development/releases/'):
-                continue
-            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-                for match in pins.finditer(line):
-                    if (match.group(1) or match.group(2)) != version:
-                        stale.append(f'{relative}:{number}: {match.group(0)}')
-        self.assertEqual(stale, [], f'pins other than {version}')
+        parse = lambda text: tuple(int(part) for part in text.split('.'))  # noqa: E731
+        self.assertLessEqual(parse(released), parse(version))
+        stale = stale_pins(ROOT, released)
+        self.assertEqual(stale, [], f'pins other than {released}')
+
+    def test_an_unreleased_section_does_not_move_the_pins(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'docs').mkdir()
+            notes = ('# Release notes\n\n## MageML 0.9.4 (unreleased)\n\n'
+                     '## MageML 0.9.3 (2026-12-17)\n')
+            released = released_version(notes)
+            self.assertEqual(released, '0.9.3')
+            (root / 'README.md').write_text('uv add "mage-ml[postgres]==0.9.4"\n')
+            self.assertEqual(stale_pins(root, released),
+                             ['README.md:1: mage-ml[postgres]==0.9.4'])
+            (root / 'README.md').write_text('uv add "mage-ml[postgres]==0.9.3"\n')
+            self.assertEqual(stale_pins(root, released), [])
+            dated = notes.replace('(unreleased)', '(2026-12-20)')
+            self.assertEqual(released_version(dated), '0.9.4')

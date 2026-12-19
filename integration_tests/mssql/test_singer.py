@@ -90,8 +90,9 @@ def test_the_source_types_and_reads_every_value(mssql_settings, mssql_schema, tm
     assert properties['id']['type'] == ['integer']
     assert properties['flag']['type'] == ['null', 'boolean']
     assert properties['m']['type'] == ['null', 'number']
-    # DECIMAL(20, 4): an exact column (L-206).
-    assert properties['amount'] == {'format': 'decimal', 'type': ['null', 'number']}
+    # DECIMAL(20, 4): an exact column (L-206), with its scale (L-230).
+    assert properties['amount'] == {
+        'multipleOf': 0.0001, 'format': 'decimal', 'type': ['null', 'number']}
     assert properties['zoned'] == {'format': 'date-time', 'type': ['null', 'string']}
     assert entry['key_properties'] == ['id']
     got = records(run('source', config, ['--catalog', path]))
@@ -286,6 +287,42 @@ def test_decimal_columns_keep_their_values(mssql_settings, mssql_schema):
     decimal = __import__('decimal').Decimal
     assert rows(connection, f'SELECT id, amount, n FROM {schema}.items ORDER BY id') == [
         (1, decimal('1.25'), 0.5), (2, decimal('-10000000.01'), None), (3, None, 2.0)]
+
+
+def test_numbers_keep_every_digit_into_a_decimal_column(mssql_settings, mssql_schema):
+    """A DECIMAL column of a table made beforehand gets every digit of a number: records were
+    read as 64-bit floats, so 1234567890123456.78 was stored as 1234567890123456.80 (L-226).
+    Records as text: json.dumps would write each number through a float."""
+    schema, connection = mssql_schema
+    execute(connection, f'CREATE TABLE {schema}.items (id BIGINT PRIMARY KEY, '
+                        'price DECIMAL(18, 2), rate FLOAT)')
+    stream = dict(type='SCHEMA', stream='items', key_properties=['id'],
+                  replication_method='FULL_TABLE', schema={'properties': {
+                      'id': {'type': ['integer']},
+                      'price': {'type': ['null', 'number']},
+                      'rate': {'type': ['null', 'number']},
+                  }})
+    records = [
+        '{"id": 1, "price": 1234567890123456.78, "rate": 0.1}',
+        '{"id": 2, "price": 9999999999999999.99, "rate": 1234567890123456.78}',
+        '{"id": 3, "price": -0.07, "rate": null}',
+        '{"id": 4, "price": 0.075, "rate": 1e300}',
+        '{"id": 5, "price": null, "rate": 2}',
+    ]
+    text = '\n'.join(
+        [json.dumps(stream)]
+        + [f'{{"type": "RECORD", "stream": "items", "record": {r}}}' for r in records]
+    ) + '\n'
+    write(mssql_settings, schema, text)
+    decimal = __import__('decimal').Decimal
+    assert rows(connection, f'SELECT id, price, rate FROM {schema}.items ORDER BY id') == [
+        (1, decimal('1234567890123456.78'), 0.1),
+        (2, decimal('9999999999999999.99'), 1234567890123456.8),
+        (3, decimal('-0.07'), None),
+        # Rounded half away from zero past the scale, as SQL Server rounds.
+        (4, decimal('0.08'), 1e300),
+        (5, None, 2.0),
+    ]
 
 
 def test_identity_and_computed_columns_are_the_servers(mssql_settings, mssql_schema):

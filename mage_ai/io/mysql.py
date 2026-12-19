@@ -210,7 +210,10 @@ class MySQL(BaseSQL):
             columns_and_types.append(f'CONSTRAINT `{index_name}` UNIQUE ({key})')
 
         name = self._full_table_name(schema_name, table_name)
-        return f'CREATE TABLE {name} (' + ','.join(columns_and_types) + ');'
+        # IF NOT EXISTS: exports that found no table at once each ran CREATE TABLE, and every
+        # one but the first failed with "1050: Table ... already exists" (L-222). MySQL
+        # commits DDL at once; the others now append to the table the first one made.
+        return f'CREATE TABLE IF NOT EXISTS {name} (' + ','.join(columns_and_types) + ');'
 
     def build_create_schema_command(self, schema_name: str) -> str:
         return f"CREATE SCHEMA IF NOT EXISTS `{schema_name.replace('`', '``')}`;"

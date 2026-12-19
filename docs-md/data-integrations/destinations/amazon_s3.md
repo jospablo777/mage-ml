@@ -22,6 +22,7 @@ The following parameters are required to set up Amazon S3 as a destination:
 | `column_header_format` | (Optional) Format for column headers. Will be applied before writing to S3. Options: `upper`, `lower`, or `null` (no formatting).                       | `lower`                                      | ❌        |
 | `date_partition_format`| (Optional) Format for date-based partitioning in file paths. If null, partitioning is skipped. Examples: `%Y%m%d`, `%Y%m%dT%H`.                         | `%Y%m%d`                                     | ❌        |
 | `aws_endpoint`         | (Optional) Custom endpoint URL for non-AWS S3-compatible services (e.g., MinIO).                                                                        | `https://play.min.io`                        | ❌        |
+| `exact_numbers`        | (Optional) Write exact columns (`format: decimal`) with every digit: Parquet decimals, CSV digits. `false` writes them as doubles, as before 0.9.4.     | `true`                                       | ❌        |
 
 ---
 
@@ -75,6 +76,24 @@ text: JSON for objects and arrays.
 Columns with `format: date-time` are timestamps read as ISO 8601: in UTC when the values
 carry an offset, without a time zone when none does. Text that is not ISO 8601 fails the
 batch, naming the column. In CSV files, objects and arrays are JSON.
+
+### Exact numbers
+
+Columns with `format: decimal` hold the numbers of a database's decimal and numeric
+columns. With a declared scale (`multipleOf`, such as 0.01 for `decimal(12, 2)`), Parquet
+files store them as `decimal(38, scale)` and CSV files as their digits; without one, as
+text with every digit. Before 0.9.4 they were doubles, which hold about 16 significant
+digits: 1234567890123456.78 was written as 1234567890123456.8. A value with more digits
+past the scale is rounded half away from zero; one with more than 38 digits fails the
+batch, naming the column.
+
+A table whose newest Parquet file has such a column as a double keeps writing it as a
+double, so the files of one table keep one type; a decimal or text column keeps its type
+the same way. When the newest file cannot be read, the run writes doubles and logs a
+warning that says why. `exact_numbers: false` writes doubles for every column.
+
+pandas reads a decimal column as `Decimal` objects, and adding a `Decimal` to a float
+raises `TypeError`: use `df[column].astype(float)` where code needs floats.
 
 ## The Rust destination
 

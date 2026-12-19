@@ -9,6 +9,7 @@ import boto3
 import pandas as pd
 from botocore.config import Config
 
+from mage_integrations.destinations import exact_numbers
 from mage_integrations.destinations.base import Destination
 from mage_integrations.destinations.constants import COLUMN_FORMAT_DATETIME
 from mage_integrations.destinations.utils import update_record_with_internal_columns
@@ -111,6 +112,42 @@ class AmazonS3(Destination):
             endpoint_url=self.endpoint,
         )
 
+    @property
+    def exact_numbers(self) -> bool:
+        return self.config.get('exact_numbers') is not False
+
+    def exact_columns(self, stream: str, properties: Dict, prefix: str) -> Dict:
+        """How the stream's exact columns are written in this run, decided at its first batch."""
+        decided = self.__dict__.setdefault('_exact_columns', {})
+        if stream not in decided:
+            decided[stream] = exact_numbers.decide_forms(
+                properties, self.exact_numbers, self.file_type, prefix,
+                lambda: self.newest_parquet_types(prefix), self.logger,
+            )
+        return decided[stream]
+
+    def newest_parquet_types(self, prefix: str):
+        """The column types of the newest Parquet file under prefix; None without one."""
+        client = self.build_client()
+        newest = None
+        pages = client.get_paginator('list_objects_v2').paginate(
+            Bucket=self.bucket, Prefix=prefix.rstrip('/') + '/',
+        )
+        for page in pages:
+            for item in page.get('Contents', []):
+                if item['Key'].endswith('.parquet') and (
+                        newest is None or item['LastModified'] > newest['LastModified']):
+                    newest = item
+        if newest is None:
+            return None
+
+        def read_range(start: int, end: int) -> bytes:
+            return client.get_object(
+                Bucket=self.bucket, Key=newest['Key'], Range=f'bytes={start}-{end - 1}',
+            )['Body'].read()
+
+        return exact_numbers.footer_types(newest['Size'], read_range)
+
     def export_batch_data(self, record_data: List[Dict], stream: str, tags: Dict = None) -> None:
         client = self.build_client()
 
@@ -128,9 +165,12 @@ class AmazonS3(Destination):
         for r in record_data:
             r['record'] = update_record_with_internal_columns(r['record'])
 
-        df = frame_from_records(
-            [d['record'] for d in record_data],
-            (self.schemas or {}).get(stream, {}).get('properties'),
+        records = [d['record'] for d in record_data]
+        properties = (self.schemas or {}).get(stream, {}).get('properties')
+        df = frame_from_records(records, properties)
+        object_key = os.path.join(self.object_key_path, table_name)
+        decimals = exact_numbers.exact_frame(
+            df, records, self.exact_columns(stream, properties, object_key), self.file_type,
         )
 
         # Convert data types
@@ -148,12 +188,15 @@ class AmazonS3(Destination):
                 column_mapping = {col: col.upper() for col in df.columns}
             if column_mapping:
                 df = df.rename(columns=column_mapping)
+                decimals = {column_mapping.get(k, k): v for k, v in decimals.items()}
 
         buffer = BytesIO()
         if self.file_type == 'parquet':
             # Microseconds keep what pandas stores; milliseconds dropped them.
-            parquet_frame(df).to_parquet(
+            exact_numbers.write_parquet(
+                parquet_frame(df),
                 buffer,
+                decimals,
                 coerce_timestamps='us',
                 allow_truncated_timestamps=True,
             )
@@ -167,8 +210,6 @@ class AmazonS3(Destination):
         curr_time = datetime.now(timezone.utc)
 
         filename = batch_file_name(curr_time, self.file_type)
-
-        object_key = os.path.join(self.object_key_path, table_name)
 
         date_partition_format = self.config.get('date_partition_format')
         if date_partition_format:

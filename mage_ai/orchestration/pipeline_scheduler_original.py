@@ -10,6 +10,7 @@ from typing import Any, Dict, Generator, List, Optional, Set, Tuple
 import pytz
 from dateutil.relativedelta import relativedelta
 from sqlalchemy import desc, func, update
+from sqlalchemy.exc import OperationalError
 
 from mage_ai.data_integrations.utils.scheduler import (
     clear_source_output_files,
@@ -2474,6 +2475,13 @@ def pipeline_run_limit(pipeline, concurrency_config: ConcurrencyConfig) -> Optio
     return limit
 
 
+# A run whose start met a database error (a lock on SQLite, a dropped connection) is
+# started again on the next passes, at most this many in a row; then it fails (L-225).
+START_DATABASE_ERRORS = 10
+# Database errors in a row at the start of each run, by run id (this scheduler process).
+START_FAILURES: Dict[int, int] = {}
+
+
 def schedule_all():
     """One pass of the scheduler, reading each pipeline and the project config once
     (read_cache.py)."""
@@ -2800,7 +2808,21 @@ def _schedule_all():
         for r in quota_filtered_runs:
             try:
                 PipelineScheduler(r).start()
+                START_FAILURES.pop(r.id, None)
             except Exception as error:
+                if isinstance(error, OperationalError):
+                    # A locked database (SQLite) or a dropped connection: the run never ran,
+                    # and failing it lost its load (L-225). It starts on a later pass.
+                    tries = START_FAILURES.get(r.id, 0) + 1
+                    START_FAILURES[r.id] = tries
+                    if tries < START_DATABASE_ERRORS:
+                        logger.warning(
+                            f'{r} could not start ({tries} of {START_DATABASE_ERRORS} tries): '
+                            f'{type(error).__name__}: {error}. It starts on a later pass.'
+                        )
+                        db_connection.session.rollback()
+                        continue
+                START_FAILURES.pop(r.id, None)
                 logger.exception(f'Failed to start {r}')
                 traceback.print_exc()
                 # Why, on the run: a run that could not start has no logs to tell (a full

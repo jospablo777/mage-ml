@@ -68,9 +68,14 @@ helm repo add mageai https://mage-ai.github.io/helm-charts
 ### Install with your image
 
 ```bash
-helm install my-mageai mageai/mageai \
+helm install my-mageai mageai/mageai --version 0.2.19 \
   --set image.repository=[your-registry]/mageml --set image.tag=latest
 ```
+
+MageML is tested with the upstream chart version 0.2.19: each week, the Container
+validation workflow builds the image, installs the chart at that version on a kind cluster,
+and checks that the server answers without a restart. Later chart versions may work;
+pin the tested one with `--version` to install what was checked.
 
 ### Get the default values
 
