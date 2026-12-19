@@ -127,8 +127,9 @@ if db_connection_url.startswith('postgresql'):
     db_kwargs['pool_size'] = 50
 
 
-# The extra that installs the driver of each metadata database.
-DRIVER_EXTRAS = dict(mssql='mssql', mysql='mysql', postgresql='postgres')
+# The extra that installs each driver, by its top-level module: an extra installs one
+# driver, and a database has several (mysql+pymysql is not mage-ml[mysql]'s driver).
+DRIVER_EXTRAS = dict(mysql='mysql', psycopg2='postgres', pymssql='mssql', pyodbc='mssql-odbc')
 
 
 class MissingDatabaseDriver(ModuleNotFoundError):
@@ -138,7 +139,7 @@ class MissingDatabaseDriver(ModuleNotFoundError):
 def missing_driver_message(url: str, module: str,
                            setting: str = 'MAGE_DATABASE_CONNECTION_URL') -> str:
     backend = url.split(':', 1)[0].split('+', 1)[0]
-    extra = DRIVER_EXTRAS.get(backend)
+    extra = DRIVER_EXTRAS.get(module.split('.', 1)[0])
     install = f'install mage-ml[{extra}]' if extra else f'install {module}'
     return (f'{setting} is a {backend} URL, and its driver ({module}) is not installed: '
             f'{install}.')
