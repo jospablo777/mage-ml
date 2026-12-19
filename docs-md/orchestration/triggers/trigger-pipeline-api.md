@@ -30,6 +30,10 @@ POST http://localhost:6789/api/pipeline_schedules/3/pipeline_runs/abc123
 
 The trigger's detail page shows its full endpoint URL with the token.
 
+A trigger that was enabled and then disabled refuses calls with an error (code 403) and
+starts no run; enable it again to start runs. A new API trigger that was never enabled
+still starts runs when called, as in earlier versions.
+
 ---
 
 ## Request payload

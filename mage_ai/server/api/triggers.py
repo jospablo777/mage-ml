@@ -3,7 +3,7 @@ import json
 
 from mage_ai.api.errors import ApiError
 from mage_ai.data_preparation.models.pipeline import Pipeline
-from mage_ai.data_preparation.models.triggers import ScheduleType
+from mage_ai.data_preparation.models.triggers import ScheduleStatus, ScheduleType
 from mage_ai.orchestration.db import safe_db_query
 from mage_ai.orchestration.db.models.schedules import PipelineRun, PipelineSchedule
 from mage_ai.orchestration.triggers.utils import (
@@ -46,6 +46,18 @@ class ApiTriggerPipelineHandler(BaseHandler):
             raise UnauthenticatedRequestException(
                 f'Invalid token for pipeline schedule ID {pipeline_schedule_id}.',
             )
+        # A trigger turned off kept starting runs for any caller with its token, though the
+        # docs say a disabled trigger does not run (L-260). One never enabled (the UI makes
+        # API triggers inactive until enabled) is still called, as before.
+        if (
+            pipeline_schedule.status != ScheduleStatus.ACTIVE
+            and pipeline_schedule.last_enabled_at is not None
+        ):
+            raise ApiError(dict(
+                ApiError.UNAUTHORIZED_ACCESS,
+                message=f'The API trigger {pipeline_schedule.name!r} is disabled: enable it '
+                        'to start runs.',
+            ))
 
         payload = {}
         if self.request.body:

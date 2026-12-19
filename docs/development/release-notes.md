@@ -62,6 +62,11 @@
   date was the month's first day plus the start day, so in a shorter month it fell in the
   next one: with day 31, February had no run and March two. A month without that day now
   lands on its last day (L-256).
+- A disabled API trigger no longer starts runs. Turning an API trigger off left its endpoint
+  working for anyone with the token, though the docs say a disabled trigger does not run.
+  A call to an API trigger that was enabled and then disabled now gets an error (code 403)
+  and starts nothing. A new API trigger that was never enabled is still called as before,
+  since the UI creates API triggers inactive (L-260).
 
 ## MageML 0.9.5 (unreleased)
 
