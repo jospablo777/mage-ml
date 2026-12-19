@@ -77,12 +77,24 @@ pub fn in_code(project: &Path, pipeline: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The `landing_time_enabled` flag of a trigger's settings (JSON text).
+/// The `landing_time_enabled` flag of a trigger's settings (JSON text), read as
+/// `mage_ai.shared.flags.flag` reads it: true and false, the texts true, yes, on and 1 (any
+/// case, trimmed), and 1. A quoted "true" was false here (L-265).
 fn landing_time(settings: Option<&str>) -> bool {
     settings
         .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
         .and_then(|value| value.get("landing_time_enabled").cloned())
-        .is_some_and(|flag| flag.as_bool().unwrap_or(false))
+        .is_some_and(|flag| match flag {
+            serde_json::Value::Bool(value) => value,
+            serde_json::Value::Number(number) => number.as_i64() == Some(1),
+            serde_json::Value::String(text) => {
+                matches!(
+                    text.trim().to_lowercase().as_str(),
+                    "true" | "yes" | "on" | "1"
+                )
+            }
+            _ => false,
+        })
 }
 
 pub struct Filters {
@@ -466,4 +478,25 @@ pub fn show(args: &Args) -> Result<String, Outcome> {
     } else {
         show_text(&row)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::landing_time;
+
+    #[test]
+    fn landing_time_reads_quoted_text_as_its_boolean() {
+        for (settings, expected) in [
+            (r#"{"landing_time_enabled": true}"#, true),
+            (r#"{"landing_time_enabled": " True "}"#, true),
+            (r#"{"landing_time_enabled": "1"}"#, true),
+            (r#"{"landing_time_enabled": 1}"#, true),
+            (r#"{"landing_time_enabled": "false"}"#, false),
+            (r#"{"landing_time_enabled": "maybe"}"#, false),
+            (r"{}", false),
+        ] {
+            assert_eq!(landing_time(Some(settings)), expected, "{settings}");
+        }
+        assert!(!landing_time(None));
+    }
 }

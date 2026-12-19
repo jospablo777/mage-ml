@@ -39,6 +39,18 @@ fn midnight(time: DateTime<Utc>) -> DateTime<Utc> {
         .unwrap()
 }
 
+fn days_in_month(year: i32, month: u32) -> u32 {
+    let (next_year, next_month) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    (Utc.with_ymd_and_hms(next_year, next_month, 1, 0, 0, 0)
+        .unwrap()
+        - Duration::days(1))
+    .day()
+}
+
 fn with_clock(time: DateTime<Utc>, hour: u32, minute: u32, second: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(time.year(), time.month(), time.day(), hour, minute, second)
         .unwrap()
@@ -89,10 +101,19 @@ impl Schedule {
                     with_clock(current, start.hour(), start.minute(), start.second())
                         + Duration::days(i64::from(start.weekday().num_days_from_monday()))
                 }
-                "@monthly" => {
-                    with_clock(current, start.hour(), start.minute(), start.second())
-                        + Duration::days(i64::from(start.day()) - 1)
-                }
+                // The start's day, or the month's last day when it has fewer (L-256).
+                "@monthly" => Utc
+                    .with_ymd_and_hms(
+                        current.year(),
+                        current.month(),
+                        start
+                            .day()
+                            .min(days_in_month(current.year(), current.month())),
+                        start.hour(),
+                        start.minute(),
+                        start.second(),
+                    )
+                    .unwrap(),
                 _ => current,
             };
         }
@@ -187,6 +208,24 @@ mod tests {
             start_time: start.map(at),
             landing_time: landing,
             is_time: true,
+        }
+    }
+
+    #[test]
+    fn a_monthly_landing_time_late_in_the_month_stays_in_its_month() {
+        // L-256: day 31 put February's date on March 3.
+        let landing = schedule("@monthly", Some("2026-01-31T12:30:00Z"), true);
+        for (now, expected) in [
+            ("2027-02-10T00:00:00Z", "2027-02-28T12:30:00Z"),
+            ("2028-02-10T00:00:00Z", "2028-02-29T12:30:00Z"),
+            ("2027-04-02T00:00:00Z", "2027-04-30T12:30:00Z"),
+            ("2027-12-05T00:00:00Z", "2027-12-31T12:30:00Z"),
+        ] {
+            assert_eq!(
+                landing.current_execution_date(at(now)).unwrap(),
+                Some(at(expected)),
+                "{now}"
+            );
         }
     }
 

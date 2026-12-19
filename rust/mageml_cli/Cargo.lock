@@ -1052,7 +1052,7 @@ version = "0.1.0"
 
 [[package]]
 name = "mageml-cli"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chrono",
  "croner",
