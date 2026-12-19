@@ -63,8 +63,11 @@ class ContractsQuarantineTutorialTest(DBTestCase):
             self.assertIn(line, printed.getvalue())
 
         data = pipeline.variable_manager.variables_dir
-        shown = subprocess.run(
-            [sys.executable, '-c', code['check.py']], capture_output=True, text=True,
-            env=dict(os.environ, MAGE_DATA_DIR=data), check=True,
-        ).stdout.rstrip('\n')
-        self.assertEqual(shown, quarantine_table)
+        # With the fault handler, so a crash in native code says where (the script died
+        # with SIGABRT once in CI, with nothing shown).
+        checked = subprocess.run(
+            [sys.executable, '-X', 'faulthandler', '-c', code['check.py']],
+            capture_output=True, text=True, env=dict(os.environ, MAGE_DATA_DIR=data),
+        )
+        self.assertEqual(checked.returncode, 0, checked.stderr[-6000:])
+        self.assertEqual(checked.stdout.rstrip('\n'), quarantine_table)
