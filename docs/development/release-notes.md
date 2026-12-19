@@ -88,6 +88,10 @@
   did not reach them: a quoted `"false"` skipped a run while one was going (L-263).
 - A trigger's `landing_time_enabled` reads a quoted `"false"` as false. The scheduler read it
   from the raw settings, so a quoted `"false"` ran the trigger by landing time (L-265).
+- One event trigger's error no longer stops the others. When an event matched several
+  triggers, one whose pipeline was gone raised, and the triggers after it started no run;
+  the event's sender got the error. Each matched trigger now starts its run on its own, and
+  an error is logged with its name (L-266).
 
 ## MageML 0.9.5 (unreleased)
 

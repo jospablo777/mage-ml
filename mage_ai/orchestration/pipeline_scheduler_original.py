@@ -3053,18 +3053,24 @@ def schedule_with_event(event: Dict = None):
         from mage_ai.orchestration.triggers.utils import create_and_start_pipeline_run
 
         for p in matched_pipeline_schedules.values():
-            payload = dict(
-                execution_date=datetime.now(tz=pytz.UTC),
-                pipeline_schedule_id=p.id,
-                pipeline_uuid=p.pipeline_uuid,
-                variables=merge_dict(p.variables or dict(), dict(event=event)),
-            )
-            create_and_start_pipeline_run(
-                p.pipeline,
-                p,
-                payload,
-                should_schedule=False,
-            )
+            # Each trigger on its own: one whose pipeline is gone stopped the runs of the
+            # triggers after it (L-266).
+            try:
+                payload = dict(
+                    execution_date=datetime.now(tz=pytz.UTC),
+                    pipeline_schedule_id=p.id,
+                    pipeline_uuid=p.pipeline_uuid,
+                    variables=merge_dict(p.variables or dict(), dict(event=event)),
+                )
+                create_and_start_pipeline_run(
+                    p.pipeline,
+                    p,
+                    payload,
+                    should_schedule=False,
+                )
+            except Exception:
+                logger.exception(
+                    f'Trigger {p.name} of {p.pipeline_uuid} started no run for the event.')
 
 
 def _pause_unreadable_triggers(pipeline_uuid: str, unreadable: List) -> None:

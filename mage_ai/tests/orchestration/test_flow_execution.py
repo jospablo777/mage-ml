@@ -857,6 +857,23 @@ class FlowExecutionTest(DBTestCase):
         EventTrigger().run(event)
         self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=schedule.id).count(), 1)
 
+    def test_one_event_triggers_error_does_not_stop_the_others(self):
+        """L-266: a matched trigger whose pipeline is gone raised out of the loop, and the
+        triggers after it started no run for the event."""
+        gone = PipelineSchedule.create(
+            name='gone', pipeline_uuid='a_pipeline_that_is_gone',
+            schedule_type=ScheduleType.EVENT, status=ScheduleStatus.ACTIVE)
+        schedule = PipelineSchedule.create(
+            name='event', pipeline_uuid=self.pipeline.uuid, schedule_type=ScheduleType.EVENT,
+            status=ScheduleStatus.ACTIVE)
+        matcher = EventMatcher.create(pattern={'source': ['orders']})
+        matcher.update(pipeline_schedules=[gone, schedule])
+
+        EventTrigger().run({'source': 'orders'})
+
+        self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=schedule.id).count(), 1)
+        self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=gone.id).count(), 0)
+
     @freeze_time('2026-09-10 12:00:10')
     def test_an_empty_cron_leaves_other_triggers_running(self):
         """An active TIME trigger saved with "" broke each scheduler pass (upstream #5769)."""
