@@ -281,26 +281,39 @@ class TriggerSyncTest(DBTestCase):
         removed.refresh()
         self.assertEqual((removed.status, removed.in_code), (ScheduleStatus.ACTIVE, True))
 
-    def test_a_file_that_cannot_be_read_pauses_its_triggers_once(self):
+    def test_a_file_that_cannot_be_read_leaves_its_triggers_as_they_were(self):
+        """A triggers.yaml that cannot be read at all (a merge marker, a bad indent) keeps
+        the triggers last read, as the database has them: pausing them stopped every
+        schedule of the pipeline for one bad character. The error is logged on each change,
+        then again every UNREADABLE_FILE_LOG_SECONDS while it stays."""
+        from mage_ai.orchestration import pipeline_scheduler_original as scheduler
+
         pipeline = self.pipeline()
         self.write(pipeline, f'triggers:\n- name: t\n{HOURLY}', age=30)
         self.sync(pipeline)
-        self.write(pipeline, 'triggers:\n- name: t\n  schedule_type: [time\n', age=20)
+        self.write(pipeline, '<<<<<<< HEAD\ntriggers:\n- name: t\n  schedule_type: [time\n',
+                   age=20)
+        self.addCleanup(scheduler._UNREADABLE_FILES_LOGGED.clear)
 
         logged = self.sync(pipeline)
         again = self.sync(pipeline)
+        with patch.object(scheduler, 'UNREADABLE_FILE_LOG_SECONDS', 0):
+            later = self.sync(pipeline)
 
-        self.assertEqual([(s.status, s.in_code) for s in self.schedules(pipeline)],
-                         [(ScheduleStatus.INACTIVE, True)])
-        self.assertIn(f'The triggers.yaml of pipeline {pipeline.uuid!r} cannot be read', logged)
-        self.assertIn('Paused until it is fixed: t.', logged)
-        self.assertNotIn('cannot be read', again)
-
-        self.write(pipeline, f'triggers:\n- name: t\n{HOURLY}', age=10)
-        self.sync(pipeline)
         [schedule] = self.schedules(pipeline)
         schedule.refresh()
-        self.assertEqual(schedule.status, ScheduleStatus.ACTIVE)
+        self.assertEqual((schedule.status, schedule.in_code), (ScheduleStatus.ACTIVE, True))
+        self.assertIn(f'The triggers.yaml of pipeline {pipeline.uuid!r} cannot be read', logged)
+        self.assertIn('Its triggers stay as they were last read', logged)
+        self.assertNotIn('cannot be read', again)
+        self.assertIn('cannot be read', later)
+        self.assertNotIn('paused', logged + later)
+
+        self.write(pipeline, f"triggers:\n- name: t\n{HOURLY.replace('active', 'inactive')}",
+                   age=10)
+        self.sync(pipeline)
+        schedule.refresh()
+        self.assertEqual(schedule.status, ScheduleStatus.INACTIVE)
 
     def test_triggers_not_read_from_a_file_are_never_paused(self):
         """L-255: only a trigger the sync read from triggers.yaml is paused when its entry

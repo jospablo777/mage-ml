@@ -3149,16 +3149,32 @@ def _code_triggers(pipeline_uuid: str):
     )
 
 
-def _pause_code_triggers(pipeline_uuid: str, message: str) -> None:
-    """A triggers.yaml that cannot be read at all: its triggers are paused, as an entry
-    that cannot be read pauses its own (L-258), until the file is fixed."""
-    paused = []
-    for schedule in _code_triggers(pipeline_uuid).all():
-        if schedule.status == ScheduleStatus.ACTIVE:
-            schedule.update(status=ScheduleStatus.INACTIVE)
-            paused.append(schedule.name)
-    note = f' Paused until it is fixed: {", ".join(paused)}.' if paused else ''
-    logger.error(f'{message}{note}')
+# How often a triggers.yaml that cannot be read is logged again while it stays so.
+UNREADABLE_FILE_LOG_SECONDS = 600
+# By pipeline: the error last logged for its triggers.yaml and when (time.monotonic).
+_UNREADABLE_FILES_LOGGED: Dict[str, tuple] = {}
+
+
+def _report_unreadable_file(pipeline_uuid: str, error: Optional[str]) -> None:
+    """
+    A triggers.yaml that cannot be read at all (a YAML syntax error, a merge marker) is
+    logged, on each change and then every UNREADABLE_FILE_LOG_SECONDS while it stays so,
+    and the triggers are left as the database has them: the last ones that were read.
+    Pausing them stopped every schedule of the pipeline for one bad character, the kind of
+    failure L-246 was.
+    """
+    if not error:
+        _UNREADABLE_FILES_LOGGED.pop(pipeline_uuid, None)
+        return
+    logged = _UNREADABLE_FILES_LOGGED.get(pipeline_uuid)
+    now = time.monotonic()
+    if logged and logged[0] == error and now - logged[1] < UNREADABLE_FILE_LOG_SECONDS:
+        return
+    _UNREADABLE_FILES_LOGGED[pipeline_uuid] = (error, now)
+    logger.error(
+        f'The triggers.yaml of pipeline {pipeline_uuid!r} cannot be read: {error}. Its '
+        'triggers stay as they were last read until the file is fixed.'
+    )
 
 
 def _pause_removed_triggers(pipeline_uuid: str, present) -> None:
@@ -3193,18 +3209,13 @@ def sync_schedules(pipeline_uuids: List[str]):
             f'Sync pipeline trigger configs for {pipeline_uuid}: {pipeline_triggers}.'
             f'From cache: {from_cache}'
         )
-        if from_cache:
-            # No updates need to be made to database
+        file_error = trigger_file_error(pipeline_uuid)
+        _report_unreadable_file(pipeline_uuid, file_error)
+        if from_cache or file_error:
+            # Cached: no updates need to be made to the database. Unreadable: the
+            # database keeps the triggers last read.
             continue
         read.append(pipeline_uuid)
-        file_error = trigger_file_error(pipeline_uuid)
-        if file_error:
-            _pause_code_triggers(
-                pipeline_uuid,
-                f'The triggers.yaml of pipeline {pipeline_uuid!r} cannot be read: '
-                f'{file_error}.',
-            )
-            continue
         unreadable = trigger_file_problems(pipeline_uuid)
         here = [t for t in pipeline_triggers if not t.envs or get_env() in t.envs]
         # Two entries of one name each became a trigger, both active (L-252): which one

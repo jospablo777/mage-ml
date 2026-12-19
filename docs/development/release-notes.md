@@ -86,8 +86,9 @@
   not touched: a migration adds `pipeline_schedule.in_code`, set by the sync on the triggers
   it reads from a file. A trigger removed from its file before the upgrade is not known as
   one and stays as it is. A `triggers.yaml` that cannot be read at all, such as one with a
-  YAML syntax error, is reported once per change instead of on every pass, and its triggers
-  are paused until it is fixed (L-255).
+  YAML syntax error or a merge marker, leaves the pipeline's triggers as they were last read:
+  the scheduler log names the file and the error when it changes and every 10 minutes while
+  it stays, instead of a traceback on every pass (L-255).
 - One after-run trigger's error no longer stops the others. When a run ended, a follower
   whose pipeline was gone, or whose settings could not be read, raised out of the loop, and
   the followers after it started no run. Each follower is now started on its own and an
