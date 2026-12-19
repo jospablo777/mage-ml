@@ -27,8 +27,9 @@ from integration_tests.kafka.test_stream_conformance import (  # noqa: F401 (fix
 )
 
 WAVES = 10
+# Waves go on, up to this many, until the stream has restarted.
+MAX_WAVES = 60
 WAVE = 2000
-TOTAL = WAVES * WAVE
 
 
 def test_a_lost_transaction_starts_the_stream_again_from_its_last_commit(
@@ -39,6 +40,7 @@ def test_a_lost_transaction_starts_the_stream_again_from_its_last_commit(
     stop = threading.Event()
     ended = []
     service = None
+    cutter = None
 
     def end_connections():
         while not stop.is_set():
@@ -59,14 +61,26 @@ def test_a_lost_transaction_starts_the_stream_again_from_its_last_commit(
         service.wait_running()
         cutter = threading.Thread(target=end_connections, daemon=True)
         cutter.start()
-        for wave in range(WAVES):
-            produce(kafka_bootstrap, topics[0], range(wave * WAVE, (wave + 1) * WAVE))
+        # Messages go on until a cut lands inside a transaction: a cut between batches ends
+        # an idle connection, which the engine replaces without a restart. With the waves
+        # sent up front, a fast engine finished them between cuts and the test waited for a
+        # restart that nothing could cause (I-1113).
+        waves = 0
+        while waves < WAVES or (stream()['restarts'] < 1 and waves < MAX_WAVES):
+            produce(kafka_bootstrap, topics[0], range(waves * WAVE, (waves + 1) * WAVE))
+            waves += 1
             time.sleep(1.0)
-        assert wait_for(lambda: stream()['restarts'] >= 1, timeout=60), stream()
+        total = waves * WAVE
+        try:
+            wait_for(lambda: stream()['restarts'] >= 1, timeout=60)
+        except AssertionError:
+            raise AssertionError(
+                f'no restart after {waves} waves: {sum(ended)} connections ended in '
+                f'{len(ended)} cuts; stream {stream()}') from None
         stop.set()
         cutter.join()
 
-        assert wait_for(lambda: kept(pg, schema, pipeline.uuid) == TOTAL, timeout=300), (
+        assert wait_for(lambda: kept(pg, schema, pipeline.uuid) == total, timeout=300), (
             stream(), service.log.read_text()[-4000:])
         with pg.cursor() as cursor:
             cursor.execute(f'SELECT count(*), count(DISTINCT id), min(id), max(id) '
@@ -74,8 +88,8 @@ def test_a_lost_transaction_starts_the_stream_again_from_its_last_commit(
             rows, distinct, low, high = cursor.fetchone()
         pg.rollback()
 
-        assert (distinct, low, high) == (TOTAL, 0, TOTAL - 1), 'a message was lost'
-        assert rows == TOTAL, f'{rows - TOTAL} messages written twice'
+        assert (distinct, low, high) == (total, 0, total - 1), 'a message was lost'
+        assert rows == total, f'{rows - total} messages written twice'
         final = stream()
         print(f'{sum(ended)} connections ended, {final["restarts"]} restarts')
         assert final['state'] == 'running', final
@@ -87,6 +101,9 @@ def test_a_lost_transaction_starts_the_stream_again_from_its_last_commit(
         raise
     finally:
         stop.set()
+        if cutter is not None:
+            # Before the fixtures close the connection the cutter uses.
+            cutter.join(10)
         if service and service.process and service.process.poll() is None:
             service.stop()
         pipeline.delete()
