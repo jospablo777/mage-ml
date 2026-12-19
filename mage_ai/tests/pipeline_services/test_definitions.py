@@ -327,6 +327,19 @@ class DefinitionsTest(ExportTestCase):
         self.assertIn('trigger landing: its landing time is not exported', notes)
         self.assertNotIn('trigger plain', notes)
 
+    def test_a_triggers_yaml_entry_that_cannot_be_read_is_named_in_the_notes(self):
+        self.chain()
+        with open(Path(self.pipeline.dir_path) / 'triggers.yaml', 'w') as file:
+            file.write("triggers:\n- name: typo\n  schedule_type: time\n"
+                       "  schedule_interval: '@daily'\n  status: enabled\n")
+
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+
+        self.assertEqual(captured.manifest['pipelines'][0]['triggers'], [])
+        notes = '\n'.join(captured.notes)
+        self.assertIn(f"Trigger 'typo' of pipeline {self.pipeline.uuid!r} cannot be read", notes)
+        self.assertIn('it is not exported', notes)
+
     def test_after_run_triggers_go_into_the_service_with_the_pipeline_they_follow(self):
         self.chain()
         first = self.pipeline.uuid

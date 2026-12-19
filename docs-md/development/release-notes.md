@@ -109,6 +109,8 @@
 - Deleting a pipeline turns off all of its triggers. Triggers saved without a project path
   (by older versions), or under the other form of a linked path, stayed active, and a new
   pipeline created with the same name ran them (L-270).
+- `mage export service` names a `triggers.yaml` entry it cannot read. It was left out of the service
+  without a note (L-271).
 
 ## MageML 0.9.5 (unreleased)
 
