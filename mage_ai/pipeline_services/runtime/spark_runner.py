@@ -26,8 +26,6 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional
 
-from mage_ai.shared.flags import flag
-
 HERE = Path(__file__).parent
 # The target of a dead letter in the blocks' output; a sink's is the block it follows.
 DEAD_LETTER = '__dead_letter__'
@@ -42,6 +40,31 @@ LOGIN_MODULES = {
 
 class SparkRunError(Exception):
     pass
+
+
+# MageML's shared flag reader (shared/flags.py), copied: this file runs on its own, with no
+# MageML installed, so it imports nothing of MageML. A test feeds both the same values and
+# requires the same results (test_spark_stream.py RunnerFlagTest).
+_TRUE_TEXTS = frozenset({'true', 'yes', 'on', '1'})
+_FALSE_TEXTS = frozenset({'false', 'no', 'off', '0'})
+
+
+def flag(value: Any, default: bool, what: str) -> bool:
+    """A true/false setting: a quoted "false" is false (L-245); anything that is neither
+    true nor false raises ValueError naming the setting."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return value == 1
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in _TRUE_TEXTS:
+            return True
+        if text in _FALSE_TEXTS:
+            return False
+    raise ValueError(f'{what} must be true or false, not {value!r}.')
 
 
 def resolve(value: Any, environ: Mapping[str, str], where: str) -> Any:
