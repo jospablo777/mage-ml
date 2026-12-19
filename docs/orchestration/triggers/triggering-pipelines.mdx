@@ -302,7 +302,9 @@ starts or ends, so its local time moves by an hour.
 
 ### What happens to the triggers of a deleted pipeline?
 
-No, deleting a pipeline does not automatically delete its associated triggers. You need to manually remove triggers in the UI to avoid orphaned triggers.
+They are kept with their runs' history and turned off, so they start no run. A new pipeline
+created later with the same name does not run them until they are enabled again. To remove
+them, delete them in the UI.
 
 ### How do I prevent a pipeline from running if a previous run is still in progress?
 

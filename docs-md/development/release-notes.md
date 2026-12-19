@@ -106,6 +106,9 @@
   them failed each time the scheduler looked at the run, so the run never advanced and
   stayed running. The error is now logged with the run, which goes on with the default
   settings (L-269).
+- Deleting a pipeline turns off all of its triggers. Triggers saved without a project path
+  (by older versions), or under the other form of a linked path, stayed active, and a new
+  pipeline created with the same name ran them (L-270).
 
 ## MageML 0.9.5 (unreleased)
 
