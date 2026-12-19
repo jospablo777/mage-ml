@@ -220,6 +220,7 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
         return query.all()
 
     def get_settings(self) -> 'SettingsConfig':
+        from mage_ai.data_preparation.models.triggers import SettingError
         from mage_ai.shared.flags import FlagError
 
         settings = self.settings if self.settings else dict()
@@ -228,6 +229,8 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
         except FlagError as error:
             # Which trigger: the scheduler logs it and goes on with the others (L-245).
             raise FlagError(f'Trigger {self.name!r} (id {self.id}): {error}') from error
+        except SettingError as error:
+            raise SettingError(f'Trigger {self.name!r} (id {self.id}): {error}') from error
 
     @property
     def pipeline(self) -> 'Pipeline':
@@ -288,11 +291,12 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
 
     @property
     def timeout(self) -> int:
-        return (self.settings or {}).get('timeout')
+        """Seconds, as get_settings reads them (L-257); raises as get_settings does."""
+        return self.get_settings().timeout
 
     @property
     def timeout_status(self) -> 'PipelineRun.PipelineRunStatus':
-        return (self.settings or {}).get('timeout_status')
+        return self.get_settings().timeout_status
 
     @validates('schedule_interval')
     def validate_schedule_interval(self, key, schedule_interval):

@@ -733,8 +733,12 @@ class PipelineScheduler:
                         **self.build_tags(),
                     )
                     return True
-        except Exception:
-            pass
+        except Exception as error:
+            # Swallowed, a timeout the scheduler could not read never ended the run (L-257).
+            self.logger.error(
+                f'The run timeout is not checked: {error}',
+                **self.build_tags(),
+            )
 
         return False
 

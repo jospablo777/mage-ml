@@ -179,3 +179,35 @@ class TriggerSyncTest(DBTestCase):
             load_trigger_configs(f"triggers:\n- name: t\n{HOURLY}- name: t\n{HOURLY}",
                                  pipeline_uuid='p', raise_exception=True)
         self.assertIn('defined twice for the same environment', str(caught.exception))
+
+    def test_timeout_and_run_limit_settings_are_read_and_checked(self):
+        """L-257, L-259: timeout and timeout_status were used as written: '10m' failed
+        int() where the scheduler checks the timeout, swallowed, so the run never timed
+        out; a timeout_status such as 'warning' (in the docs) is no run status."""
+        from mage_ai.data_preparation.models.triggers import (
+            SettingError,
+            SettingsConfig,
+        )
+
+        read = SettingsConfig.load(config=dict(
+            timeout='600', timeout_status=' Cancelled', pipeline_run_limit=2.0))
+        self.assertEqual((read.timeout, read.timeout_status, read.pipeline_run_limit),
+                         (600, 'cancelled', 2))
+        cleared = SettingsConfig.load(config=dict(timeout='', timeout_status=''))
+        self.assertEqual((cleared.timeout, cleared.timeout_status), (None, None))
+        for settings, words in ((dict(timeout='10m'), "timeout setting must be a whole "
+                                                      "number of seconds, not '10m'"),
+                                (dict(timeout=-5), 'not -5'),
+                                (dict(timeout=True), 'not True'),
+                                (dict(timeout_status='warning'),
+                                 "must be failed or cancelled, not 'warning'"),
+                                (dict(pipeline_run_limit='two'), "not 'two'")):
+            with self.assertRaises(SettingError) as caught:
+                SettingsConfig.load(config=settings)
+            self.assertIn(words, str(caught.exception))
+
+        pipeline = self.pipeline()
+        self.write(pipeline, f"triggers:\n- name: t\n{HOURLY}  settings:\n    timeout: 10m\n")
+        logged = self.sync(pipeline)
+        self.assertEqual(self.schedules(pipeline), [])
+        self.assertIn("timeout setting must be a whole number of seconds, not '10m'", logged)

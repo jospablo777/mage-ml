@@ -47,6 +47,28 @@ class PipelineScheduleOperationTests(BaseApiTestCase):
         self.assertEqual(response['pipeline_schedule']['name'], 'test_schedule')
         self.assertEqual(response['pipeline_schedule']['repo_path'], get_repo_path())
 
+    async def test_an_update_refuses_settings_the_scheduler_cannot_read(self):
+        """L-257, L-259: a timeout of 10m was saved, and the run never timed out."""
+        user = create_user(email=self.faker.email(), roles=1)
+        pipeline_schedule = PipelineSchedule.create(
+            name='refused_settings', pipeline_uuid='test_pipeline',
+            schedule_interval=ScheduleInterval.DAILY, schedule_type=ScheduleType.TIME,
+            status=ScheduleStatus.INACTIVE,
+        )
+        for settings, words in ((dict(timeout='10m'), "not '10m'"),
+                                (dict(timeout_status='warning'), "not 'warning'")):
+            operation = self.build_update_operation(
+                pipeline_schedule.id,
+                dict(pipeline_schedule=dict(settings=settings)),
+                user=user,
+            )
+            response = await operation.execute()
+            self.assertIn('error', response, response)
+            self.assertEqual(response['error']['code'], 400, response)
+            self.assertIn(words, response['error']['message'])
+        pipeline_schedule.refresh()
+        self.assertIsNone(pipeline_schedule.settings)
+
     async def test_execute_create_schedule_with_tags(self):
         user = create_user(email=self.faker.email(), roles=1)
         operation = self.build_create_operation(

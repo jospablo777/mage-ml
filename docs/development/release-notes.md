@@ -37,6 +37,14 @@
   became a trigger, both active, so the pipeline ran on both schedules, and later syncs
   updated only one of them. The scheduler log names the trigger, and the triggers of that
   name are paused until one entry is left; the editor refuses to save such a file (L-252).
+- A trigger's `timeout`, `timeout_status` and `pipeline_run_limit` are read and checked like
+  its true/false settings. A `timeout` of `10m` failed where the scheduler checks it, the
+  error was swallowed, and the run never timed out; a `timeout_status` that is not a run
+  status (the docs listed `warning`) failed the run's update when it timed out, and the run
+  went on. Text of digits now reads as the number, a `timeout_status` as `failed` or
+  `cancelled` in any case, and an empty field as no value. Any other value is refused when
+  the trigger is saved in the UI or the API, and in `triggers.yaml` it pauses the trigger
+  as above; a timeout the scheduler still cannot read is logged with the run (L-257, L-259).
 
 ## MageML 0.9.5 (unreleased)
 

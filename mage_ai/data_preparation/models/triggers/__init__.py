@@ -57,6 +57,27 @@ class ScheduleInterval(StrEnum):
 # SettingsConfig's true/false settings.
 FLAG_SETTINGS = ('skip_if_previous_running', 'allow_blocks_to_fail',
                  'create_initial_pipeline_run', 'landing_time_enabled')
+# The statuses a run that exceeds its trigger's timeout may get.
+TIMEOUT_STATUSES = ('failed', 'cancelled')
+
+
+class SettingError(ValueError):
+    """A trigger setting's value the scheduler cannot use."""
+
+
+def _whole_number(value, name: str, unit: str = ''):
+    """A setting's whole number: text of digits too; '' (a cleared field) is no value."""
+    if isinstance(value, str):
+        value = value.strip()
+        if value == '':
+            return None
+        if value.isdigit():
+            return int(value)
+    elif isinstance(value, float) and value.is_integer() and value >= 0:
+        return int(value)
+    elif isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    raise SettingError(f'The {name} setting must be a whole number{unit}, not {value!r}.')
 
 
 @dataclass
@@ -87,6 +108,21 @@ class SettingsConfig(BaseConfig):
         for name in FLAG_SETTINGS:
             if name in config:
                 config[name] = flag(config[name], False, f'The {name} setting')
+        # A timeout of '10m' failed int() where the scheduler checks it, and the error was
+        # swallowed: the run never timed out (L-257). A timeout_status that is not a run
+        # status failed the run's update when it timed out (L-259).
+        for name, unit in (('timeout', ' of seconds'), ('pipeline_run_limit', '')):
+            if config.get(name) is not None:
+                config[name] = _whole_number(config[name], name, unit)
+        status = config.get('timeout_status')
+        if isinstance(status, str) and status.strip() == '':
+            config['timeout_status'] = None
+        elif status is not None:
+            if str(status).strip().lower() not in TIMEOUT_STATUSES:
+                raise SettingError(
+                    f'The timeout_status setting must be {" or ".join(TIMEOUT_STATUSES)}, '
+                    f'not {status!r}.')
+            config['timeout_status'] = str(status).strip().lower()
         return config
 
 

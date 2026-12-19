@@ -1711,6 +1711,34 @@ class PipelineSchedulerTests(DBTestCase):
         self.assertEqual(pipeline_run2.status, PipelineRun.PipelineRunStatus.RUNNING)
         self.assertEqual(pipeline_run3.status, PipelineRun.PipelineRunStatus.RUNNING)
 
+    @freeze_time('2023-05-01 01:20:33')
+    @patch('mage_ai.orchestration.pipeline_scheduler_original.get_job_manager')
+    def test_a_timeout_written_as_text_ends_the_run(self, mock_get_job_manager):
+        """L-257, L-259: settings from triggers.yaml or the editor's fields come as text.
+        A timeout_status of ' Cancelled' failed the run's update when it timed out, and the
+        run went on."""
+        mock_get_job_manager().add_job = MagicMock()
+        pipeline = create_pipeline_with_blocks('test timeout as text', self.repo_path)
+        pipeline_schedule = PipelineSchedule.create(
+            name='test_timeout_as_text', pipeline_uuid=pipeline.uuid,
+            schedule_type=ScheduleType.TIME,
+            settings=dict(timeout=' 600 ', timeout_status=' Cancelled'),
+        )
+        self.add_pipeline_schedule_cleanup(pipeline_schedule)
+        pipeline_schedule.update(status=ScheduleStatus.ACTIVE)
+        now_time = datetime.now(tz=pytz.UTC)
+        pipeline_run = create_pipeline_run_with_schedule(
+            execution_date=now_time - timedelta(seconds=601),
+            started_at=now_time - timedelta(seconds=601),
+            pipeline_uuid=pipeline.uuid,
+            pipeline_schedule_id=pipeline_schedule.id,
+        )
+        pipeline_run.update(status=PipelineRun.PipelineRunStatus.RUNNING)
+
+        PipelineScheduler(pipeline_run=pipeline_run).schedule()
+
+        self.assertEqual(pipeline_run.status, PipelineRun.PipelineRunStatus.CANCELLED)
+
     @patch('mage_ai.orchestration.pipeline_scheduler_original.get_job_manager')
     def test_block_run_timeout_off_utc(self, mock_get_job_manager):
         """
