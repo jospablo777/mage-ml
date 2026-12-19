@@ -1,6 +1,13 @@
 # Release notes
 
-## MageML 0.9.4 (unreleased)
+## MageML 0.9.4 (2026-12-19)
+
+A patch release from the fourth round of the Linux test campaign and the 0.9.3 follow-ups:
+exact decimals into object storage and SQL Server, times in named zones between workers,
+replaces that keep the table in R, Rust and Snowflake, exports that create one table at once,
+`mage db copy` to move the metadata database, and a 30-day limit on run records. Upgrading
+from 0.9.3: read the upgrade notes, since replaces, reserved-word columns, `mage run` with a
+release policy and object store decimals change what a pipeline writes.
 
 ### Fixes
 
