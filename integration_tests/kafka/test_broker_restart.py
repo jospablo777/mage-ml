@@ -52,6 +52,18 @@ def admin_ready(bootstrap: str):
         return None
 
 
+def broker_state(name: str) -> str:
+    """The broker container's state, CPU limit and last log lines."""
+    state = subprocess.run(
+        ['docker', 'inspect', '-f',
+         'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} '
+         'restarts={{.RestartCount}} nano_cpus={{.HostConfig.NanoCpus}}', name],
+        capture_output=True, text=True).stdout.strip()
+    log = subprocess.run(['docker', 'logs', '--tail', '60', name],
+                         capture_output=True, text=True)
+    return f'{state}\n{log.stdout[-6000:]}{log.stderr[-6000:]}'
+
+
 @pytest.fixture
 def broker(kafka_bootstrap):
     """A one-node broker of the compose image on a free port, removed after the test."""
@@ -196,7 +208,14 @@ def restart_under_stream(broker, project, tmp_path, halt, down, repeats, recover
             subprocess.run(['docker', 'update', '--cpus', '0', name], check=True,
                            capture_output=True)
         subprocess.run(['docker', 'start', name], check=True, capture_output=True)
-        wait_for(lambda: admin_ready(bootstrap), timeout=120).close()
+        try:
+            wait_for(lambda: admin_ready(bootstrap), timeout=120).close()
+        except AssertionError:
+            # The broker itself did not come back (CI, once, in stopped-slow): say what it
+            # was doing, since its log is not in the compose services' logs (I-1114).
+            raise AssertionError(
+                f'the broker did not answer within 120 s of its restart: '
+                f'{broker_state(name)}') from None
 
         wait_for(lambda: committed_now(bootstrap, group, topics[0]) == TOTAL, timeout=recovery)
         out = read_to_end(bootstrap, topics[1])
