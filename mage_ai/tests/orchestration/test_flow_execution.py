@@ -1011,6 +1011,33 @@ class FlowExecutionTest(DBTestCase):
         self.assertTrue(schedule.called, running)
 
     @freeze_time('2026-09-10 12:00:10')
+    def test_a_pipelines_bad_concurrency_value_fails_only_that_pipeline(self):
+        """L-268: concurrency values from metadata.yaml were used as written: a run limit
+        written as text ("2") raised TypeError where the pass counts runs, outside every
+        try. The pass stopped there: later pipelines' triggers were not scheduled, and no
+        running run went on."""
+        self.branched_flow()
+        self.pipeline.concurrency_config = dict(pipeline_run_limit_all_triggers='two')
+        self.pipeline.save()
+        bad = self.minute_trigger('bad_limit', {})
+        other = Pipeline.create(f'{self._testMethodName[:40]}_other', repo_path=self.repo_path)
+        self.addCleanup(other.delete)
+        valid = PipelineSchedule.create(
+            name='valid', pipeline_uuid=other.uuid, schedule_type=ScheduleType.TIME,
+            status=ScheduleStatus.ACTIVE, schedule_interval='* * * * *',
+            start_time=datetime(2026, 9, 10, 11, 0, tzinfo=timezone.utc))
+
+        with patch.object(PipelineScheduler, 'schedule'):
+            with self.assertLogs(level='ERROR') as logs:
+                schedule_all()
+
+        self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=bad.id).count(), 0)
+        self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=valid.id).count(), 1)
+        self.assertIn(f'Pipeline {self.pipeline.uuid!r}', '\n'.join(logs.output))
+        self.assertIn("pipeline_run_limit_all_triggers must be a whole number, not 'two'",
+                      '\n'.join(logs.output))
+
+    @freeze_time('2026-09-10 12:00:10')
     def test_a_quoted_true_in_triggers_yaml_still_skips(self):
         from mage_ai.data_preparation.models.triggers import load_trigger_configs
 

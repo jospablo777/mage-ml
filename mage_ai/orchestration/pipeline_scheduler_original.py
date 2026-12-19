@@ -180,7 +180,9 @@ class PipelineScheduler:
             )
         )
 
-        self.concurrency_config = ConcurrencyConfig.load(config=self.pipeline.concurrency_config)
+        # A running run goes on under the default limits when the pipeline's cannot be
+        # read; the scheduler pass starts no new run of it and logs why (L-268).
+        self.concurrency_config = load_concurrency_config(self.pipeline) or ConcurrencyConfig()
 
         # Other pipeline scheduling settings. An all_done block runs after a failed block,
         # so a run of its pipeline goes on after a failure and fails when it ends.
@@ -2485,6 +2487,28 @@ def check_reports():
         logger.warning(f'Checking the scheduled reports failed: {error}')
 
 
+# (pipeline, error) pairs already logged by load_concurrency_config, this process.
+_CONCURRENCY_ERRORS_LOGGED = set()
+
+
+def load_concurrency_config(pipeline) -> Optional[ConcurrencyConfig]:
+    """
+    The pipeline's concurrency_config, or None when a value cannot be read: logged once per
+    pipeline and error, naming both (L-268).
+    """
+    try:
+        return ConcurrencyConfig.load(config=pipeline.concurrency_config)
+    except ValueError as error:
+        key = (pipeline.uuid, str(error))
+        if key not in _CONCURRENCY_ERRORS_LOGGED:
+            _CONCURRENCY_ERRORS_LOGGED.add(key)
+            logger.error(
+                f'Pipeline {pipeline.uuid!r}: concurrency_config {error} Its triggers start '
+                'no run until it is fixed.'
+            )
+        return None
+
+
 def pipeline_run_limit(pipeline, concurrency_config: ConcurrencyConfig) -> Optional[int]:
     """
     How many runs of the pipeline go at once, across its triggers (None: no limit). A data
@@ -2657,7 +2681,9 @@ def _schedule_all():
         schedule_keys,
         repo_config=repo_config,
     ):
-        concurrency_config = ConcurrencyConfig.load(config=pipeline.concurrency_config)
+        concurrency_config = load_concurrency_config(pipeline)
+        if concurrency_config is None:
+            continue
         pipeline_runs_to_start = []
         pipeline_runs_excluded_by_limit = []
         restarted_streaming_pipeline_run_for_pipeline = False

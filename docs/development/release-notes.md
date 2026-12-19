@@ -95,6 +95,13 @@
 - An event trigger with "skip if the previous run is still running" skips while its run
   runs, as schedules and API triggers do. An event started a run beside the one still
   running; the skipped event is now a cancelled run, which shows it was not run (L-267).
+- A pipeline's `concurrency_config` no longer stops the scheduler. Its limits were used as
+  written: a run limit given as text (`"2"`) raised where the scheduler counts runs, and the
+  pass stopped there, so the triggers of the pipelines after it started no run and no
+  running run went on, on every pass. Limits now read as whole numbers (text of digits
+  too) and `on_pipeline_run_limit_reached` as `wait` or `skip` in any case. A pipeline with
+  any other value starts no new run and the scheduler log names it and the value once; its
+  running runs go on under the default limits (L-268).
 
 ## MageML 0.9.5 (unreleased)
 
