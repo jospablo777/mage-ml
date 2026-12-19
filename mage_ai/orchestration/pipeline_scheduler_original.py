@@ -186,10 +186,18 @@ class PipelineScheduler:
 
         # Other pipeline scheduling settings. An all_done block runs after a failed block,
         # so a run of its pipeline goes on after a failure and fails when it ends.
+        settings = None
+        if self.pipeline_schedule:
+            try:
+                settings = self.pipeline_schedule.get_settings()
+            except (TypeError, ValueError) as error:
+                # Settings saved before they were checked: the run raised here on every
+                # pass, never advanced and stayed running (L-269). It goes on with the
+                # defaults (blocks may not fail).
+                logger.error(f'Pipeline run {pipeline_run.id}: {error} The run goes on with '
+                             'the default settings.')
         self.allow_blocks_to_fail = (
-            self.pipeline_schedule.get_settings().allow_blocks_to_fail
-            if self.pipeline_schedule
-            else False
+            settings.allow_blocks_to_fail if settings else False
         ) or continues_after_failure(self.pipeline)
 
     @safe_db_query

@@ -1037,6 +1037,22 @@ class FlowExecutionTest(DBTestCase):
         self.assertIn("pipeline_run_limit_all_triggers must be a whole number, not 'two'",
                       '\n'.join(logs.output))
 
+    def test_a_run_of_a_trigger_with_unreadable_settings_still_goes_on(self):
+        """L-269: PipelineScheduler read the trigger's settings when made: settings saved
+        before they were checked raised there, on every pass, and the run never advanced."""
+        self.branched_flow()
+        schedule = self.minute_trigger('old_settings', {})
+        schedule.update(settings=dict(allow_blocks_to_fail='maybe'))
+        run = self.running_run(schedule)
+
+        with self.assertLogs(level='ERROR') as logs:
+            scheduler = PipelineScheduler(run)
+
+        self.assertFalse(scheduler.allow_blocks_to_fail)
+        self.assertIn(f'Pipeline run {run.id}: Trigger ', '\n'.join(logs.output))
+        self.assertIn("allow_blocks_to_fail setting must be true or false, not 'maybe'",
+                      '\n'.join(logs.output))
+
     @freeze_time('2026-09-10 12:00:10')
     def test_a_quoted_true_in_triggers_yaml_still_skips(self):
         from mage_ai.data_preparation.models.triggers import load_trigger_configs

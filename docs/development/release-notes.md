@@ -102,6 +102,10 @@
   too) and `on_pipeline_run_limit_reached` as `wait` or `skip` in any case. A pipeline with
   any other value starts no new run and the scheduler log names it and the value once; its
   running runs go on under the default limits (L-268).
+- A run whose trigger has settings saved before they were checked still goes on. Reading
+  them failed each time the scheduler looked at the run, so the run never advanced and
+  stayed running. The error is now logged with the run, which goes on with the default
+  settings (L-269).
 
 ## MageML 0.9.5 (unreleased)
 
