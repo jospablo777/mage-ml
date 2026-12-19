@@ -9,8 +9,10 @@ from datetime import datetime
 from unittest.mock import patch
 
 import sqlalchemy
+from sqlalchemy import event
 
 from mage_ai.orchestration import pipeline_scheduler_original
+from mage_ai.orchestration.db import db_connection
 from mage_ai.orchestration.db.models.schedules import PipelineRun, PipelineSchedule
 from mage_ai.orchestration.pipeline_scheduler import PipelineScheduler, schedule_all
 from mage_ai.tests.base_test import DBTestCase
@@ -53,3 +55,25 @@ class RunStartThroughLocksTest(DBTestCase):
         run = self.the_run()
         self.assertEqual(run.status, PipelineRun.PipelineRunStatus.FAILED)
         self.assertIn('database is locked', run.metrics['error']['message'])
+
+    def test_a_started_run_is_not_loaded_again_after_its_start(self):
+        """The pass forgot a started run's failed starts by its id after start(), whose
+        commit had expired the run: one more SELECT of the run for each run started
+        (7,210 statements for 200 runs, 7,010 before L-225)."""
+        started, loaded_again = [], []
+
+        def start(scheduler):
+            db_connection.session.commit()  # as start() commits: the run is expired
+            started.append(scheduler.pipeline_run)
+            return True
+
+        def refreshed(target, context, attributes):
+            if any(target is run for run in started):
+                loaded_again.append(target)
+
+        event.listen(PipelineRun, 'refresh', refreshed)
+        self.addCleanup(event.remove, PipelineRun, 'refresh', refreshed)
+        with patch.object(PipelineScheduler, 'start', autospec=True, side_effect=start):
+            schedule_all()
+        self.assertEqual(len(started), 1)
+        self.assertEqual(loaded_again, [])
