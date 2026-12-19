@@ -1185,10 +1185,20 @@ async fn write_rows(
     for column in frame.columns() {
         let series = column.as_materialized_series();
         let column_name = series.name().as_str();
-        let found = metadata
+        let mut found = metadata
             .iter()
-            .find(|m| m.col_name.eq_ignore_ascii_case(column_name))
-            .ok_or_else(|| anyhow!("Table {table} has no column {column_name}"))?;
+            .find(|m| m.col_name.eq_ignore_ascii_case(column_name));
+        if found.is_none() && babelfish {
+            // Babelfish keeps PostgreSQL's 63-byte names and describes a longer column by its
+            // first 63 bytes, whole characters: matched by the full name, every write into
+            // such a table failed (L-241). The rows still name it in full, which Babelfish
+            // maps to the column; the cut name maps to none.
+            let cut = babelfish_name(column_name);
+            found = metadata
+                .iter()
+                .find(|m| m.col_name.eq_ignore_ascii_case(cut));
+        }
+        let found = found.ok_or_else(|| anyhow!("Table {table} has no column {column_name}"))?;
         if found.base.flags.contains(ColumnFlag::Identity)
             || found.base.flags.contains(ColumnFlag::Computed)
         {
@@ -1236,6 +1246,21 @@ async fn write_rows(
         .await
         .map_err(|error| anyhow!("SQL Server could not end the bulk load of {table}: {error}"))?;
     Ok(result.total())
+}
+
+/// Babelfish's longest name, in bytes (PostgreSQL's NAMEDATALEN - 1).
+const BABELFISH_NAME_BYTES: usize = 63;
+
+/// How Babelfish describes a column named `name`: its first 63 bytes, whole characters.
+fn babelfish_name(name: &str) -> &str {
+    if name.len() <= BABELFISH_NAME_BYTES {
+        return name;
+    }
+    let end = (0..=BABELFISH_NAME_BYTES)
+        .rev()
+        .find(|&end| name.is_char_boundary(end))
+        .unwrap_or(0);
+    &name[..end]
 }
 
 async fn run(client: &mut Connection, sql: &str) -> tiberius::Result<()> {

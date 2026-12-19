@@ -370,6 +370,20 @@ class Trino(BaseSQL):
 
         if not query_string and index:
             df = df.reset_index()
+        if not query_string:
+            # Before any statement: names that clean to one (a b, a-b and a.b are all a_b)
+            # failed at the insert with DUPLICATE_COLUMN_NAME, after replace had deleted the
+            # table's rows (L-242).
+            merged = {}
+            for column in df.columns:
+                merged.setdefault(clean_name(str(column), case_sensitive=False), []).append(
+                    column)
+            merged = {name: columns for name, columns in merged.items() if len(columns) > 1}
+            if merged:
+                raise ValueError(
+                    'Columns would have the same name after cleaning, and one would '
+                    f'overwrite the other: {merged}. Rename them before exporting.',
+                )
 
         def __process():
             with self.conn.cursor() as cursor:

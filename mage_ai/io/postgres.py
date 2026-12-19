@@ -41,6 +41,8 @@ from mage_ai.shared.utils import clean_name
 
 # Rows per INSERT statement when a unique constraint rules out COPY.
 INSERT_PAGE_SIZE = 1000
+# PostgreSQL keeps the first 63 bytes of a longer name (NAMEDATALEN - 1), cut on a character.
+MAX_NAME_BYTES = 63
 # Rows per COPY statement, which bounds the text held in memory at once.
 COPY_CHUNK_ROWS = 50_000
 UNIQUE_CONFLICT_METHODS = (UNIQUE_CONFLICT_METHOD_IGNORE, UNIQUE_CONFLICT_METHOD_UPDATE)
@@ -88,6 +90,28 @@ CHAIN_VIEW_COMMENT = 'MageML compiled chain view'
 
 # A name PostgreSQL reads unquoted: it folds it to lower case, as SQL that writes the
 # name unquoted would.
+def cut_name(name: str) -> str:
+    """The name PostgreSQL keeps of name: its first 63 bytes in UTF-8, whole characters."""
+    encoded = name.encode('utf-8')
+    if len(encoded) <= MAX_NAME_BYTES:
+        return name
+    return encoded[:MAX_NAME_BYTES].decode('utf-8', errors='ignore')
+
+
+def refuse_merged_columns(names: Dict) -> None:
+    """A ValueError when several frame columns would write one table column."""
+    merged = {}
+    for column, name in names.items():
+        merged.setdefault(name, []).append(column)
+    clashes = {name: columns for name, columns in merged.items() if len(columns) > 1}
+    if clashes:
+        described = '; '.join(
+            f'{columns!r} all become {name!r}' for name, columns in clashes.items())
+        raise ValueError(
+            f'Frame columns would write one table column: {described}. Rename them before '
+            'the export, or pass auto_clean_name=False to keep names as they are.')
+
+
 _PLAIN_IDENTIFIER = re.compile(r'[A-Za-z_\u0080-\U0010ffff][A-Za-z0-9_$\u0080-\U0010ffff]*')
 
 
@@ -847,12 +871,14 @@ class Postgres(BaseSQL):
             frame = frame.reset_index()
 
         def clean(column: str) -> str:
-            return self._clean_column_name(
+            # Cut as PostgreSQL stores it: a longer name was cut on create, and each later
+            # export into that table failed to find the column by its full name (L-239).
+            return cut_name(self._clean_column_name(
                 column,
                 allow_reserved_words=allow_reserved_words,
                 auto_clean_name=auto_clean_name,
                 case_sensitive=case_sensitive,
-            )
+            ))
 
         originals = list(frame.columns)
         keys = list(unique_constraints or [])
@@ -871,7 +897,7 @@ class Postgres(BaseSQL):
                 # A table an export made before 0.9.4 has the prefixed name (_day).
                 if plain.upper() in SQL_RESERVED_WORDS:
                     names.append(f'_{plain}')
-            return list(dict.fromkeys(names))
+            return list(dict.fromkeys(cut_name(name) for name in names))
 
         def __process():
             nonlocal frame
@@ -899,6 +925,11 @@ class Postgres(BaseSQL):
 
                 if create_table:
                     names = {column: clean(column) for column in originals}
+                    cut = [column for column in originals
+                           if len(str(column).encode('utf-8')) > MAX_NAME_BYTES]
+                    if cut:
+                        print(f'PostgreSQL keeps {MAX_NAME_BYTES} bytes of a column name: '
+                              + ', '.join(f'{c!r} is {names[c]!r}' for c in cut) + '.')
                 else:
                     target_types = self._table_column_types(full_table_name)
                     names = {}
@@ -910,6 +941,9 @@ class Postgres(BaseSQL):
                                 f'has {sorted(target_types)}. Tried {candidates(column)}.'
                             )
                         names[column] = match
+                # Columns that clean or cut to one name (a b, a-b and a.b are all a_b) ended
+                # in "AttributeError: 'DataFrame' object has no attribute 'dtype'" (L-240).
+                refuse_merged_columns(names)
 
                 if isinstance(frame, pl.DataFrame):
                     frame = frame.rename({str(k): v for k, v in names.items()})

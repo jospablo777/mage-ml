@@ -291,3 +291,43 @@ fn a_failed_write_leaves_the_table_as_it_was() {
     );
     db.execute(&format!("DROP TABLE dbo.{name}")).unwrap();
 }
+
+#[test]
+fn columns_with_long_names_are_written() {
+    // Babelfish keeps PostgreSQL's 63-byte names: a longer column name is stored as a
+    // prefix and an MD5 of the name, and a write failed with "Table ... has no column"
+    // (L-241). SQL Server keeps 128 characters.
+    let Some(mut db) = client() else { return };
+    let name = table("sdk_long");
+    let long = "Customer_Lifetime_Value_After_Discounts_And_Refunds_In_Local_Currency";
+    let accented = "é".repeat(40);
+    let frame = df!(
+        "id" => [1i64, 2],
+        long => [1.5f64, 2.5],
+        accented.as_str() => ["a", "b"],
+    )
+    .unwrap();
+    for policy in [
+        WritePolicy::Replace,
+        WritePolicy::Replace,
+        WritePolicy::Append,
+    ] {
+        assert_eq!(db.write(&frame, &name, policy).unwrap(), 2);
+    }
+    let back = db
+        .query(&format!(
+            "SELECT COUNT(*) AS n, SUM([{long}]) AS total, MIN([{accented}]) AS first \
+             FROM dbo.{name}"
+        ))
+        .unwrap();
+    assert_eq!(back.column("n").unwrap().i32().unwrap().get(0), Some(4));
+    assert_eq!(
+        back.column("total").unwrap().f64().unwrap().get(0),
+        Some(8.0)
+    );
+    assert_eq!(
+        back.column("first").unwrap().str().unwrap().get(0),
+        Some("a")
+    );
+    db.execute(&format!("DROP TABLE dbo.{name}")).unwrap();
+}
