@@ -156,3 +156,26 @@ class TriggerSyncTest(DBTestCase):
                    age=5)
         self.sync(pipeline)
         self.assertEqual({s.status for s in self.schedules(pipeline)}, {ScheduleStatus.ACTIVE})
+
+    def test_two_entries_of_one_name_are_refused(self):
+        """L-252: two entries named t each became a trigger, both active, and later syncs
+        updated only one. Entries of one name for different envs are kept."""
+        pipeline = self.pipeline()
+        self.write(pipeline, f'triggers:\n- name: t\n{HOURLY}', age=20)
+        self.sync(pipeline)
+        self.write(pipeline, f"triggers:\n- name: t\n{HOURLY}"
+                             f"- name: t\n{HOURLY.replace('0 * * * *', '30 * * * *')}"
+                             f"- name: e\n{HOURLY}  envs: [prod]\n"
+                             f"- name: e\n{HOURLY}  envs: [dev]\n", age=10)
+
+        logged = self.sync(pipeline)
+
+        self.assertEqual(sorted((s.name, s.status) for s in self.schedules(pipeline)),
+                         [('t', ScheduleStatus.INACTIVE)])
+        self.assertIn(f"Trigger 't' of pipeline {pipeline.uuid!r} is defined 2 times", logged)
+        self.assertNotIn("Trigger 'e'", logged)
+
+        with self.assertRaises(Exception) as caught:
+            load_trigger_configs(f"triggers:\n- name: t\n{HOURLY}- name: t\n{HOURLY}",
+                                 pipeline_uuid='p', raise_exception=True)
+        self.assertIn('defined twice for the same environment', str(caught.exception))

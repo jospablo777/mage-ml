@@ -3057,13 +3057,14 @@ def _pause_unreadable_triggers(pipeline_uuid: str, unreadable: List) -> None:
     for name, message in unreadable:
         paused = ''
         if name:
-            schedule = PipelineSchedule.repo_query.filter(
+            # Every row of the name: earlier versions made one per duplicate (L-252).
+            for schedule in PipelineSchedule.repo_query.filter(
                 PipelineSchedule.pipeline_uuid == pipeline_uuid,
                 PipelineSchedule.name == name,
-            ).first()
-            if schedule is not None and schedule.status == ScheduleStatus.ACTIVE:
-                schedule.update(status=ScheduleStatus.INACTIVE)
-                paused = ' The trigger is paused until its entry is fixed.'
+            ).all():
+                if schedule.status == ScheduleStatus.ACTIVE:
+                    schedule.update(status=ScheduleStatus.INACTIVE)
+                    paused = ' The trigger is paused until its entry is fixed.'
         logger.error(f'{message} It is not synced from triggers.yaml.{paused}')
 
 
@@ -3083,8 +3084,16 @@ def sync_schedules(pipeline_uuids: List[str]):
             continue
         read.append(pipeline_uuid)
         unreadable = trigger_file_problems(pipeline_uuid)
-        for pipeline_trigger in pipeline_triggers:
-            if pipeline_trigger.envs and get_env() not in pipeline_trigger.envs:
+        here = [t for t in pipeline_triggers if not t.envs or get_env() in t.envs]
+        # Two entries of one name each became a trigger, both active (L-252): which one
+        # the file means is not known, so neither runs.
+        names = [t.name for t in here]
+        duplicated = sorted({name for name in names if names.count(name) > 1})
+        for name in duplicated:
+            unreadable.append((name, f'Trigger {name!r} of pipeline {pipeline_uuid!r} is '
+                                     f'defined {names.count(name)} times in triggers.yaml.'))
+        for pipeline_trigger in here:
+            if pipeline_trigger.name in duplicated:
                 continue
             # One the database would refuse failed the whole batch, every pipeline's
             # triggers with it (L-249): it is left out, and named.

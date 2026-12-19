@@ -33,6 +33,10 @@
   last was: a trigger turned off with a typo (`status: disabled`) kept running. The
   scheduler log now names the trigger, its pipeline and the reason, and the trigger is
   paused until the entry is fixed (L-258).
+- Two entries of one name in a `triggers.yaml`, for the same environment, are refused. Each
+  became a trigger, both active, so the pipeline ran on both schedules, and later syncs
+  updated only one of them. The scheduler log names the trigger, and the triggers of that
+  name are paused until one entry is left; the editor refuses to save such a file (L-252).
 
 ## MageML 0.9.5 (unreleased)
 

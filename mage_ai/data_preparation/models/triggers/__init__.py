@@ -368,6 +368,16 @@ def build_triggers(
                     trigger.settings = dict()
                 trigger.settings['invalid_schedule_interval'] = True
 
+            if raise_exception:
+                # Two entries of one name for the same environment (L-252).
+                for other in triggers:
+                    if other.name == trigger.name and (
+                        not other.envs or not trigger.envs
+                        or set(other.envs) & set(trigger.envs)
+                    ):
+                        raise TriggerError(
+                            f'Trigger {trigger.name!r} of pipeline {pipeline_uuid!r} is '
+                            'defined twice for the same environment.')
             triggers.append(trigger)
         except Exception as e:
             if raise_exception:
