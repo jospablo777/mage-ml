@@ -282,6 +282,14 @@ Yes, you can configure triggers in both the UI and code. Changes made in the UI 
 
 By default, @daily triggers run at midnight UTC. If you want your pipeline to run at a specific time, use the "custom" frequency option and enter a cron expression that matches your desired schedule.
 
+### What happens to runs that were due while the scheduler was down?
+
+When the scheduler comes back, a schedule trigger gets one run for its latest execution date
+that has no run yet, even if that date is in the past. Earlier dates missed while the scheduler
+was down are not run: to run them, start a [backfill](../backfills/overview.md) for
+that period. Crons are read in UTC: a run keeps its UTC time when daylight saving time
+starts or ends, so its local time moves by an hour.
+
 ### What happens to the triggers of a deleted pipeline?
 
 No, deleting a pipeline does not automatically delete its associated triggers. You need to manually remove triggers in the UI to avoid orphaned triggers.
