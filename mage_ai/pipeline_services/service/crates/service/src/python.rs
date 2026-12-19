@@ -636,9 +636,19 @@ fn reply_rss(reply: &str) -> Option<u64> {
 mod tests {
     use super::*;
 
-    /// The descriptors above 4 a child sees: `ls /dev/fd` lists up to 4 of its own.
-    fn inherited(listing: &[u8]) -> Vec<i32> {
-        String::from_utf8_lossy(listing)
+    /// The descriptors above 4 a child of `ls /dev/fd` sees (it lists up to 4 of its own),
+    /// spawned as the engine spawns workers.
+    fn inherited() -> std::collections::HashSet<i32> {
+        let mut command = std::process::Command::new("ls");
+        command
+            .arg("/dev/fd")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        let output = {
+            let _spawning = spawning();
+            command.output().unwrap()
+        };
+        String::from_utf8_lossy(&output.stdout)
             .split_whitespace()
             .filter_map(|name| name.parse::<i32>().ok())
             .filter(|&fd| fd > 4)
@@ -650,29 +660,32 @@ mod tests {
         // The engine makes each worker's pipes while other workers start. A child forked
         // between pipe() and the close-on-exec flag kept the other worker's pipe ends, so a
         // killed worker's replies never ended and its job was never reported finished
-        // (I-1112). Children are spawned as the engine spawns workers.
+        // (I-1112). Only the maker's descriptors count: the test process can hold others
+        // that children inherit (CI's held 142 and 145 throughout).
+        let before = inherited();
+        let made = Arc::new(Mutex::new(std::collections::HashSet::new()));
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let maker = {
-            let stop = Arc::clone(&stop);
+            let (made, stop) = (Arc::clone(&made), Arc::clone(&stop));
             std::thread::spawn(move || {
                 while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                    let pipes = (pipe("a").unwrap(), pipe("b").unwrap());
-                    drop(pipes);
+                    let (a, b) = (pipe("a").unwrap(), pipe("b").unwrap());
+                    made.lock()
+                        .unwrap()
+                        .extend([&a.0, &a.1, &b.0, &b.1].map(AsRawFd::as_raw_fd));
                 }
             })
         };
-        let mut leaked = Vec::new();
-        for _ in 0..400 {
-            let mut command = std::process::Command::new("ls");
-            command.arg("/dev/fd").stdin(Stdio::null());
-            let output = {
-                let _spawning = spawning();
-                command.stderr(Stdio::null()).output().unwrap()
-            };
-            leaked.extend(inherited(&output.stdout));
-        }
+        let seen: Vec<std::collections::HashSet<i32>> = (0..400).map(|_| inherited()).collect();
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         maker.join().unwrap();
+        let made = made.lock().unwrap();
+        let leaked: Vec<i32> = seen
+            .iter()
+            .flatten()
+            .filter(|fd| made.contains(fd) && !before.contains(fd))
+            .copied()
+            .collect();
         assert!(
             leaked.is_empty(),
             "children inherited descriptors {leaked:?}"
