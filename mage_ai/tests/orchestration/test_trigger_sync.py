@@ -4,6 +4,7 @@ triggers.yaml to the database (sync_schedules), as the scheduler runs it on ever
 import os
 import time
 from datetime import datetime
+from unittest.mock import patch
 
 from mage_ai.data_preparation.models.pipeline import Pipeline
 from mage_ai.data_preparation.models.triggers import (
@@ -85,3 +86,18 @@ class TriggerSyncTest(DBTestCase):
             [t.status for t in load_trigger_configs(f'triggers:\n- name: t\n{HOURLY}',
                                                     pipeline_uuid='p', raise_exception=True)],
             [ScheduleStatus.ACTIVE])
+
+    def test_a_sync_that_failed_is_tried_again(self):
+        """L-250: the cache took the file as synced when it was read, before the database
+        write: after one failed write (the database away for a moment) the trigger never
+        reached the database until the file changed or the scheduler restarted."""
+        pipeline = self.pipeline()
+        self.write(pipeline, f'triggers:\n- name: t\n{HOURLY}')
+        with patch.object(PipelineSchedule, 'create_or_update_batch',
+                          side_effect=RuntimeError('the database went away')):
+            with self.assertRaises(RuntimeError):
+                sync_schedules([pipeline.uuid])
+
+        sync_schedules([pipeline.uuid])
+
+        self.assertEqual([s.name for s in self.schedules(pipeline)], ['t'])

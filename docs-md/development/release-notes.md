@@ -18,6 +18,10 @@
   and the scheduler log names it, its pipeline and the value; an `sla` given as text of
   digits is read as seconds; unknown settings and `variables` that are not a mapping are
   named too. Saving such a file in the editor is refused with the same message (L-249).
+- A trigger sync that failed is tried again on the next pass. The scheduler took a
+  `triggers.yaml` as synced when it read it, before the database write: after one failed
+  write, such as the database away for a moment, its triggers did not reach the database
+  until the file changed or the scheduler restarted (L-250).
 
 ## MageML 0.9.5 (unreleased)
 

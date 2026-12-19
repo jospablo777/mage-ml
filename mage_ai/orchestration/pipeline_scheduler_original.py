@@ -33,6 +33,8 @@ from mage_ai.data_preparation.models.triggers import (
     TriggerError,
     check_trigger,
     get_triggers_by_pipeline_with_cache,
+    get_triggers_file_path,
+    triggers_cache,
 )
 from mage_ai.data_preparation.repo_manager import get_repo_config
 from mage_ai.data_preparation.shared.retry import resolve_retry_config
@@ -3047,6 +3049,7 @@ def schedule_with_event(event: Dict = None):
 
 def sync_schedules(pipeline_uuids: List[str]):
     trigger_configs = []
+    read = []
 
     # Sync schedule configs from triggers.yaml to DB
     for pipeline_uuid in pipeline_uuids:
@@ -3058,6 +3061,7 @@ def sync_schedules(pipeline_uuids: List[str]):
         if from_cache:
             # No updates need to be made to database
             continue
+        read.append(pipeline_uuid)
         for pipeline_trigger in pipeline_triggers:
             if pipeline_trigger.envs and get_env() not in pipeline_trigger.envs:
                 continue
@@ -3071,7 +3075,15 @@ def sync_schedules(pipeline_uuids: List[str]):
 
             trigger_configs.append(pipeline_trigger)
 
-    PipelineSchedule.create_or_update_batch(trigger_configs)
+    try:
+        PipelineSchedule.create_or_update_batch(trigger_configs)
+    except Exception:
+        # The files read this pass are read again next pass. Cached, they were skipped as
+        # synced, and their triggers never reached the database until a file changed or
+        # the scheduler restarted (L-250).
+        for pipeline_uuid in read:
+            triggers_cache.pop(get_triggers_file_path(pipeline_uuid), None)
+        raise
 
 
 def schedule_generic_jobs():
