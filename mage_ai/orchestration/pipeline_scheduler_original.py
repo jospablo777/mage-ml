@@ -2806,15 +2806,18 @@ def _schedule_all():
             pipeline_runs_excluded_by_limit.extend(pipeline_runs_to_start[pipeline_quota:])
 
         for r in quota_filtered_runs:
+            # Read before start(): its commit expires the run, and reading the id after it
+            # loaded the run again, a SELECT for every run started.
+            run_id = r.id
             try:
                 PipelineScheduler(r).start()
-                START_FAILURES.pop(r.id, None)
+                START_FAILURES.pop(run_id, None)
             except Exception as error:
                 if isinstance(error, OperationalError):
                     # A locked database (SQLite) or a dropped connection: the run never ran,
                     # and failing it lost its load (L-225). It starts on a later pass.
-                    tries = START_FAILURES.get(r.id, 0) + 1
-                    START_FAILURES[r.id] = tries
+                    tries = START_FAILURES.get(run_id, 0) + 1
+                    START_FAILURES[run_id] = tries
                     if tries < START_DATABASE_ERRORS:
                         logger.warning(
                             f'{r} could not start ({tries} of {START_DATABASE_ERRORS} tries): '
@@ -2822,7 +2825,7 @@ def _schedule_all():
                         )
                         db_connection.session.rollback()
                         continue
-                START_FAILURES.pop(r.id, None)
+                START_FAILURES.pop(run_id, None)
                 logger.exception(f'Failed to start {r}')
                 traceback.print_exc()
                 # Why, on the run: a run that could not start has no logs to tell (a full
