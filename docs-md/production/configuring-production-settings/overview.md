@@ -23,6 +23,10 @@ By default, MageML uses SQLite to store orchestration data (trigger, pipeline ru
 
 In production, you can set the environment variable in the corresponding Terraform script.
 
+The database's driver comes with an extra: `uv pip install "mage-ml[postgres]"` for
+PostgreSQL, `"mage-ml[mssql]"` for SQL Server. Without it, `mage start` stops with
+"its driver ... is not installed" and names the extra.
+
 #### PostgreSQL
 `export MAGE_DATABASE_CONNECTION_URL=postgresql+psycopg2://user:password@host:port/dbname`
 

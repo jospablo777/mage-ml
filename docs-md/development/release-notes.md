@@ -33,6 +33,10 @@
   they used. `mage storage show` lists the records and `mage storage clean --area
   run_records` prunes them; they grew without bound before (a run a minute added 1,440
   manifests a day).
+- A server whose `MAGE_DATABASE_CONNECTION_URL` names a database without its driver
+  installed says which extra installs it: "MAGE_DATABASE_CONNECTION_URL is a postgresql
+  URL, and its driver (psycopg2) is not installed: install mage-ml[postgres]." `mage start`
+  ended with a 129-line traceback whose last line was "No module named 'psycopg2'" (L-232).
 - The S3 and Google Cloud Storage destinations keep every digit of a decimal or numeric
   column. They wrote it as a double: 1234567890123456.78 became 1234567890123456.8.
   Parquet files now store a column with a declared scale as `decimal(38, scale)` and one

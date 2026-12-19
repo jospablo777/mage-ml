@@ -37,6 +37,16 @@ def migrate(url: str) -> None:
     command.upgrade(config, 'head')
 
 
+def _engine(url: str, option: str):
+    """The engine for url; a CopyError naming the extra when its driver is not installed."""
+    from mage_ai.orchestration.db import missing_driver_message
+
+    try:
+        return create_engine(url)
+    except ModuleNotFoundError as error:
+        raise CopyError(missing_driver_message(url, error.name or str(error), option)) from error
+
+
 def _revision(engine) -> str:
     with engine.connect() as connection:
         return connection.execute(text('SELECT version_num FROM alembic_version')).scalar()
@@ -53,8 +63,8 @@ def copy_database(source_url: str, target_url: str,
     """Copies every table of source into target; returns the rows copied per table."""
     if source_url == target_url:
         raise CopyError('The source and the target are the same database.')
-    source = create_engine(source_url)
-    target = create_engine(target_url)
+    source = _engine(source_url, '--from')
+    target = _engine(target_url, '--to')
     say('Migrating the target to the current schema...')
     migrate(target_url)
     source_revision, target_revision = _revision(source), _revision(target)
