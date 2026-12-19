@@ -625,15 +625,48 @@ def prune_binary_cache(crate: Optional[str] = None) -> None:
         total -= size
 
 
+# The first bytes of the programs cargo builds: ELF (Linux) and Mach-O, thin or universal
+# (macOS).
+_EXECUTABLE_MAGIC = (
+    b'\x7fELF', b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf',
+    b'\xfe\xed\xfa\xce', b'\xca\xfe\xba\xbe',
+)
+
+
+def _cached_program(path: Path) -> bool:
+    """
+    Whether a cached block binary can run. A damaged entry (not executable, not a program:
+    seen once as a few kilobytes of other bytes after builds shared the build folder) made
+    its block fail with "Permission denied" on every run until the file was removed by
+    hand (I-1115). A damaged entry is removed, and the block is built again.
+    """
+    try:
+        if not os.access(path, os.X_OK):
+            raise OSError('not executable')
+        with open(path, 'rb') as file:
+            if file.read(4) in _EXECUTABLE_MAGIC:
+                return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        pass
+    try:
+        path.unlink()
+        _used_marker(path).unlink(missing_ok=True)
+    except OSError:
+        pass
+    return False
+
+
 def build(prepared: Prepared, stream: bool = True) -> Built:
     """The block's binary, from the cache or built now."""
     cached = binary_cache_dir() / prepared.key / prepared.crate
-    if cached.exists():
+    if _cached_program(cached):
         _mark_used(cached)
         return Built(binary=cached, cached=True, seconds=0.0)
     started = time.monotonic()
     with _LOCK:
-        if cached.exists():
+        if _cached_program(cached):
             return Built(binary=cached, cached=True, seconds=0.0)
         result = _run_cargo(['build', '--release'], prepared, stream)
         if result.returncode != 0:

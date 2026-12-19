@@ -418,7 +418,9 @@ class BinaryCacheTest(TestCase):
     def binary(self, key: str, crate: str, size: int = 10) -> Path:
         path = self.root / key / crate
         path.parent.mkdir(parents=True)
-        path.write_bytes(b'x' * size)
+        # A program's header and mode: the cache rebuilds an entry that is neither (I-1115).
+        path.write_bytes(b'\x7fELF' + b'x' * max(size - 4, 0))
+        path.chmod(0o755)
         os.utime(path, (1_000_000, 1_000_000))
         return path
 
