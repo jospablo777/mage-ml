@@ -300,14 +300,17 @@ def get_triggers_by_pipeline_with_cache(
             pipeline_uuid,
             repo_path=repo_path,
         )
+        problems = []
         triggers = load_trigger_configs(
             content,
             pipeline_uuid=pipeline_uuid,
             repo_path=repo_path,
+            problems=problems,
         )
         # Update the cache with the new triggers and their update time
         triggers_cache[trigger_file_path] = {
             'updated_at': trigger_file_updated_at,
+            'problems': problems,
             'triggers': triggers,
             'signature': signature,
             'stable': time.time_ns() - stat.st_mtime_ns > CACHE_SETTLE_NS,
@@ -344,7 +347,9 @@ def build_triggers(
     pipeline_uuid: str = None,
     raise_exception: bool = False,
     repo_path: str = None,
+    problems: List = None,
 ) -> List[Trigger]:
+    """problems, when given, gets (name, message) for each entry that cannot be read."""
     triggers = []
     for trigger_config in trigger_configs:
         if pipeline_uuid:
@@ -372,6 +377,11 @@ def build_triggers(
             else:
                 print(f'Failed to parse trigger config for pipeline {pipeline_uuid}')
                 traceback.print_exc()
+                if problems is not None:
+                    name = trigger_config.get('name') if isinstance(trigger_config, dict) \
+                        else None
+                    problems.append((name, f'Trigger {name!r} of pipeline {pipeline_uuid!r} '
+                                           f'cannot be read: {e}'))
     return triggers
 
 
@@ -381,6 +391,7 @@ def load_trigger_configs(
     repo_path: str = None,
     raise_exception: bool = False,
     user=None,
+    problems: List = None,
 ) -> List[Trigger]:
     yaml_config = load_yaml(content) or {}
     trigger_configs = yaml_config.get('triggers') or {}
@@ -390,7 +401,15 @@ def load_trigger_configs(
         pipeline_uuid,
         raise_exception,
         repo_path=repo_path or get_repo_path(),
+        problems=problems,
     )
+
+
+def trigger_file_problems(pipeline_uuid: str, repo_path: str = None) -> List:
+    """(name, message) of each entry of the pipeline's triggers.yaml, as last read, that
+    could not be read as a trigger."""
+    path = get_triggers_file_path(pipeline_uuid, repo_path=repo_path)
+    return list((triggers_cache.get(path) or {}).get('problems') or [])
 
 
 def add_or_update_trigger_for_pipeline_and_persist(

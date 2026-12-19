@@ -13,6 +13,7 @@ current trigger’s settings to code.
 - **Source of truth:** The `triggers.yaml` file is the source of truth for trigger definitions.
 - **Sync flow:** A background scheduler process periodically syncs triggers from `triggers.yaml` into the database. Only triggers that pass the **envs filter** (see [Envs filter](#envs-filter)) are created or updated on that instance. After a trigger is synced to the database, it appears in the Triggers UI.
 - **New/updates flow both ways:** New or updated triggers in the YAML are pushed to the database when the scheduler runs. Edits you make in the UI to a trigger that's defined in code are written back to `triggers.yaml` so UI and code stay in sync.
+- **Entries that cannot be read:** A trigger whose entry the scheduler cannot read (an unknown `status` or `schedule_type`, an invalid cron, an `sla` that is not a number of seconds, an unknown setting) is not synced, and the scheduler log names it, its pipeline and the value. If the database already has that trigger, it is paused until the entry is fixed; the next sync after the fix makes it active again as the file says. Saving such a file in the editor is refused with the same message.
 - **Deletions are not synced:** Removing a trigger from `triggers.yaml` does **not** remove it from the database. You must delete the trigger in the UI (or via API) to remove it from the database. See [Delete triggers](#delete-triggers).
 
 ## Create and configure triggers

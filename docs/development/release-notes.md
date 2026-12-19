@@ -28,6 +28,11 @@
   pipeline's triggers. The time is now kept in the database and a warning names the file.
   A trigger already enabled keeps its `last_enabled_at` when the file has none, so a restart
   no longer skips a run that was due before it (L-251).
+- A trigger whose `triggers.yaml` entry cannot be read is paused and named. Such an entry
+  was skipped with a traceback on standard output, and the database kept the trigger as it
+  last was: a trigger turned off with a typo (`status: disabled`) kept running. The
+  scheduler log now names the trigger, its pipeline and the reason, and the trigger is
+  paused until the entry is fixed (L-258).
 
 ## MageML 0.9.5 (unreleased)
 

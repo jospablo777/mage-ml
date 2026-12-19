@@ -34,6 +34,7 @@ from mage_ai.data_preparation.models.triggers import (
     check_trigger,
     get_triggers_by_pipeline_with_cache,
     get_triggers_file_path,
+    trigger_file_problems,
     triggers_cache,
 )
 from mage_ai.data_preparation.repo_manager import get_repo_config
@@ -3047,6 +3048,25 @@ def schedule_with_event(event: Dict = None):
             )
 
 
+def _pause_unreadable_triggers(pipeline_uuid: str, unreadable: List) -> None:
+    """
+    A trigger whose entry in triggers.yaml cannot be read is paused: it ran on with what
+    the database last had, so a trigger turned off with a typo (status: disabled) kept
+    running, and nothing said why (L-258). Fixing the entry makes it active again.
+    """
+    for name, message in unreadable:
+        paused = ''
+        if name:
+            schedule = PipelineSchedule.repo_query.filter(
+                PipelineSchedule.pipeline_uuid == pipeline_uuid,
+                PipelineSchedule.name == name,
+            ).first()
+            if schedule is not None and schedule.status == ScheduleStatus.ACTIVE:
+                schedule.update(status=ScheduleStatus.INACTIVE)
+                paused = ' The trigger is paused until its entry is fixed.'
+        logger.error(f'{message} It is not synced from triggers.yaml.{paused}')
+
+
 def sync_schedules(pipeline_uuids: List[str]):
     trigger_configs = []
     read = []
@@ -3062,6 +3082,7 @@ def sync_schedules(pipeline_uuids: List[str]):
             # No updates need to be made to database
             continue
         read.append(pipeline_uuid)
+        unreadable = trigger_file_problems(pipeline_uuid)
         for pipeline_trigger in pipeline_triggers:
             if pipeline_trigger.envs and get_env() not in pipeline_trigger.envs:
                 continue
@@ -3070,10 +3091,11 @@ def sync_schedules(pipeline_uuids: List[str]):
             try:
                 check_trigger(pipeline_trigger)
             except TriggerError as error:
-                logger.error(f'{error} It is not synced from triggers.yaml.')
+                unreadable.append((pipeline_trigger.name, str(error)))
                 continue
 
             trigger_configs.append(pipeline_trigger)
+        _pause_unreadable_triggers(pipeline_uuid, unreadable)
 
     try:
         PipelineSchedule.create_or_update_batch(trigger_configs)

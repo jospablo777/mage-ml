@@ -1,6 +1,7 @@
 """
 triggers.yaml to the database (sync_schedules), as the scheduler runs it on every pass.
 """
+import logging
 import os
 import stat
 import time
@@ -48,6 +49,7 @@ class TriggerSyncTest(DBTestCase):
     def sync(self, *pipelines):
         with self.assertLogs(level='DEBUG') as logs:
             sync_schedules([p.uuid for p in pipelines])
+            logging.getLogger(__name__).info('synced')  # a sync may log nothing
         return '\n'.join(logs.output)
 
     def test_a_bad_trigger_in_one_file_does_not_stop_another_files(self):
@@ -128,3 +130,29 @@ class TriggerSyncTest(DBTestCase):
         [schedule] = self.schedules(pipeline)
         schedule.refresh()
         self.assertEqual(schedule.last_enabled_at, enabled)
+
+    def test_a_trigger_that_cannot_be_read_is_paused_and_named(self):
+        """L-258: an entry that could not be read was skipped with a traceback on stdout,
+        and the database kept the trigger as it last was: one turned off with a typo
+        (status: disabled) kept running."""
+        pipeline = self.pipeline()
+        self.write(pipeline, f'triggers:\n- name: typo\n{HOURLY}- name: cron\n{HOURLY}',
+                   age=20)
+        self.sync(pipeline)
+        self.write(pipeline,
+                   f"triggers:\n- name: typo\n{HOURLY.replace('active', 'disabled')}"
+                   f"- name: cron\n{HOURLY.replace('0 * * * *', '0 25 * * *')}", age=10)
+
+        logged = self.sync(pipeline)
+
+        self.assertEqual(sorted((s.name, s.status) for s in self.schedules(pipeline)),
+                         [('cron', ScheduleStatus.INACTIVE), ('typo', ScheduleStatus.INACTIVE)])
+        self.assertIn(f"Trigger 'typo' of pipeline {pipeline.uuid!r} cannot be read", logged)
+        self.assertIn("'disabled' is not a valid ScheduleStatus", logged)
+        self.assertIn("schedule_interval '0 25 * * *' is not a cron expression", logged)
+        self.assertEqual(logged.count('The trigger is paused until its entry is fixed.'), 2)
+
+        self.write(pipeline, f'triggers:\n- name: typo\n{HOURLY}- name: cron\n{HOURLY}',
+                   age=5)
+        self.sync(pipeline)
+        self.assertEqual({s.status for s in self.schedules(pipeline)}, {ScheduleStatus.ACTIVE})
