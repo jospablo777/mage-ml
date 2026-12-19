@@ -50,13 +50,16 @@ how to reproduce each check locally.
 
    ```bash
    (cd mage_ai/frontend && yarn export_prod && yarn export_prod_base_path)
-   for p in mage-ml mage-integrations mageml-singer-python column-atlas-native; do
+   for p in mage-ml mage-integrations mageml-singer-python column-atlas-native mageml-cli; do
      uv build --package $p --wheel --no-sources --out-dir dist-release
    done
    python3 scripts/release/qualify_install.py dist-release --version X.Y.Z --report q.json
    python3 scripts/release/qualify_install.py dist-release --version X.Y.Z --python 3.14 \
      --report q314.json
    ```
+
+   mage-ml pins `mageml-cli` exactly, so the install fails without its wheel until that
+   version is on the index.
 
 5. Commit, push, then tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 6. Run **Release** from the Actions tab with the tag and `publish` off. Choose the tag in
