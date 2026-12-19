@@ -127,8 +127,30 @@ if db_connection_url.startswith('postgresql'):
     db_kwargs['pool_size'] = 50
 
 
+# The extra that installs the driver of each metadata database.
+DRIVER_EXTRAS = dict(mssql='mssql', mysql='mysql', postgresql='postgres')
+
+
+class MissingDatabaseDriver(ModuleNotFoundError):
+    """The metadata database's driver is not installed."""
+
+
+def missing_driver_message(url: str, module: str) -> str:
+    backend = url.split(':', 1)[0].split('+', 1)[0]
+    extra = DRIVER_EXTRAS.get(backend)
+    install = f'install mage-ml[{extra}]' if extra else f'install {module}'
+    return (f'MAGE_DATABASE_CONNECTION_URL is a {backend} URL, and its driver ({module}) is '
+            f'not installed: {install}.')
+
+
 def _create_engine(url: str):
-    created = create_engine(url, **db_kwargs)
+    try:
+        created = create_engine(url, **db_kwargs)
+    except ModuleNotFoundError as error:
+        # The import error alone ended a long traceback that did not say what to install.
+        raise MissingDatabaseDriver(
+            missing_driver_message(url, error.name or str(error)), name=error.name,
+        ) from error
     database = created.url.database
     if created.url.get_backend_name() == 'sqlite' and database not in (None, '', ':memory:'):
         make_private(database)
