@@ -301,3 +301,34 @@ class TriggerSyncTest(DBTestCase):
         [schedule] = self.schedules(pipeline)
         schedule.refresh()
         self.assertEqual(schedule.status, ScheduleStatus.ACTIVE)
+
+    def test_triggers_not_read_from_a_file_are_never_paused(self):
+        """L-255: only a trigger the sync read from triggers.yaml is paused when its entry
+        goes. One made in the UI or the API, and one of a database upgraded from 0.9.5
+        (in_code NULL), stay as they are with an empty file or none; an upgraded trigger
+        that the file still lists is marked and stays active."""
+        pipeline = self.pipeline()
+        made_in_ui = PipelineSchedule.create(
+            name='made_in_ui', pipeline_uuid=pipeline.uuid, schedule_type='time',
+            schedule_interval='0 * * * *', status=ScheduleStatus.ACTIVE)
+        upgraded = PipelineSchedule.create(
+            name='upgraded', pipeline_uuid=pipeline.uuid, schedule_type='time',
+            schedule_interval='0 * * * *', status=ScheduleStatus.ACTIVE)
+        self.assertIsNone(upgraded.in_code)
+
+        path = self.write(pipeline, 'triggers: []\n', age=30)
+        self.sync(pipeline)
+        os.remove(path)
+        triggers_cache.clear()
+        self.sync(pipeline)
+        for schedule in (made_in_ui, upgraded):
+            schedule.refresh()
+            self.assertEqual((schedule.status, schedule.in_code),
+                             (ScheduleStatus.ACTIVE, None), schedule.name)
+
+        self.write(pipeline, f'triggers:\n- name: upgraded\n{HOURLY}', age=10)
+        self.sync(pipeline)
+        for schedule, in_code in ((made_in_ui, None), (upgraded, True)):
+            schedule.refresh()
+            self.assertEqual((schedule.status, schedule.in_code),
+                             (ScheduleStatus.ACTIVE, in_code), schedule.name)
