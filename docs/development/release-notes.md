@@ -9,6 +9,13 @@
   server set to America/Chicago every copied time moved by six hours, including each run's
   execution date, which the scheduler matches against a trigger's occurrences. A copy made
   with 0.9.4 into such a server: copy again from the source into an empty database (L-235).
+- A run record keeps its code and environment when the code has not changed for longer
+  than the 30-day retention. A run reused the code set, its file contents and the
+  environment saved back then, and a prune between the run's start and its manifest (another
+  run's daily prune, or during a long `mage run`) removed them as old and unused: the run's
+  record could not show its code. A run now marks what it reuses as used, no prune runs
+  while a run saves its record, a prune keeps the contents of every code set it keeps, and
+  a run that ends after a prune saves again what its record names (L-237).
 
 ## MageML 0.9.4 (2026-12-19)
 

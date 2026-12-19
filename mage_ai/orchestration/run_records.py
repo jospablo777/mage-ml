@@ -32,6 +32,7 @@ import base64
 import hashlib
 import importlib.metadata
 import json
+import logging
 import os
 import platform
 import shutil
@@ -39,6 +40,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -75,6 +77,7 @@ _ENVIRONMENT_TTL_SECONDS = 60
 STORAGE_VARIABLES = {'execution_partition'}
 
 _environment_cache: Dict[str, Any] = {}
+logger = logging.getLogger(__name__)
 _environment_lock = threading.Lock()
 
 
@@ -519,6 +522,106 @@ def _write_once(pipeline, path: str, data: Any) -> None:
     storage.write_json_file(path, data() if callable(data) else data)
 
 
+def _refresh(root: str, path: str) -> None:
+    """Marks a saved record file as used now (local records; object storage keeps its own
+    lifecycle). Best effort: a record folder that refuses it (read-only) never fails a run.
+    A file that is not there is saved by the caller."""
+    if '://' in root:
+        return
+    try:
+        os.utime(path)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        logger.debug('Run records: %s could not be marked as used: %s', path, error)
+
+
+# How long a run waits for a prune of its records folder to end before it records without
+# that guarantee (write_manifest then checks what the prune removed). A prune held the lock
+# 0.98 s on 10,000 runs read cold from a local drive, 1.1 s on 50,000 in the page cache.
+PRUNE_WAIT_SECONDS = 10
+
+
+@contextmanager
+def _no_prune(root: str):
+    """No prune of a local records folder runs inside: prune holds .prune.lock exclusively,
+    a run's recording shares it for the milliseconds it saves."""
+    if '://' in root:
+        yield
+        return
+    import fcntl
+
+    try:
+        os.makedirs(root, exist_ok=True)
+        # Readable: on NFS, flock is a byte-range lock, and a shared one needs a file open
+        # for reading (EBADF on a write-only one).
+        lock = open(os.path.join(root, '.prune.lock'), 'a+b')
+    except OSError as error:
+        logger.debug('Run records: no prune lock in %s: %s', root, error)
+        yield
+        return
+    try:
+        deadline = time.monotonic() + PRUNE_WAIT_SECONDS
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                # A prune holds it.
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.1)
+            except OSError as error:
+                # A folder that takes no locks: the run records without waiting.
+                logger.debug('Run records: no shared lock in %s: %s', root, error)
+                break
+        yield
+    finally:
+        lock.close()
+
+
+def _resave(pipeline, prepared: Dict[str, Any]) -> None:
+    """
+    After a prune that ended between a run's preparation and its manifest: the code set,
+    its contents and the environment the manifest names, saved again where the prune
+    removed them (L-237). From the project's files, only where they still have the digests
+    the manifest recorded.
+    """
+    root = _root(pipeline)
+    storage = _storage(pipeline)
+    code = prepared['code']
+    if not code.get('truncated'):
+        missing = [relative for relative, digest in code['files'].items()
+                   if not storage.path_exists(_blob_path(root, digest))]
+        set_path = os.path.join(root, 'code', f"{code['digest']}.json")
+        if missing or not storage.path_exists(set_path):
+            files, _ = source_files(pipeline)
+            with _no_prune(root):
+                for relative in missing:
+                    path = files.get(relative)
+                    try:
+                        with open(path, 'rb') as file:
+                            content = file.read()
+                    except (TypeError, OSError):
+                        continue
+                    digest = code['files'][relative]
+                    if hashlib.sha256(content).hexdigest() == digest:
+                        blob = _blob_path(root, digest)
+                        storage.makedirs(os.path.dirname(blob), exist_ok=True)
+                        storage.write_json_file(blob, _entry(content))
+                if not storage.path_exists(set_path):
+                    storage.makedirs(os.path.dirname(set_path), exist_ok=True)
+                    storage.write_json_file(set_path, dict(format=CODE_FORMAT,
+                                                           files=code['files']))
+    env_digest = prepared['environment']['digest']
+    env_path = os.path.join(root, 'environments', f'{env_digest}.json')
+    if not storage.path_exists(env_path):
+        env = environment(pipeline)
+        if _digest(env) == env_digest:
+            with _no_prune(root):
+                _write_once(pipeline, env_path, env)
+
+
 def code_digest(pipeline) -> str:
     """The digest a run record would give the pipeline's code now, without recording."""
     files, _ = source_files(pipeline)
@@ -548,11 +651,20 @@ def prepare(pipeline, variables: Dict[str, Any]) -> Dict[str, Any]:
     env = environment(pipeline)
     env_digest = _digest(env)
     root = _root(pipeline)
-    if not truncated:
-        _save_code(pipeline, root, code_digest, code, files)
+    env_path = os.path.join(root, 'environments', f'{env_digest}.json')
+    # A code set and an environment saved before the retention, reused by this run, start
+    # their retention again, with no prune in between: a prune before this run's manifest
+    # is written finds them recent and keeps the set's contents (L-237).
+    with _no_prune(root):
+        generation = _generation(root) if '://' not in root else ''
+        if not truncated:
+            _refresh(root, os.path.join(root, 'code', f'{code_digest}.json'))
+            _save_code(pipeline, root, code_digest, code, files)
+        _refresh(root, env_path)
+        _write_once(pipeline, env_path, env)
     _remove_kept_credentials_soon(pipeline)
-    _write_once(pipeline, os.path.join(root, 'environments', f'{env_digest}.json'), env)
     return dict(
+        _generation=generation,
         version=MANIFEST_VERSION,
         pipeline_uuid=pipeline.uuid,
         captured_at=datetime.now(timezone.utc).isoformat(timespec='seconds'),
@@ -571,6 +683,8 @@ def prepare(pipeline, variables: Dict[str, Any]) -> Dict[str, Any]:
 
 def write_manifest(pipeline, pipeline_run, prepared: Dict[str, Any]) -> Dict[str, Any]:
     """Records a prepared manifest as the next one of the run; returns it."""
+    prepared = dict(prepared)
+    generation = prepared.pop('_generation', None)
     manifest = dict(
         prepared,
         pipeline_run_id=pipeline_run.id,
@@ -583,6 +697,10 @@ def write_manifest(pipeline, pipeline_run, prepared: Dict[str, Any]) -> Dict[str
     storage.makedirs(directory, exist_ok=True)
     number = len([n for n in storage.listdir(directory) if n.endswith('.json')]) + 1
     storage.write_json_file(os.path.join(directory, f'{number}.json'), _stored(pipeline, manifest))
+    root = _root(pipeline)
+    if generation is not None and '://' not in root and _generation(root) != generation:
+        # A prune ended since the run was prepared.
+        _resave(pipeline, prepared)
     pipeline_run.update(metrics=dict(
         pipeline_run.metrics or {},
         **{METRIC: dict(
@@ -1297,7 +1415,14 @@ def prune(root: str, older_than_days: float, dry_run: bool = False,
             env = (manifest.get('environment') or {}).get('digest')
             if env:
                 envs.add(env)
-        for digest in code_sets:
+        # The contents of every code set that stays: one a kept manifest names, and one
+        # newer than the cutoff (saved or reused by a run whose manifest is not written yet).
+        recent_sets = {
+            os.path.basename(path)[:-len('.json')]
+            for path in _files_under(os.path.join(root, 'code'))
+            if os.path.getmtime(path) >= cutoff
+        }
+        for digest in code_sets | recent_sets:
             stored = _read_json(os.path.join(root, 'code', f'{digest}.json'))
             if isinstance(stored, dict) and stored.get('format') == CODE_FORMAT:
                 blobs.update(stored['files'].values())

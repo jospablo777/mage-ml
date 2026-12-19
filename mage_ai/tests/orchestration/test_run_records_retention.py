@@ -85,6 +85,42 @@ class RetentionTest(unittest.TestCase):
         run_records.prune(self.root, 30, now=NOW)
         self.assertTrue(self.exists('blobs/b-/b-inline.json'))
 
+    def test_a_recent_code_set_keeps_its_contents(self):
+        """L-237: a code set a run reused (made recent, its manifest not written yet) keeps
+        the contents it names, however old they are."""
+        self.write('code/c-reused.json', dict(format=run_records.CODE_FORMAT,
+                                              files={'a.py': 'b-reused'}), 0)
+        self.write('blobs/b-/b-reused.json', dict(content='x'), 40)
+        run_records.prune(self.root, 30, now=NOW + DAY)
+        self.assertTrue(self.exists('code/c-reused.json'))
+        self.assertTrue(self.exists('blobs/b-/b-reused.json'))
+
+    def test_no_prune_while_a_run_saves_its_record(self):
+        self.records()
+        with run_records._no_prune(self.root):
+            self.assertIn('another prune', run_records.prune(self.root, 30, now=NOW)['skipped'])
+        self.assertEqual(run_records.prune(self.root, 30, now=NOW)['manifests'], 1)
+
+    def test_a_lock_the_folder_refuses_does_not_hold_a_run(self):
+        """On NFS a shared flock of a file not open for reading fails with EBADF: a run must
+        not wait out PRUNE_WAIT_SECONDS for it, and the lock file is opened readable."""
+        import errno
+        import fcntl
+
+        os.makedirs(self.root)
+        calls = []
+
+        def refuse(lock, operation):
+            calls.append(lock.mode)
+            raise OSError(errno.EBADF, 'Bad file descriptor')
+
+        with patch.object(fcntl, 'flock', side_effect=refuse):
+            began = time.monotonic()
+            with run_records._no_prune(self.root):
+                pass
+        self.assertLess(time.monotonic() - began, 1)
+        self.assertEqual(calls, ['ab+'])
+
     def test_object_storage_is_left_to_lifecycle_rules(self):
         self.assertIn('lifecycle', run_records.prune('s3://bucket/.run_records', 30)['skipped'])
 
