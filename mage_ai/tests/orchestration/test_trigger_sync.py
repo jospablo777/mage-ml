@@ -2,6 +2,7 @@
 triggers.yaml to the database (sync_schedules), as the scheduler runs it on every pass.
 """
 import os
+import stat
 import time
 from datetime import datetime
 from unittest.mock import patch
@@ -101,3 +102,29 @@ class TriggerSyncTest(DBTestCase):
         sync_schedules([pipeline.uuid])
 
         self.assertEqual([s.name for s in self.schedules(pipeline)], ['t'])
+
+    def test_a_file_the_scheduler_cannot_write_still_syncs(self):
+        """L-251: the sync writes last_enabled_at back into triggers.yaml. A file it cannot
+        write (git-sync, a ConfigMap, an image) failed the batch: no trigger of any pipeline
+        reached the database. And each start gave a new last_enabled_at, so a run due
+        before the start was skipped as an initial run."""
+        pipeline = self.pipeline()
+        path = self.write(pipeline, f'triggers:\n- name: t\n{HOURLY}')
+        folder = os.path.dirname(path)
+        os.chmod(path, stat.S_IRUSR)
+        os.chmod(folder, stat.S_IRUSR | stat.S_IXUSR)
+        self.addCleanup(os.chmod, folder, 0o755)
+        self.addCleanup(os.chmod, path, 0o644)
+
+        logged = self.sync(pipeline)
+        [schedule] = self.schedules(pipeline)
+        self.assertEqual(schedule.status, ScheduleStatus.ACTIVE)
+        self.assertIsNotNone(schedule.last_enabled_at)
+        self.assertIn('last_enabled_at is kept in the database only', logged)
+
+        enabled = schedule.last_enabled_at
+        triggers_cache.clear()  # a restart
+        self.sync(pipeline)
+        [schedule] = self.schedules(pipeline)
+        schedule.refresh()
+        self.assertEqual(schedule.last_enabled_at, enabled)

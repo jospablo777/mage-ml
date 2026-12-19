@@ -22,6 +22,12 @@
   `triggers.yaml` as synced when it read it, before the database write: after one failed
   write, such as the database away for a moment, its triggers did not reach the database
   until the file changed or the scheduler restarted (L-250).
+- Triggers sync from a `triggers.yaml` the scheduler cannot write, such as a git-sync
+  checkout, a ConfigMap or a file in an image. The sync writes each active trigger's
+  `last_enabled_at` back into the file, and a refused write failed the sync of every
+  pipeline's triggers. The time is now kept in the database and a warning names the file.
+  A trigger already enabled keeps its `last_enabled_at` when the file has none, so a restart
+  no longer skips a run that was due before it (L-251).
 
 ## MageML 0.9.5 (unreleased)
 

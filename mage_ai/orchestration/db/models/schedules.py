@@ -104,6 +104,25 @@ def repo_path_forms(repo_path: str) -> List[str]:
             forms.append(real)
     return forms
 
+def _write_back(trigger_config: Trigger) -> None:
+    """
+    last_enabled_at into triggers.yaml. A file the scheduler cannot write (git-sync, a
+    ConfigMap, an image) failed the sync of every pipeline's triggers (L-251): the database
+    keeps the time, and the file is left as it is.
+    """
+    try:
+        add_or_update_trigger_for_pipeline_and_persist(
+            trigger_config,
+            trigger_config.pipeline_uuid,
+        )
+    except OSError as error:
+        logger.warning(
+            f'Trigger {trigger_config.name!r} of pipeline {trigger_config.pipeline_uuid!r}: '
+            f'last_enabled_at is kept in the database only; triggers.yaml was not written '
+            f'({error}).'
+        )
+
+
 class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
     name = Column(String(255))
     description = Column(Text)
@@ -384,13 +403,23 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
             if (
                 trigger_config.status == ScheduleStatus.ACTIVE
                 and trigger_config.last_enabled_at is None
+                and existing_trigger is not None
+                and existing_trigger.status == ScheduleStatus.ACTIVE
+                and existing_trigger.last_enabled_at is not None
+                and existing_trigger.schedule_interval == trigger_config.schedule_interval
+            ):
+                # Enabled since then: a file the scheduler cannot write (L-251) gave a new
+                # time on each start, and a run due before it was skipped as an initial run.
+                last_enabled_at = existing_trigger.last_enabled_at
+                trigger_config.last_enabled_at = last_enabled_at
+                _write_back(trigger_config)
+            elif (
+                trigger_config.status == ScheduleStatus.ACTIVE
+                and trigger_config.last_enabled_at is None
             ):
                 last_enabled_at = datetime.now(tz=pytz.UTC)
                 trigger_config.last_enabled_at = last_enabled_at
-                add_or_update_trigger_for_pipeline_and_persist(
-                    trigger_config,
-                    trigger_config.pipeline_uuid,
-                )
+                _write_back(trigger_config)
             elif (
                 trigger_config.status == ScheduleStatus.ACTIVE
                 and trigger_config.last_enabled_at is not None
@@ -399,10 +428,7 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
             ):
                 last_enabled_at = datetime.now(tz=pytz.UTC)
                 trigger_config.last_enabled_at = last_enabled_at
-                add_or_update_trigger_for_pipeline_and_persist(
-                    trigger_config,
-                    trigger_config.pipeline_uuid,
-                )
+                _write_back(trigger_config)
 
             kwargs = dict(
                 description=trigger_config.description,
