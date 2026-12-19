@@ -37,6 +37,10 @@
   became a trigger, both active, so the pipeline ran on both schedules, and later syncs
   updated only one of them. The scheduler log names the trigger, and the triggers of that
   name are paused until one entry is left; the editor refuses to save such a file (L-252).
+- Writing a trigger into `triggers.yaml` changes its own entry only. The file was rebuilt
+  from its entries by name, so two entries of one name became one: the scheduler's own
+  write of `last_enabled_at` turned a duplicate it had refused into a trigger it then ran.
+  Entries keep their order, and a name the file has twice is not written (L-273).
 - A trigger's `timeout`, `timeout_status` and `pipeline_run_limit` are read and checked like
   its true/false settings. A `timeout` of `10m` failed where the scheduler checks it, the
   error was swallowed, and the run never timed out; a `timeout_status` that is not a run

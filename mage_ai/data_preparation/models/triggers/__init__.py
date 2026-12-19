@@ -480,27 +480,43 @@ def add_or_update_trigger_for_pipeline_and_persist(
     update_only_if_exists: bool = False,
     old_trigger_name: str = None,
 ) -> Dict:
-    trigger_configs_by_name = get_trigger_configs_by_name(pipeline_uuid)
+    """
+    Writes the trigger into the pipeline's triggers.yaml, in the place of its entry, and
+    leaves the other entries as they are. The file was rebuilt from a dict by name, which
+    merged two entries of one name into the last: the scheduler's own write-back of
+    last_enabled_at turned a duplicate it refused into a trigger it then ran (L-273). A
+    name the file has more than once is not written: which entry is meant is not known.
+    """
+    yaml_config = load_triggers_file_data(pipeline_uuid)
+    if not isinstance(yaml_config, dict):
+        yaml_config = {}
+    configs = list(yaml_config.get('triggers') or [])
 
-    """
-    The Trigger class has an "envs" attribute that the PipelineSchedule class does not
-    have, so we need to set "envs" on the updated trigger if it already exists.
-    Otherwise, it will get overwritten when updating the trigger in code.
-    """
+    # The Trigger class has an "envs" attribute that the PipelineSchedule class does not
+    # have: an existing entry keeps its envs.
     trigger_name = trigger.name if old_trigger_name is None else old_trigger_name
-    existing_trigger = trigger_configs_by_name.get(trigger_name)
-    if existing_trigger is not None:
-        trigger.envs = existing_trigger.get('envs', [])
+    matches = [
+        index for index, config in enumerate(configs)
+        if isinstance(config, dict) and config.get('name') == trigger_name
+    ]
+    if len(matches) > 1:
+        raise TriggerError(
+            f'Trigger {trigger_name!r} of pipeline {pipeline_uuid!r} is defined '
+            f'{len(matches)} times in triggers.yaml: it is not written there.')
+    if matches:
+        trigger.envs = configs[matches[0]].get('envs', [])
+        configs[matches[0]] = trigger.to_dict()
     elif update_only_if_exists:
         return None
+    else:
+        configs.append(trigger.to_dict())
 
-    trigger_configs_by_name[trigger_name] = trigger.to_dict()
-    yaml_config = dict(triggers=list(trigger_configs_by_name.values()))
+    yaml_config['triggers'] = configs
     content = yaml.safe_dump(yaml_config)
     trigger_file_path = get_triggers_file_path(pipeline_uuid)
     safe_write(trigger_file_path, content)
 
-    return trigger_configs_by_name
+    return index_by(lambda config: config.get('name'), configs)
 
 
 def update_triggers_for_pipeline_and_persist(

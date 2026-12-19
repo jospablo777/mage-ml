@@ -332,3 +332,22 @@ class TriggerSyncTest(DBTestCase):
             schedule.refresh()
             self.assertEqual((schedule.status, schedule.in_code),
                              (ScheduleStatus.ACTIVE, in_code), schedule.name)
+
+    def test_the_sync_writing_last_enabled_at_keeps_duplicate_entries(self):
+        """L-273: the sync's write-back of last_enabled_at rebuilt triggers.yaml from a dict
+        by name, which merged two entries of one name into one: the next read synced the
+        duplicate the sync had refused, and it ran."""
+        import yaml
+
+        pipeline = self.pipeline()
+        path = self.write(pipeline, f"triggers:\n- name: keep\n{HOURLY}- name: dup\n{HOURLY}"
+                                    f"- name: dup\n{HOURLY.replace('0 * * * *', '30 * * * *')}")
+        self.sync(pipeline)
+        triggers_cache.clear()  # the next read, after the write-back
+        self.sync(pipeline)
+
+        self.assertEqual(sorted(s.name for s in self.schedules(pipeline)), ['keep'])
+        with open(path) as file:
+            entries = yaml.safe_load(file)['triggers']
+        self.assertEqual([e['name'] for e in entries], ['keep', 'dup', 'dup'])
+        self.assertIsNotNone(entries[0]['last_enabled_at'])

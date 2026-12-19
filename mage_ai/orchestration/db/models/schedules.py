@@ -116,7 +116,8 @@ def _write_back(trigger_config: Trigger) -> None:
             trigger_config,
             trigger_config.pipeline_uuid,
         )
-    except OSError as error:
+    except (OSError, ValueError) as error:
+        # ValueError: TriggerError, a name the file has twice (L-273).
         logger.warning(
             f'Trigger {trigger_config.name!r} of pipeline {trigger_config.pipeline_uuid!r}: '
             f'last_enabled_at is kept in the database only; triggers.yaml was not written '
@@ -419,7 +420,6 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
                 # time on each start, and a run due before it was skipped as an initial run.
                 last_enabled_at = existing_trigger.last_enabled_at
                 trigger_config.last_enabled_at = last_enabled_at
-                _write_back(trigger_config)
             elif (
                 trigger_config.status == ScheduleStatus.ACTIVE
                 and trigger_config.last_enabled_at is None
