@@ -185,6 +185,75 @@ fn compare(a: Num, b: Num) -> Option<Ordering> {
     }
 }
 
+/// Whether n is a multiple of step, as fastjsonschema decides: with a float step, by the
+/// decimals of both values' Python reprs (`Decimal(repr(v)) / Decimal(repr(step))`), so
+/// 19.01 is a multiple of 0.01; with an integer step, by a float quotient. As floats,
+/// 19.01 / 0.01 is 1901.0000000000002, and such records were refused (L-229).
+fn multiple_of(n: Num, step: Num, step_value: Option<&PyValue>) -> bool {
+    let quotient = as_f64(n) / as_f64(step);
+    if quotient.is_infinite() {
+        return false;
+    }
+    if !matches!(step_value, Some(PyValue::Float(_))) {
+        return quotient.is_finite() && quotient.fract() == 0.0;
+    }
+    let text = |value: Num| match value {
+        Num::Int(i) => i.to_string(),
+        Num::Float(f) => crate::pyvalue::float_str(f),
+    };
+    match (decimal_parts(&text(n)), decimal_parts(&text(step))) {
+        (Some((value, value_exp)), Some((step, step_exp))) if step != 0 => {
+            divides(value, value_exp, step, step_exp)
+        }
+        // inf, nan, or digits past u128: the float quotient, as before.
+        _ => quotient.is_finite() && quotient.fract() == 0.0,
+    }
+}
+
+/// A decimal text's digits and power of ten (`12.34` is 1234 and -2), sign dropped.
+fn decimal_parts(text: &str) -> Option<(u128, i32)> {
+    let text = text.trim_start_matches(['-', '+']);
+    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
+        Some((m, e)) => (m, e.parse::<i32>().ok()?),
+        None => (text, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let fraction_len = i32::try_from(fraction.len()).ok()?;
+    Some((digits.parse::<u128>().ok()?, exponent - fraction_len))
+}
+
+/// Whether `value × 10^value_exp` divided by `step × 10^step_exp` is a whole number.
+fn divides(value: u128, value_exp: i32, step: u128, step_exp: i32) -> bool {
+    if value == 0 {
+        return true;
+    }
+    let shift = value_exp - step_exp;
+    if shift >= 0 {
+        // value × 10^shift mod step, ten at a time to stay within u128.
+        let mut rest = value % step;
+        for _ in 0..shift {
+            if rest == 0 {
+                break;
+            }
+            rest = (rest * 10) % step;
+        }
+        rest == 0
+    } else {
+        let mut divisor = step;
+        for _ in 0..(-shift) {
+            match divisor.checked_mul(10) {
+                Some(next) if next <= value => divisor = next,
+                _ => return false,
+            }
+        }
+        value.is_multiple_of(divisor)
+    }
+}
+
 fn as_f64(n: Num) -> f64 {
     match n {
         Num::Int(i) => i as f64,
@@ -538,14 +607,13 @@ impl<'a> Check<'a> {
                 ));
             }
         }
-        if let Some(step) = bound("multipleOf") {
-            let quotient = as_f64(n) / as_f64(step);
-            if quotient.fract() != 0.0 || !quotient.is_finite() {
-                return Err(fail(
-                    path,
-                    &format!("multiple of {}", schema.get("multipleOf").unwrap().dumps()),
-                ));
-            }
+        if let Some(step) = bound("multipleOf")
+            && !multiple_of(n, step, schema.get("multipleOf"))
+        {
+            return Err(fail(
+                path,
+                &format!("multiple of {}", schema.get("multipleOf").unwrap().dumps()),
+            ));
         }
         Ok(())
     }
@@ -587,14 +655,13 @@ impl<'a> Check<'a> {
                 ));
             }
         }
-        if let Some(step) = bound("multipleOf") {
-            let quotient = as_f64(n) / as_f64(step);
-            if quotient.fract() != 0.0 || !quotient.is_finite() {
-                return Err(fail(
-                    path,
-                    &format!("multiple of {}", schema.get("multipleOf").unwrap().dumps()),
-                ));
-            }
+        if let Some(step) = bound("multipleOf")
+            && !multiple_of(n, step, schema.get("multipleOf"))
+        {
+            return Err(fail(
+                path,
+                &format!("multiple of {}", schema.get("multipleOf").unwrap().dumps()),
+            ));
         }
         Ok(())
     }
@@ -846,6 +913,46 @@ mod tests {
                 .validate(&PyValue::parse(r#"{"id": "x"}"#).unwrap())
                 .is_err()
         );
+    }
+
+    /// fastjsonschema divides a float multipleOf as decimals (`Decimal(repr(v)) /
+    /// Decimal(repr(step))`): 19.01 is a multiple of 0.01. As floats, 19.01 / 0.01 is
+    /// 1901.0000000000002, and every such record was refused (L-229). The verdicts below
+    /// are fastjsonschema 2.22's.
+    #[test]
+    fn a_decimal_multiple_of_is_judged_as_python_judges_it() {
+        let values = [
+            "0.07",
+            "1.1",
+            "12.34",
+            "19.01",
+            "1234567890123456.78",
+            "12.345",
+            "0.075",
+            "5",
+            "5.5",
+            "1e300",
+            "0.0",
+        ];
+        for (step, verdicts) in [
+            ("0.01", "yyyyyNNyyyy"),
+            ("1", "NNNNNNNyNyy"),
+            ("0.5", "NNNNNNNyyyy"),
+        ] {
+            let schema = PyValue::parse(&format!(
+                r#"{{"properties": {{"p": {{"type": ["number"], "multipleOf": {step}}}}}}}"#
+            ))
+            .unwrap();
+            let validator = RecordValidator::new(&schema).unwrap();
+            for (value, verdict) in values.iter().zip(verdicts.chars()) {
+                let record = PyValue::parse(&format!(r#"{{"p": {value}}}"#)).unwrap();
+                assert_eq!(
+                    validator.validate(&record).is_ok(),
+                    verdict == 'y',
+                    "{value} multiple of {step}"
+                );
+            }
+        }
     }
 
     #[test]

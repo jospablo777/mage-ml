@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- The engine's destinations accept a number that is a multiple of the schema's
+  `multipleOf`, as the Python destinations do. The check divided floats, and 0.07 / 0.01
+  is 7.000000000000001 as floats, so a record with 0.07 or 19.01 under `multipleOf: 0.01`
+  was refused. The check now divides the numbers' decimal digits, as fastjsonschema does
+  (L-229).
 - Times keep their named zones between workers. A column of times in several zones
   crossed as text with fixed offsets: `America/New_York` came back as `UTC-05:00`, so a
   day after 2026-03-07 12:00 there was 12:00-05:00 across the change to daylight saving
