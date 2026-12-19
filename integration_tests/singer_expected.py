@@ -125,12 +125,15 @@ EXACT_NUMBER_FORMAT = 'decimal'
 
 
 def without_exact_numbers(value):
-    """A catalog, schema or list of messages without the exact-number format, to compare
-    with what the Python sources wrote. The format is the one difference on purpose."""
+    """A catalog, schema or list of messages without the exact-number format and the scale
+    beside it (`multipleOf`, L-230), to compare with what the Python sources wrote. They are
+    the one difference on purpose."""
     if isinstance(value, dict):
+        exact = value.get('format') == EXACT_NUMBER_FORMAT
         return {
             k: without_exact_numbers(v) for k, v in value.items()
             if not (k == 'format' and v == EXACT_NUMBER_FORMAT)
+            and not (exact and k == 'multipleOf')
         }
     if isinstance(value, list):
         return [without_exact_numbers(v) for v in value]

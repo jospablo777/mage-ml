@@ -471,7 +471,10 @@ pub fn discovery_query(schema: &str, streams: Option<&[String]>) -> String {
     , c.column_default
     , tc.constraint_type AS column_key
     , c.column_name
-    , c.data_type
+    , CASE WHEN c.data_type IN ('decimal', 'numeric')
+        THEN c.data_type + '(' + CAST(c.numeric_precision AS varchar(3)) + ','
+            + CAST(c.numeric_scale AS varchar(3)) + ')'
+        ELSE c.data_type END AS data_type
     , c.is_nullable
 FROM information_schema.columns c
 LEFT JOIN information_schema.constraint_column_usage AS ccu
@@ -504,7 +507,9 @@ AND NOT EXISTS (
 pub fn discovered_type(data_type: &str) -> String {
     match data_type.to_lowercase().as_str() {
         "bit" => "boolean".into(),
-        "money" | "smallmoney" => "decimal".into(),
+        // Their precision and scale, so the destinations know the column's scale.
+        "money" => "decimal(19,4)".into(),
+        "smallmoney" => "decimal(10,4)".into(),
         other => other.to_string(),
     }
 }

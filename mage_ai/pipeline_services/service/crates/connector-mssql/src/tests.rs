@@ -72,7 +72,8 @@ fn discovery_reads_the_schema_in_column_order() {
     assert!(query.contains("AND c.table_name IN (N'orders', N'it''s')"));
     assert!(query.ends_with("ORDER BY c.table_name, c.ordinal_position"));
     assert_eq!(discovered_type("bit"), "boolean");
-    assert_eq!(discovered_type("money"), "decimal");
+    assert_eq!(discovered_type("money"), "decimal(19,4)");
+    assert_eq!(discovered_type("smallmoney"), "decimal(10,4)");
     assert_eq!(discovered_type("nvarchar"), "nvarchar");
 }
 

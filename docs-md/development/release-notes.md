@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- Discovery of MySQL, PostgreSQL and SQL Server tables on the engine declares the scale of a
+  decimal or numeric column of up to 38 digits as `multipleOf`: 0.01 for `numeric(18, 2)`,
+  1 for `decimal(10, 0)`, 0.0001 for SQL Server's `money`. The S3 and Google Cloud Storage
+  destinations write such a column as a decimal of that scale (L-231). A catalog saved
+  before keeps working; selecting its streams again adds the scale (L-230).
 - The engine's destinations accept a number that is a multiple of the schema's
   `multipleOf`, as the Python destinations do. The check divided floats, and 0.07 / 0.01
   is 7.000000000000001 as floats, so a record with 0.07 or 19.01 under `multipleOf: 0.01`
