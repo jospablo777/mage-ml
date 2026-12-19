@@ -58,6 +58,10 @@
   checks never ran. Each run's SLA is now checked on its own, each step of a scheduler pass
   runs even if one before it failed (the error is logged), and the API refuses an `sla` that
   is not a number of seconds (L-254).
+- A monthly trigger with a landing time on day 29, 30 or 31 runs in every month. The landing
+  date was the month's first day plus the start day, so in a shorter month it fell in the
+  next one: with day 31, February had no run and March two. A month without that day now
+  lands on its last day (L-256).
 
 ## MageML 0.9.5 (unreleased)
 

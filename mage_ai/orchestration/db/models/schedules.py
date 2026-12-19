@@ -1,3 +1,4 @@
+import calendar
 import collections
 import logging
 import os
@@ -576,11 +577,17 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
                     second=self.start_time.second,
                 ) + timedelta(days=self.start_time.weekday())
             elif self.schedule_interval == ScheduleInterval.MONTHLY:
+                # The start_time's day, or the month's last day when it has fewer: day 31
+                # spilled into the next month, so February got no run and March two (L-256).
+                last_day = calendar.monthrange(
+                    current_execution_date.year, current_execution_date.month,
+                )[1]
                 current_execution_date = current_execution_date.replace(
+                    day=min(self.start_time.day, last_day),
                     hour=self.start_time.hour,
                     minute=self.start_time.minute,
                     second=self.start_time.second,
-                ) + timedelta(days=int(self.start_time.strftime('%d')) - 1)
+                )
 
         return current_execution_date
 
