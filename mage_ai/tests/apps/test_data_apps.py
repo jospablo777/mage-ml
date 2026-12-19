@@ -533,7 +533,9 @@ class AppsCliTest(DBTestCase):
             self.assertIn('http://127.0.0.1:8701/', ran.output)
             args = call.call_args.args[0]
             self.assertIn('8701', args)
+            # The project is its real folder (L-048; on macOS /var is /private/var).
+            project = os.path.realpath(self.project)
             self.assertEqual(call.call_args.kwargs['cwd'],
-                             os.path.join(self.project, 'apps', 'sales_app'))
-            self.assertEqual(call.call_args.kwargs['env']['MAGE_REPO_PATH'], self.project)
+                             os.path.join(project, 'apps', 'sales_app'))
+            self.assertEqual(call.call_args.kwargs['env']['MAGE_REPO_PATH'], project)
         self.assertEqual(self.mage('apps', self.project, 'nope').exit_code, 1)

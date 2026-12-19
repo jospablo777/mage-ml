@@ -1255,7 +1255,7 @@ def prune(root: str, older_than_days: float, dry_run: bool = False,
         return dict(manifests=0, code=0, environments=0, blobs=0, bytes=0)
     now = time.time() if now is None else now
     cutoff = now - older_than_days * DAY_SECONDS
-    lock = open(os.path.join(root, '.prune.lock'), 'a')
+    lock = open(os.path.join(root, '.prune.lock'), 'ab')
     try:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
