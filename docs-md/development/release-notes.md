@@ -52,6 +52,11 @@
   local time. And MageML's comparisons read the times these databases return, which carry
   no zone, as the server's local time: on a server not set to UTC, an SLA alert came hours
   late or early. Times are now stored in UTC and read as UTC (L-253, L-261).
+- Each record's `created_at` and `updated_at` come from MageML's clock in UTC. They were the
+  database server's own time, which is local time on a MySQL, MariaDB or SQL Server not set
+  to UTC: on a MariaDB in Chicago a run's `created_at` was six hours before its
+  `started_at`, and landing-time estimates and SLA checks that count from it were off by as
+  much. Values stored before the upgrade keep the server's time (L-272).
 - One trigger's bad `sla` no longer stops the scheduler. An `sla` of `10m`, which the API
   saved, raised in the SLA check before any later run was checked, and the error ended the
   scheduler process after each pass: no SLA alert went out, and the dataset and report

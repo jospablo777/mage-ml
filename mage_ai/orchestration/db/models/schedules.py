@@ -76,7 +76,7 @@ from mage_ai.settings.platform import project_platform_activated
 from mage_ai.settings.repo import get_repo_path
 from mage_ai.shared.constants import ENV_PROD
 from mage_ai.shared.croniter import croniter
-from mage_ai.shared.dates import compare
+from mage_ai.shared.dates import compare, utc_now
 from mage_ai.shared.enum import StrEnum
 from mage_ai.shared.hash import ignore_keys, index_by, merge_dict
 from mage_ai.shared.utils import clean_name
@@ -2437,7 +2437,7 @@ class Backfill(BaseModel):
 
     block_uuid = Column(String(255), default=None)
     completed_at = Column(Time, default=None)
-    created_at = Column(Time, server_default=func.now())
+    created_at = Column(Time, default=utc_now, server_default=func.now())
     end_datetime = Column(Time, default=None)
     failed_at = Column(Time, default=None)
     interval_type = Column(Enum(IntervalType, validate_strings=True), default=None)
@@ -2451,7 +2451,7 @@ class Backfill(BaseModel):
     start_datetime = Column(Time, default=None)
     started_at = Column(Time, default=None)
     status = Column(Enum(Status, validate_strings=True), default=None)
-    updated_at = Column(Time, server_default=func.now(), onupdate=func.now())
+    updated_at = Column(Time, default=utc_now, server_default=func.now(), onupdate=utc_now)
     variables = Column(JSON, default=None)
 
     pipeline_runs = relationship('PipelineRun', back_populates='backfill')

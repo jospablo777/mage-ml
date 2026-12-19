@@ -187,3 +187,30 @@ def test_an_upgrade_gives_every_time_microseconds_and_keeps_the_rest(mariadb_url
 
     migrate(mariadb_url, PREVIOUS_HEAD, down=True)
     assert {precision for precision, _, _ in time_columns(mariadb_url).values()} == {0}
+
+
+def test_a_server_off_utc_gives_runs_utc_created_at(tmp_path, mariadb_settings, mariadb_url):
+    """L-272: created_at was the server's now(), local time on a MariaDB set to another
+    zone, while started_at is MageML's UTC: six hours apart in Chicago."""
+    from datetime import timedelta
+
+    import mysql.connector
+
+    root = mysql.connector.connect(**mariadb_settings)
+    with root.cursor() as cursor:
+        cursor.execute('SELECT @@GLOBAL.time_zone')
+        (zone,) = cursor.fetchone()
+        cursor.execute("SET GLOBAL time_zone = '-06:00'")
+    try:
+        assert mage(tmp_path, '-m', 'mage_ai.cli.launch', 'init', 'shop').returncode == 0
+        ran = mage(tmp_path, '-m', 'mage_ai.cli.launch', 'run', 'shop', 'example_pipeline',
+                   url=mariadb_url)
+        assert ran.returncode == 0, ran.stderr[-3000:]
+        with create_engine(mariadb_url).connect() as connection:
+            created, started = connection.execute(text(
+                'SELECT created_at, started_at FROM pipeline_run')).one()
+        assert abs(started - created) < timedelta(minutes=5), (created, started)
+    finally:
+        with root.cursor() as cursor:
+            cursor.execute(f"SET GLOBAL time_zone = '{zone}'")
+        root.close()

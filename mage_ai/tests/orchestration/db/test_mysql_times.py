@@ -6,8 +6,10 @@ to_sql, keeps the dialect's own type.
 """
 import importlib
 import pkgutil
+from datetime import datetime
 from unittest import TestCase
 
+from freezegun import freeze_time
 from sqlalchemy import Column, DateTime, Integer, MetaData, Table
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 from sqlalchemy.dialects.mysql import mariadbconnector
@@ -15,6 +17,7 @@ from sqlalchemy.schema import CreateTable
 
 import mage_ai.orchestration.db.models as models
 from mage_ai.orchestration.db.models.base import Base, Time
+from mage_ai.tests.base_test import DBTestCase
 
 
 def model_tables():
@@ -51,3 +54,23 @@ class MySQLTimesTest(TestCase):
         table = Table('frame', MetaData(), Column('id', Integer, primary_key=True),
                       Column('at', DateTime()))
         self.assertIn('at DATETIME,', str(CreateTable(table).compile(dialect=mysql.dialect())))
+
+
+
+class CreatedAtTest(DBTestCase):
+    def test_created_at_and_updated_at_come_from_mageml_in_utc(self):
+        """L-272: created_at and updated_at were the database server's now(): local time on a
+        MySQL, MariaDB or SQL Server not set to UTC, while MageML's other times are UTC, so a
+        landing time's runtimes and an SLA counted from created_at were off by the zone."""
+        from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+        with freeze_time('2030-01-02 03:04:05.678901'):
+            schedule = PipelineSchedule.create(name='times', pipeline_uuid='times')
+            schedule.refresh()
+            self.assertEqual(schedule.created_at.replace(tzinfo=None),
+                             datetime(2030, 1, 2, 3, 4, 5, 678901))
+        with freeze_time('2030-01-03 00:00:00'):
+            schedule.update(description='later')
+            schedule.refresh()
+            self.assertEqual(schedule.updated_at.replace(tzinfo=None), datetime(2030, 1, 3))
+        schedule.delete()

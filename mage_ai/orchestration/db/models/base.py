@@ -9,6 +9,7 @@ from sqlalchemy.orm.collections import InstrumentedList
 from sqlalchemy.sql import func
 
 from mage_ai.orchestration.db import db_connection, safe_db_query
+from mage_ai.shared.dates import utc_now
 from mage_ai.shared.strings import camel_to_snake_case
 
 Base = declarative_base()
@@ -65,11 +66,15 @@ class BaseModel(Base):
         primary_key=True,
         autoincrement=True,
     )
-    created_at = Column(Time, server_default=func.now())
+    # From MageML's clock in UTC, as its other times. The database's now() is the server's
+    # local time on MySQL, MariaDB and SQL Server, and whole seconds on MariaDB (L-272); it
+    # stays the default of rows written without the models.
+    created_at = Column(Time, default=utc_now, server_default=func.now())
     updated_at = Column(
         Time,
+        default=utc_now,
         server_default=func.now(),
-        onupdate=func.now(),
+        onupdate=utc_now,
     )
 
     @classmethod
