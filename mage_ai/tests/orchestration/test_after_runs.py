@@ -156,6 +156,15 @@ class AfterRunSchedulerTest(DBTestCase):
 
         self.assertEqual(len(self.runs_of(schedule)), 1)
 
+    def test_a_quoted_false_does_not_skip(self):
+        """L-263: skip_if_previous_running was read from the raw settings here: a quoted
+        "false" from triggers.yaml was true, and a follower still running skipped runs."""
+        schedule = self.after_run(skip_if_previous_running='false')
+        after_runs.start_followers(self.finished_run(), 'completed')
+        after_runs.start_followers(self.finished_run(), 'completed')
+
+        self.assertEqual(len(self.runs_of(schedule)), 2)
+
     def test_one_followers_error_does_not_stop_the_others(self):
         """L-264: a follower whose pipeline is gone raised out of the loop, and the
         followers after it started no run."""

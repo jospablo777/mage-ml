@@ -83,6 +83,9 @@
   whose pipeline was gone, or whose settings could not be read, raised out of the loop, and
   the followers after it started no run. Each follower is now started on its own and an
   error is logged with its name (L-264).
+- An after-run trigger's `skip_if_previous_running` reads a quoted `"false"` as false. The
+  after-run triggers read it from the raw settings, so the 0.9.5 fix for quoted true/false
+  did not reach them: a quoted `"false"` skipped a run while one was going (L-263).
 
 ## MageML 0.9.5 (unreleased)
 

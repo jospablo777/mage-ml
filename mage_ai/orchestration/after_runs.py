@@ -218,7 +218,8 @@ def _start_follower(schedule, schedules, pipeline_run, status: str):
         for r in recent
     ):
         return None
-    if (schedule.settings or {}).get('skip_if_previous_running') and any(
+    # Read as get_settings reads it: a quoted "false" was true here (L-263).
+    if schedule.get_settings().skip_if_previous_running and any(
         r.status in (
             PipelineRun.PipelineRunStatus.INITIAL,
             PipelineRun.PipelineRunStatus.RUNNING,
