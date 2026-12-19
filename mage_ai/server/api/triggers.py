@@ -1,5 +1,6 @@
 import hmac
 import json
+from datetime import datetime
 
 from mage_ai.api.errors import ApiError
 from mage_ai.data_preparation.models.pipeline import Pipeline
@@ -87,6 +88,21 @@ class ApiTriggerPipelineHandler(BaseHandler):
                 payload['event_variables'] = dict(body=body)
         if 'variables' not in payload:
             payload['variables'] = {}
+        execution_date = payload.get('execution_date')
+        if execution_date is not None:
+            # Unchecked, it failed in datetime.fromisoformat when the run was made: the
+            # caller got a 500 (L-262).
+            try:
+                if not isinstance(execution_date, str):
+                    raise ValueError
+                datetime.fromisoformat(execution_date.strip())
+            except ValueError:
+                raise ApiError(dict(
+                    ApiError.RESOURCE_INVALID,
+                    message=f'execution_date {execution_date!r} is not a date and time, '
+                            'such as 2026-01-01T06:00:00Z.',
+                ))
+            payload['execution_date'] = execution_date.strip()
 
         pipeline = Pipeline.get(
             pipeline_schedule.pipeline_uuid, repo_path=pipeline_schedule.repo_path

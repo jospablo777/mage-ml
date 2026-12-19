@@ -67,6 +67,9 @@
   A call to an API trigger that was enabled and then disabled now gets an error (code 403)
   and starts nothing. A new API trigger that was never enabled is still called as before,
   since the UI creates API triggers inactive (L-260).
+- An API trigger call whose `execution_date` is not a date and time gets an error (code 400)
+  that names the value. It failed when the run was made, and the caller got a server
+  error (L-262).
 
 ## MageML 0.9.5 (unreleased)
 

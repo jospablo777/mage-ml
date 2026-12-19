@@ -66,6 +66,19 @@ class ApiTriggerBodyTest(AsyncHTTPTestCase):
         _, _, payload = self.trigger('{}', status=ScheduleStatus.INACTIVE, last_enabled_at=None)
         self.assertIsNotNone(payload)
 
+    def test_an_execution_date_that_is_not_a_date_is_refused(self):
+        """L-262: it reached datetime.fromisoformat when the run was made, and the caller
+        got a 500 with a traceback in the server log."""
+        for value in ('yesterday', 12, '2026-13-01'):
+            _, answer, payload = self.trigger(json.dumps(
+                {'pipeline_run': {'execution_date': value}}))
+            self.assertEqual(answer.get('error', {}).get('code'), 400, answer)
+            self.assertIn('execution_date', answer['error']['message'])
+            self.assertIsNone(payload)
+        _, answer, payload = self.trigger(json.dumps(
+            {'pipeline_run': {'execution_date': '2026-01-01T06:00:00-06:00'}}))
+        self.assertNotIn('error', answer)
+
     def test_an_array_body_reaches_blocks_as_body(self):
         """A list body, as HubSpot webhooks send, failed with a 500 (upstream #5414)."""
         _, answer, payload = self.trigger(json.dumps([{'id': 1}, {'id': 2}]))
