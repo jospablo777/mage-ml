@@ -141,7 +141,13 @@
 - A quoted `"false"` in `landing_time_enabled`, and in an after-run trigger's
   `skip_if_previous_running`, now reads as false.
 
-## MageML 0.9.5 (unreleased)
+## MageML 0.9.5 (2026-12-19)
+
+A fix release for 0.9.4 from the fifth round of the Linux test campaign: one misspelled
+trigger setting stopped a project's scheduler, quoted true/false settings meant the
+opposite, MySQL local infile and Db2 TLS settings read as text, `mage db copy` shifted
+times on PostgreSQL servers outside UTC, and long or merged column names broke exports.
+No schema change. Upgrading from 0.9.4: read the upgrade notes.
 
 ### Fixes
 
@@ -183,6 +189,41 @@
   every scheduler pass of the project: no trigger was scheduled and no running run went on,
   the error repeating every 10 seconds. The trigger now fails alone, named in the scheduler
   log, and the others are scheduled (L-246).
+- A MySQL profile's `MYSQL_ALLOW_LOCAL_INFILE` reads as true or false. mysql-connector
+  turns local infile on for any text, so a quoted `'false'`, or an `env_var()` of a variable
+  set to false (env_var always gives text), let the server ask for any file the process can
+  read. Any other value is refused (L-247).
+- A Db2 profile's `DB2_SSL` reads as true or false: `on` or ` true` gave a plain connection
+  without an error, and so did a typo, which is now refused (L-248).
+- `DUCKDB_SETTINGS` refuses `azure_storage_connection_string` in Python, R and Rust blocks,
+  as it refuses other credentials: its `AccountKey` is the storage account's key (L-243).
+- PostgreSQL exports find a column whose name is longer than 63 bytes again. PostgreSQL
+  keeps the first 63 bytes of a name, and the export looked for the full one, so a pipeline
+  that made such a table worked once and failed on every later run with "Column ... is not
+  in table". Names are cut as PostgreSQL cuts them, tables made before match, and the
+  export prints the names it cut (L-239).
+- PostgreSQL and Trino exports refuse frame columns whose names clean to one (`a b`,
+  `a-b` and `a.b` all become `a_b`) before running anything. PostgreSQL ended in
+  "AttributeError: 'DataFrame' object has no attribute 'dtype'", and Trino failed at the
+  insert after a replace had deleted the table's rows (L-240, L-242).
+- SQL Server exports on Babelfish write columns whose names are longer than 63 bytes.
+  Babelfish keeps PostgreSQL's 63-byte names, and the first export into such a table
+  failed with "Table ... has no column" (L-241).
+- A damaged entry of the Rust block binary cache is built again. An entry that is not an
+  executable program made its block fail with "Permission denied" on every run until the
+  file was removed by hand (I-1115).
+
+### Upgrade notes
+
+- A true/false setting in YAML with any value other than true, false, yes, no, on, off, 1
+  or 0 now stops with an error naming it: such a trigger is not scheduled (the scheduler
+  log says why, the other triggers run), and such a pipeline, contract or release policy
+  does not load. Quoted `"true"` and `"false"` keep working and now mean what they say, so a
+  trigger with `skip_if_previous_running: "false"` starts overlapping runs from now on.
+- `MYSQL_ALLOW_LOCAL_INFILE` given as a quoted `'false'` or through `env_var()` turns local
+  infile off. Set it to true where `LOAD DATA LOCAL INFILE` is used.
+- A MySQL server as the metadata database is refused at once. It could not finish MageML's
+  migrations before; use PostgreSQL, MariaDB or SQLite, and `mage db copy` to move.
 
 ## MageML 0.9.4 (2026-12-19)
 
