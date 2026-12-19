@@ -92,6 +92,9 @@
   triggers, one whose pipeline was gone raised, and the triggers after it started no run;
   the event's sender got the error. Each matched trigger now starts its run on its own, and
   an error is logged with its name (L-266).
+- An event trigger with "skip if the previous run is still running" skips while its run
+  runs, as schedules and API triggers do. An event started a run beside the one still
+  running; the skipped event is now a cancelled run, which shows it was not run (L-267).
 
 ## MageML 0.9.5 (unreleased)
 

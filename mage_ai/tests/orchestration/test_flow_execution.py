@@ -874,6 +874,24 @@ class FlowExecutionTest(DBTestCase):
         self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=schedule.id).count(), 1)
         self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=gone.id).count(), 0)
 
+    def test_an_event_trigger_skips_while_its_run_runs_when_asked(self):
+        """L-267: skip_if_previous_running applied to schedules and API calls; an event
+        started a run beside the one still running."""
+        schedule = PipelineSchedule.create(
+            name='event_skip', pipeline_uuid=self.pipeline.uuid,
+            schedule_type=ScheduleType.EVENT, status=ScheduleStatus.ACTIVE,
+            settings=dict(skip_if_previous_running=True))
+        self.running_run(schedule)
+        matcher = EventMatcher.create(pattern={'source': ['orders']})
+        matcher.update(pipeline_schedules=[schedule])
+
+        EventTrigger().run({'source': 'orders'})
+
+        statuses = sorted(r.status for r in PipelineRun.query.filter_by(
+            pipeline_schedule_id=schedule.id))
+        self.assertEqual(statuses, [PipelineRun.PipelineRunStatus.CANCELLED,
+                                    PipelineRun.PipelineRunStatus.RUNNING])
+
     @freeze_time('2026-09-10 12:00:10')
     def test_an_empty_cron_leaves_other_triggers_running(self):
         """An active TIME trigger saved with "" broke each scheduler pass (upstream #5769)."""

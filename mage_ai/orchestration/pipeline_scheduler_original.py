@@ -3050,7 +3050,10 @@ def schedule_with_event(event: Dict = None):
             logger.info(f'Event not matched with {e}')
 
     if len(matched_pipeline_schedules) > 0:
-        from mage_ai.orchestration.triggers.utils import create_and_start_pipeline_run
+        from mage_ai.orchestration.triggers.utils import (
+            create_and_cancel_pipeline_run,
+            create_and_start_pipeline_run,
+        )
 
         for p in matched_pipeline_schedules.values():
             # Each trigger on its own: one whose pipeline is gone stopped the runs of the
@@ -3062,6 +3065,18 @@ def schedule_with_event(event: Dict = None):
                     pipeline_uuid=p.pipeline_uuid,
                     variables=merge_dict(p.variables or dict(), dict(event=event)),
                 )
+                # As the API trigger and the scheduler do: an event trigger started a run
+                # beside one still running (L-267). The skipped event is a cancelled run.
+                if p.get_settings().skip_if_previous_running and (
+                    p.running_pipeline_run_count > 0 or p.initial_pipeline_runs
+                ):
+                    create_and_cancel_pipeline_run(
+                        p.pipeline,
+                        p,
+                        payload,
+                        message='Skipped: the previous run of this trigger is still running.',
+                    )
+                    continue
                 create_and_start_pipeline_run(
                     p.pipeline,
                     p,
