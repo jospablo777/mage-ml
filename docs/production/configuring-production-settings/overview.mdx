@@ -35,8 +35,8 @@ MySQL cannot hold the metadata database: its schema migrations do not complete t
 `mage start`, every command that opens the database, and `mage db copy` refuse a MySQL
 server at the first connection and name the databases that work: SQLite, PostgreSQL,
 MariaDB, and SQL Server (not officially supported). MariaDB (10.4 and later; 11.8 tested)
-completes the migrations through the same `mysql+...://` URLs. MySQL and MariaDB keep times
-to the second.
+completes the migrations through the same `mysql+...://` URLs, and keeps the microseconds of
+MageML's times since 0.9.6 (times stored before 0.9.6 keep whole seconds).
 
 #### PostgreSQL
 `export MAGE_DATABASE_CONNECTION_URL=postgresql+psycopg2://user:password@host:port/dbname`

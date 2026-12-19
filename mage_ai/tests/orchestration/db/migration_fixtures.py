@@ -138,6 +138,8 @@ RELEASE_HEADS = {
     '0.6.0': 'e5b9c3a1f6d8',
     '0.7.0': 'f2a7c4d9b1e3',
     '0.8.0': 'f880c4624026',
+    # 0.9.5 kept 0.8.0's schema; listed as the last release before 41bd447afeb3 (L-238).
+    '0.9.5': 'f880c4624026',
 }
 
 

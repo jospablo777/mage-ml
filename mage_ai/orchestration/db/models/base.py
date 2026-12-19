@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Dict
 
 from sqlalchemy import Column, DateTime, Integer
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import declarative_base, declared_attr
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.collections import InstrumentedList
@@ -11,6 +12,12 @@ from mage_ai.orchestration.db import db_connection, safe_db_query
 from mage_ai.shared.strings import camel_to_snake_case
 
 Base = declarative_base()
+
+# MageML's times. DATETIME keeps whole seconds on MySQL and MariaDB: a run's started_at of
+# 13:21:16.219427 was stored as 13:21:16 (L-238). The migration 41bd447afeb3 changes the
+# columns of a database there to DATETIME(6).
+Time = DateTime(timezone=True).with_variant(mysql.DATETIME(fsp=6, timezone=True), 'mysql',
+                                            'mariadb')
 
 
 class classproperty(property):
@@ -42,9 +49,9 @@ class BaseModel(Base):
         primary_key=True,
         autoincrement=True,
     )
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_at = Column(Time, server_default=func.now())
     updated_at = Column(
-        DateTime(timezone=True),
+        Time,
         server_default=func.now(),
         onupdate=func.now(),
     )

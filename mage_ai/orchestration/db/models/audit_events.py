@@ -1,7 +1,7 @@
-from sqlalchemy import JSON, Column, DateTime, Integer, String, Text
+from sqlalchemy import JSON, Column, Integer, String, Text
 from sqlalchemy.schema import Index
 
-from mage_ai.orchestration.db.models.base import BaseModel
+from mage_ai.orchestration.db.models.base import BaseModel, Time
 
 
 class AuditEvent(BaseModel):
@@ -26,7 +26,7 @@ class AuditEvent(BaseModel):
     changes = Column(JSON, nullable=True)
     source_ip = Column(String(255), nullable=True)
     count = Column(Integer, default=1)
-    last_at = Column(DateTime(timezone=True), nullable=True)
+    last_at = Column(Time, nullable=True)
 
     __table_args__ = (
         Index(None, 'created_at'),

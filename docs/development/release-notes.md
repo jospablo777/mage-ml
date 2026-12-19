@@ -1,5 +1,17 @@
 # Release notes
 
+## MageML 0.9.6 (unreleased)
+
+### Fixes
+
+- MariaDB keeps the microseconds of MageML's times. Its time columns were DATETIME, which
+  keeps whole seconds: a block run started at 13:21:16.219427 was stored as 13:21:16, and a
+  `mage db copy` into MariaDB and back changed 9 times in 19. A migration makes each time
+  column DATETIME(6), in new databases and existing ones, and keeps each column's nullability
+  and default. Times stored before the upgrade keep their whole seconds. The migration
+  rewrites each MageML table once, so on a large metadata database the first start after the
+  upgrade takes longer (L-238).
+
 ## MageML 0.9.5 (unreleased)
 
 ### Fixes
