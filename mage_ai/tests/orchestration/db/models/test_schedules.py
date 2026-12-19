@@ -562,6 +562,17 @@ class PipelineScheduleTests(DBTestCase):
 
         self.assertFalse(updated_schedule.should_schedule())
 
+    def test_landing_time_reads_quoted_text_as_its_boolean(self):
+        """L-265: landing_time_enabled() read the raw setting: a quoted "false" from
+        triggers.yaml was true, and the trigger ran by landing time."""
+        for value, expected in (('false', False), ('true', True), (' No ', False),
+                                (False, False), ('maybe', False)):
+            schedule = PipelineSchedule(
+                schedule_type=ScheduleType.TIME, schedule_interval=ScheduleInterval.DAILY,
+                settings=dict(landing_time_enabled=value),
+            )
+            self.assertIs(schedule.landing_time_enabled(), expected, value)
+
     def test_a_monthly_landing_time_late_in_the_month_stays_in_its_month(self):
         """L-256: start_time on day 31 put February's execution date on March 3 (February 1
         plus 30 days): February got no run and March two."""

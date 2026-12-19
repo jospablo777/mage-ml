@@ -86,6 +86,8 @@
 - An after-run trigger's `skip_if_previous_running` reads a quoted `"false"` as false. The
   after-run triggers read it from the raw settings, so the 0.9.5 fix for quoted true/false
   did not reach them: a quoted `"false"` skipped a run while one was going (L-263).
+- A trigger's `landing_time_enabled` reads a quoted `"false"` as false. The scheduler read it
+  from the raw settings, so a quoted `"false"` ran the trigger by landing time (L-265).
 
 ## MageML 0.9.5 (unreleased)
 

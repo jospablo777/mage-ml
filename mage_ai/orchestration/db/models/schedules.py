@@ -808,7 +808,16 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
         ]:
             return False
 
-        return (self.settings or {}).get('landing_time_enabled', False)
+        # Read as get_settings reads it: a quoted "false" was true here, and the trigger ran
+        # by landing time (L-265). Called outside the scheduler's per-trigger try, so a value
+        # that is neither reads as false; the sync and the API refuse it.
+        from mage_ai.shared.flags import FlagError, flag
+
+        try:
+            return flag((self.settings or {}).get('landing_time_enabled'), False,
+                        'The landing_time_enabled setting')
+        except FlagError:
+            return False
 
     def recently_completed_pipeline_runs(
         self,
