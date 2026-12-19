@@ -39,6 +39,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
+from mage_ai.shared.flags import FlagError, flag
+
 CONTRACTS_FOLDER = 'contracts'
 REPORTS_FOLDER = '.contract_reports'
 ENFORCEMENTS = ('fail', 'warn', 'off')
@@ -143,6 +145,12 @@ def _columns(name: str, columns: Any) -> List[Dict]:
             raise ContractError(
                 f'The rules of column {column} in contract {name} must be a mapping or a type.'
             )
+        if 'nullable' in rule:
+            # A quoted "false" kept the column nullable (L-245).
+            try:
+                rule = dict(rule, nullable=flag(rule['nullable'], True, 'nullable'))
+            except FlagError as error:
+                raise ContractError(f'Contract {name}, column {column}: {error}')
         rules.append(dict(rule, name=str(column)))
     return rules
 

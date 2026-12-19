@@ -567,3 +567,82 @@ class OldCredentialCopiesTest(RunRecordsCase):
 
         self.assertEqual(self.canaries(), [])
         self.assertTrue((self.root / run_records.CREDENTIALS_REMOVED).is_file())
+
+
+class PruneBesideARunTest(RunRecordsCase):
+    """
+    L-237: a run on code that had not changed for longer than the retention reused the code
+    set, its contents and the environment saved more than 30 days before. A prune (another
+    run's, once a day) between that run's preparation and its manifest found them old and
+    referred to by no manifest, and removed them: the run's record then named a code set
+    and an environment that were gone.
+    """
+
+    def test_a_run_on_code_older_than_the_retention_keeps_its_code_and_environment(self):
+        import os
+        import shutil
+        import time
+
+        first = self.run_pipeline(rows=1)
+        recorded = run_records.manifest(self.pipeline, first.id)
+        root = run_records._root(self.pipeline)
+        # As 40 days later, after an earlier prune removed the first run's manifest.
+        shutil.rmtree(os.path.join(root, 'runs', self.pipeline.uuid))
+        old = time.time() - 40 * run_records.DAY_SECONDS
+        paths = [os.path.join(root, 'code', f"{recorded['code']['digest']}.json"),
+                 os.path.join(root, 'environments',
+                              f"{recorded['environment']['digest']}.json")]
+        paths += [run_records._blob_path(root, digest)
+                  for digest in recorded['code']['files'].values()]
+        for path in paths:
+            os.utime(path, (old, old))
+
+        prepared = run_records.prepare(self.pipeline, {})
+        run_records.prune(root, 30)
+        run = PipelineRun.create(pipeline_uuid=self.pipeline.uuid,
+                                 pipeline_schedule_id=first.pipeline_schedule_id)
+        run_records.write_manifest(self.pipeline, run, prepared)
+
+        again = run_records.manifest(self.pipeline, run.id)
+        self.assertEqual(again['code']['digest'], recorded['code']['digest'])
+        snapshot = run_records.code_snapshot(self.pipeline, again['code']['digest'])
+        self.assertEqual(set(snapshot), set(recorded['code']['files']))
+        environment = run_records.environment_document(
+            self.pipeline, again['environment']['digest'])
+        self.assertIn('pandas', environment['packages'])
+
+    def test_a_set_and_a_blob_removed_after_the_preparation_are_saved_again(self):
+        import os
+        from unittest import mock
+
+        first = self.run_pipeline(rows=1)
+        recorded = run_records.manifest(self.pipeline, first.id)
+        root = run_records._root(self.pipeline)
+        prepared = run_records.prepare(self.pipeline, {})
+        # As a prune that ended between the preparation and the manifest, and removed them.
+        set_path = os.path.join(root, 'code', f"{recorded['code']['digest']}.json")
+        blob = run_records._blob_path(root, recorded['code']['files']['run_records_shared.py'])
+        env_path = os.path.join(root, 'environments',
+                                f"{recorded['environment']['digest']}.json")
+        for path in (set_path, blob, env_path):
+            os.remove(path)
+        with open(os.path.join(root, run_records.GENERATION_FILE), 'w') as file:
+            file.write('a later prune')
+        run = PipelineRun.create(pipeline_uuid=self.pipeline.uuid,
+                                 pipeline_schedule_id=first.pipeline_schedule_id)
+        with mock.patch.object(run_records, 'prune_now_and_then'):
+            run_records.write_manifest(self.pipeline, run, prepared)
+
+        for path in (set_path, blob, env_path):
+            self.assertTrue(os.path.exists(path), path)
+        snapshot = run_records.code_snapshot(self.pipeline, recorded['code']['digest'])
+        self.assertEqual(snapshot['run_records_shared.py']['content'], 'FACTOR = 10\n')
+
+    def test_a_folder_that_refuses_the_refresh_records_the_run(self):
+        from unittest import mock
+
+        self.run_pipeline(rows=1)
+        with mock.patch.object(run_records.os, 'utime', side_effect=PermissionError('ro')):
+            run = self.run_pipeline(rows=1)
+        self.assertEqual(run.status, PipelineRun.PipelineRunStatus.COMPLETED)
+        self.assertIn('code', run_records.manifest(self.pipeline, run.id))

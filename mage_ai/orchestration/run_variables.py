@@ -30,6 +30,8 @@ from typing import Any, Dict, List, Optional
 
 import dateutil.parser
 
+from mage_ai.shared.flags import FlagError, flag
+
 CONFIG_KEY = 'variable_types'
 TYPES = ('string', 'integer', 'number', 'boolean', 'date', 'datetime', 'choice', 'list',
          'json')
@@ -109,8 +111,13 @@ def parse(raw: Optional[Dict]) -> Dict[str, VariableType]:
         if problem:
             problems.append(problem)
             continue
+        try:
+            required = flag(spec.get('required'), False, f'The required of variable {name}')
+        except FlagError as error:
+            problems.append(str(error))
+            continue
         types[str(name)] = VariableType(
-            name=str(name), type=kind, required=bool(spec.get('required', False)),
+            name=str(name), type=kind, required=required,
             description=str(spec.get('description') or ''), options=options,
         )
     if problems:

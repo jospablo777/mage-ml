@@ -75,6 +75,17 @@ def _number(value: Any, what: str) -> Optional[float]:
     return float(value)
 
 
+def _flag(value: Any, default: bool, what: str) -> bool:
+    """A true/false setting, read by mage_ai.shared.flags (L-244): a quoted "false" is false,
+    and a value that is neither stops the policy."""
+    from mage_ai.shared.flags import FlagError, flag
+
+    try:
+        return flag(value, default, what)
+    except FlagError as error:
+        raise ReleaseError(str(error)) from error
+
+
 def load_policy(model: str, repo_path: str) -> Optional[Policy]:
     """The release policy of a registered model, None when the project has none."""
     if not _NAME.match(model or ''):
@@ -117,7 +128,8 @@ def load_policy(model: str, repo_path: str) -> Optional[Policy]:
             max_regression=_number(
                 raw.get('max_regression'), f'The max_regression of rule {index} of {model}',
             ),
-            higher_is_better=bool(raw.get('higher_is_better', True)),
+            higher_is_better=_flag(raw.get('higher_is_better'), True,
+                                   f'The higher_is_better of rule {index} of {model}'),
         )
         if rule.min is None and rule.max is None and rule.max_regression is None:
             raise ReleaseError(f'Rule {index} of {model} needs min, max or max_regression.')
@@ -133,7 +145,8 @@ def load_policy(model: str, repo_path: str) -> Optional[Policy]:
         model=model,
         alias=alias,
         approval=approval,
-        fail_block=bool(document.get('fail_block', False)),
+        fail_block=_flag(document.get('fail_block'), False,
+                         f'The fail_block of {model}'),
         rules=rules,
     )
 

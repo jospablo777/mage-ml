@@ -84,6 +84,7 @@ from mage_ai.settings.platform.constants import project_platform_activated
 from mage_ai.settings.repo import get_repo_path
 from mage_ai.settings.server import RUN_PIPELINE_IN_ONE_PROCESS
 from mage_ai.shared.array import find
+from mage_ai.shared.flags import flag
 from mage_ai.shared.hash import extract, ignore_keys, index_by, merge_dict
 from mage_ai.shared.io import safe_write, safe_write_async
 from mage_ai.shared.jinja import compiled
@@ -1031,7 +1032,9 @@ class Pipeline:
         self.block_configs = config.get('blocks') or []
         self.block_fusion = config.get('block_fusion')
         self.worker_merge = config.get('worker_merge')
-        self.keep_block_outputs = bool(config.get('keep_block_outputs', False))
+        self.keep_block_outputs = flag(
+            config.get('keep_block_outputs'), False,
+            f'Pipeline {self.uuid} (metadata.yaml): keep_block_outputs')
         self.environment = config.get('environment')
         self.cache_block_output_in_memory = config.get('cache_block_output_in_memory', False)
         self.callback_configs = config.get('callbacks') or []

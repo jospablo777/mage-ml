@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from mage_ai.shared.flags import flag
+
 from .base import NOTEBOOK_TYPES, Capture, _json_safe
 from .blocks import _apply_object_buffers, _block_entry, _event_time
 from .connectors import STREAM_SINKS, STREAM_SOURCES, _delivery, _stream_connector
@@ -520,7 +522,9 @@ def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
                 timezone='UTC',
                 active=trigger['status'] == 'active',
                 variables=_json_safe(trigger['variables']),
-                skip_if_previous_running=bool(settings.get('skip_if_previous_running')),
+                skip_if_previous_running=flag(
+                    settings.get('skip_if_previous_running'), False,
+                    f'Trigger {trigger_name}: the skip_if_previous_running setting'),
                 after_pipeline=settings.get('after_pipeline'),
                 after_status=(settings.get('after_status') or 'completed').lower(),
             ))
@@ -538,7 +542,8 @@ def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
                 'exported.'
             )
             continue
-        if kind == 'time' and trigger['settings'].get('landing_time_enabled'):
+        if kind == 'time' and flag(trigger['settings'].get('landing_time_enabled'), False,
+                                   f'Trigger {trigger_name}: the landing_time_enabled setting'):
             notes.append(
                 f'Pipeline {pipeline.uuid}, trigger {trigger_name}: its landing time is not '
                 'exported; the service starts runs at each interval instead.'
@@ -556,7 +561,9 @@ def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
             timezone='UTC',
             active=trigger['status'] == 'active',
             variables=_json_safe(trigger['variables']),
-            skip_if_previous_running=bool(trigger['settings'].get('skip_if_previous_running')),
+            skip_if_previous_running=flag(
+                trigger['settings'].get('skip_if_previous_running'), False,
+                f'Trigger {trigger_name}: the skip_if_previous_running setting'),
         ))
     return triggers
 

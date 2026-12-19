@@ -435,6 +435,39 @@ MYSQL_ENV = {
 }
 
 
+MARIADB_ENV = {
+    'host': 'MAGE_TEST_MARIADB_HOST',
+    'port': 'MAGE_TEST_MARIADB_PORT',
+    'user': 'MAGE_TEST_MARIADB_USER',
+    'password': 'MAGE_TEST_MARIADB_PASSWORD',
+}
+
+
+@pytest.fixture(scope='session')
+def mariadb_settings():
+    settings = {key: os.getenv(variable) for key, variable in MARIADB_ENV.items()}
+    missing = [MARIADB_ENV[key] for key, value in settings.items() if not value]
+    if missing:
+        pytest.skip(f'MariaDB is not configured: {", ".join(missing)} unset')
+    require_service('MariaDB', settings['host'], settings['port'])
+    return dict(settings, port=int(settings['port']))
+
+
+@pytest.fixture
+def mariadb_database(mariadb_settings):
+    """A MariaDB database used by one test and dropped after it."""
+    import mysql.connector
+
+    name = f'it_{uuid.uuid4().hex[:12]}'
+    connection = mysql.connector.connect(**mariadb_settings)
+    with connection.cursor() as cursor:
+        cursor.execute(f'CREATE DATABASE `{name}`')
+    yield name
+    with connection.cursor() as cursor:
+        cursor.execute(f'DROP DATABASE `{name}`')
+    connection.close()
+
+
 @pytest.fixture(scope='session')
 def mysql_settings():
     settings = {key: os.getenv(variable) for key, variable in MYSQL_ENV.items()}

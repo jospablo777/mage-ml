@@ -202,8 +202,14 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
         return query.all()
 
     def get_settings(self) -> 'SettingsConfig':
+        from mage_ai.shared.flags import FlagError
+
         settings = self.settings if self.settings else dict()
-        return SettingsConfig.load(config=settings)
+        try:
+            return SettingsConfig.load(config=settings)
+        except FlagError as error:
+            # Which trigger: the scheduler logs it and goes on with the others (L-245).
+            raise FlagError(f'Trigger {self.name!r} (id {self.id}): {error}') from error
 
     @property
     def pipeline(self) -> 'Pipeline':

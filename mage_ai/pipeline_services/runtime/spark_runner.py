@@ -42,6 +42,31 @@ class SparkRunError(Exception):
     pass
 
 
+# MageML's shared flag reader (shared/flags.py), copied: this file runs on its own, with no
+# MageML installed, so it imports nothing of MageML. A test feeds both the same values and
+# requires the same results (test_spark_stream.py RunnerFlagTest).
+_TRUE_TEXTS = frozenset({'true', 'yes', 'on', '1'})
+_FALSE_TEXTS = frozenset({'false', 'no', 'off', '0'})
+
+
+def flag(value: Any, default: bool, what: str) -> bool:
+    """A true/false setting: a quoted "false" is false (L-245); anything that is neither
+    true nor false raises ValueError naming the setting."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return value == 1
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in _TRUE_TEXTS:
+            return True
+        if text in _FALSE_TEXTS:
+            return False
+    raise ValueError(f'{what} must be true or false, not {value!r}.')
+
+
 def resolve(value: Any, environ: Mapping[str, str], where: str) -> Any:
     """A setting with its `{"$parts": ...}` references filled in from environ."""
     if isinstance(value, dict) and '$parts' in value:
@@ -208,7 +233,9 @@ def sink_target(sink: Dict[str, Any], plan: Dict[str, Any],
                for name, text in (config.get('columns') or {}).items()}
     partitions = [partition_sql(kind, text, where)
                   for text in partition_items(config.get('partition_by'))]
-    target = dict(kind=kind, sink=sink['name'], create=bool(config.get('create_table')),
+    create = flag(config.get('create_table'), False,
+                  f"Sink {sink['name']}: the create_table setting")
+    target = dict(kind=kind, sink=sink['name'], create=create,
                   columns=columns, partitions=partitions, conf={},
                   app_id=f"mageml-{plan['pipeline_uuid']}-{sink['name']}")
     if kind == 'iceberg':

@@ -153,6 +153,31 @@ class SparkPlanTest(StreamExportTestCase):
         self.assertNotIn('mage_ai', runner.split('"""', 2)[2])
 
 
+class RunnerFlagTest(TestCase):
+    """The runner's copy of mage_ai.shared.flags.flag (it imports nothing of MageML) reads
+    every value as the shared one does, with the same refusals."""
+
+    def test_the_copy_reads_as_the_shared_helper(self):
+        from mage_ai.shared import flags
+
+        values = [True, False, None, 'true', 'True', ' TRUE ', 'yes', 'On', '1', 1,
+                  'false', 'False', ' no ', 'OFF', '0', 0,
+                  'maybe', '', 'falsey', 2, -1, 0.0, 1.5, [], {}]
+        for value in values:
+            with self.subTest(value=value):
+                try:
+                    expected = ('value', flags.flag(value, 'default', 'x'))
+                except flags.FlagError as error:
+                    expected = ('error', str(error))
+                try:
+                    found = ('value', spark_runner.flag(value, 'default', 'x'))
+                except ValueError as error:
+                    found = ('error', str(error))
+                self.assertEqual(found, expected)
+        self.assertEqual(spark_runner._TRUE_TEXTS, flags.TRUE_TEXTS)
+        self.assertEqual(spark_runner._FALSE_TEXTS, flags.FALSE_TEXTS)
+
+
 class RunnerTest(TestCase):
     def test_the_runner_needs_its_server_and_checkpoint(self):
         with patch.dict(os.environ, {}, clear=True):

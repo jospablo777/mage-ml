@@ -145,6 +145,43 @@ def missing_driver_message(url: str, module: str,
             f'{install}.')
 
 
+# MySQL cannot hold the metadata: its migrations stop at 42a14d6143f1 (a TEXT token under a
+# unique index, error 1170), and have since April 2024. MariaDB, reached through the same
+# mysql URLs, indexes long TEXT by hash and completes them (11.8): the server decides (L-236).
+class UnsupportedMetadataDatabase(RuntimeError):
+    """The metadata database is one MageML cannot keep its tables in."""
+
+
+def mysql_server_message(version: str,
+                         setting: str = 'MAGE_DATABASE_CONNECTION_URL') -> Optional[str]:
+    """Why a server of a mysql URL cannot hold the metadata, or None when it can."""
+    if 'mariadb' in (version or '').lower():
+        return None
+    return (f'{setting} names a MySQL server ({version}), and MageML cannot keep its '
+            'metadata in MySQL: its schema migrations do not complete there. Use SQLite '
+            '(the default), PostgreSQL or MariaDB; SQL Server works but is not officially '
+            'supported.')
+
+
+def refuse_mysql_server(engine, setting: str = 'MAGE_DATABASE_CONNECTION_URL') -> None:
+    """Makes each new connection of a mysql engine check its server: MySQL is refused."""
+    if engine.url.get_backend_name() != 'mysql':
+        return
+
+    def check(dbapi_connection, _record) -> None:
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute('SELECT VERSION()')
+            version = str(cursor.fetchone()[0])
+        finally:
+            cursor.close()
+        message = mysql_server_message(version, setting)
+        if message:
+            raise UnsupportedMetadataDatabase(message)
+
+    event.listen(engine, 'connect', check)
+
+
 def _create_engine(url: str):
     try:
         created = create_engine(url, **db_kwargs)
@@ -153,6 +190,7 @@ def _create_engine(url: str):
         raise MissingDatabaseDriver(
             missing_driver_message(url, error.name or str(error)), name=error.name,
         ) from error
+    refuse_mysql_server(created)
     database = created.url.database
     if created.url.get_backend_name() == 'sqlite' and database not in (None, '', ':memory:'):
         make_private(database)

@@ -1,5 +1,48 @@
 # Release notes
 
+## MageML 0.9.5 (unreleased)
+
+### Fixes
+
+- `mage db copy` keeps every time's instant when the PostgreSQL server's time zone is not
+  UTC. The copy's connections took the server's zone while MageML's own take UTC, so on a
+  server set to America/Chicago every copied time moved by six hours, including each run's
+  execution date, which the scheduler matches against a trigger's occurrences. A copy made
+  with 0.9.4 into such a server: copy again from the source into an empty database (L-235).
+- A run record keeps its code and environment when the code has not changed for longer
+  than the 30-day retention. A run reused the code set, its file contents and the
+  environment saved back then, and a prune between the run's start and its manifest (another
+  run's daily prune, or during a long `mage run`) removed them as old and unused: the run's
+  record could not show its code. A run now marks what it reuses as used, no prune runs
+  while a run saves its record, a prune keeps the contents of every code set it keeps, and
+  a run that ends after a prune saves again what its record names (L-237).
+- A MySQL server as the metadata database is refused at the first connection, with the
+  databases that work: SQLite, PostgreSQL, MariaDB, and SQL Server (not officially
+  supported). MageML's schema migrations stop on MySQL (error 1170 on the access token
+  column) and have since April 2024; the server, each command and `mage db copy` ended in
+  that traceback. MariaDB, reached through the same `mysql+...://` URLs, completes the
+  migrations (11.8 tested) and keeps working (L-236).
+- Quoted true/false in YAML settings read as booleans. bool() of a text is true unless it is
+  empty, so a quoted `"false"` meant true. With `higher_is_better: "false"` on an error
+  metric, a release policy judged a model with twice the champion's RMSE as no regression,
+  and an automatic policy promoted it. The texts true, false, yes, no, on, off, 1 and 0 (any
+  case) now read as their boolean, unquoted true and false as before, and any other value
+  stops the file with an error naming the setting. A trigger with such a value is not
+  scheduled, and the scheduler log names it while the other triggers run. Settings: a
+  release policy's `higher_is_better` and `fail_block`, a monitor's `fail_block` (L-244); a
+  trigger's `skip_if_previous_running` (a quoted `"false"` skipped runs while one was
+  running), `allow_blocks_to_fail` (runs went on past failed blocks),
+  `create_initial_pipeline_run` and `landing_time_enabled` (the first and the last also in
+  exported services); a contract column's `nullable` (the engine refused the contract, and
+  service builds read the column as nullable); a SQL block's `exact_numbers`; a Spark sink's
+  `create_table`; a pipeline's `keep_block_outputs`; a run variable's `required` (L-245).
+- One trigger whose settings do not load no longer stops the scheduler. A trigger's
+  settings were read before the part of the pass that keeps one trigger's failure to
+  itself, so a misspelled setting in `triggers.yaml` (`skip_if_previous_runing`) stopped
+  every scheduler pass of the project: no trigger was scheduled and no running run went on,
+  the error repeating every 10 seconds. The trigger now fails alone, named in the scheduler
+  log, and the others are scheduled (L-246).
+
 ## MageML 0.9.4 (2026-12-19)
 
 A patch release from the fourth round of the Linux test campaign and the 0.9.3 follow-ups:
