@@ -79,6 +79,10 @@
   one and stays as it is. A `triggers.yaml` that cannot be read at all, such as one with a
   YAML syntax error, is reported once per change instead of on every pass, and its triggers
   are paused until it is fixed (L-255).
+- One after-run trigger's error no longer stops the others. When a run ended, a follower
+  whose pipeline was gone, or whose settings could not be read, raised out of the loop, and
+  the followers after it started no run. Each follower is now started on its own and an
+  error is logged with its name (L-264).
 
 ## MageML 0.9.5 (unreleased)
 
