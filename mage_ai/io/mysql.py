@@ -232,7 +232,11 @@ class MySQL(BaseSQL):
         # IF NOT EXISTS: exports that found no table at once each ran CREATE TABLE, and every
         # one but the first failed with "1050: Table ... already exists" (L-222). MySQL
         # commits DDL at once; the others now append to the table the first one made.
-        return f'CREATE TABLE IF NOT EXISTS {name} (' + ','.join(columns_and_types) + ');'
+        # if_not_exists=False for if_exists='fail': a plain CREATE, so the second of two
+        # exports at once fails instead of writing too (I-1110).
+        create = ('CREATE TABLE IF NOT EXISTS' if kwargs.get('if_not_exists', True)
+                  else 'CREATE TABLE')
+        return f'{create} {name} (' + ','.join(columns_and_types) + ');'
 
     def build_create_schema_command(self, schema_name: str) -> str:
         return f"CREATE SCHEMA IF NOT EXISTS `{schema_name.replace('`', '``')}`;"

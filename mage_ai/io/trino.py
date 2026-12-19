@@ -179,7 +179,11 @@ class Trino(BaseSQL):
 
         # IF NOT EXISTS: exports that found no table at once each ran CREATE TABLE, and every
         # one but the first failed with ALREADY_EXISTS (L-222); the others append to it.
-        return f'CREATE TABLE IF NOT EXISTS {full_table_name} (' + ','.join(query) + ')'
+        # if_not_exists=False for if_exists='fail': a plain CREATE, so the second of two
+        # exports at once fails instead of writing too (I-1110).
+        create = ('CREATE TABLE IF NOT EXISTS' if kwargs.get('if_not_exists', True)
+                  else 'CREATE TABLE')
+        return f'{create} {full_table_name} (' + ','.join(query) + ')'
 
     @checks_row_limit
     def load(
@@ -403,7 +407,8 @@ class Trino(BaseSQL):
                         run(f'CREATE TABLE {full_table_name} AS\n{query_string}')
                     return
 
-                self.__insert_frame(run, cursor, df, catalog, full_table_name, existing)
+                self.__insert_frame(run, cursor, df, catalog, full_table_name, existing,
+                                    if_not_exists=ExportWritePolicy.FAIL != if_exists)
 
             self.conn.commit()
 
@@ -432,6 +437,7 @@ class Trino(BaseSQL):
         catalog: str,
         full_table_name: str,
         existing: Dict[str, str],
+        if_not_exists: bool = True,
     ) -> None:
         connector = self._connector(cursor, catalog)
         overwrite_types = self.settings.get('overwrite_types') or {}
@@ -460,8 +466,19 @@ class Trino(BaseSQL):
                     None,
                     full_table_name,
                     auto_clean_name=False,
+                    if_not_exists=if_not_exists,
                 ))
             except Exception as error:
+                if not if_not_exists:
+                    # if_exists='fail' and another export made the table first (Iceberg with a
+                    # JDBC catalog says so with a duplicate key): fail as the check before does.
+                    try:
+                        run(f'SELECT * FROM {full_table_name} LIMIT 0')
+                    except Exception:
+                        raise error
+                    raise ValueError(
+                        f'Table \'{full_table_name}\' already exists in database.'
+                    ) from error
                 # Iceberg with a JDBC catalog does not hold to IF NOT EXISTS when another
                 # export creates the table at the same moment: its catalog's insert fails
                 # (GENERIC_INTERNAL_ERROR, a duplicate key). The table is there: append (L-222).

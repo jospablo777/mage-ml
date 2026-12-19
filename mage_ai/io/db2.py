@@ -324,8 +324,12 @@ class Db2(BaseSQL):
             columns.append(f'UNIQUE ({names})')
         # IF NOT EXISTS: exports that found no table at once each ran CREATE TABLE, and every
         # one but the first failed with SQL0601N (L-222); the others append to its table.
+        # if_not_exists=False for if_exists='fail': a plain CREATE, so the second of two
+        # exports at once fails instead of writing too (I-1110).
+        create = ('CREATE TABLE IF NOT EXISTS' if kwargs.get('if_not_exists', True)
+                  else 'CREATE TABLE')
         return (
-            f'CREATE TABLE IF NOT EXISTS {self._full_table_name(schema_name, table_name)} (\n    '
+            f'{create} {self._full_table_name(schema_name, table_name)} (\n    '
             + ',\n    '.join(columns) + '\n)'
         )
 

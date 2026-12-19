@@ -202,8 +202,12 @@ class ClickHouse(BaseSQLDatabase):
             f'{clickhouse_types.quote(column)} {column_type}'
             for column, column_type in db_dtypes.items()
         ]
+        # if_not_exists=False for if_exists='fail': a plain CREATE, so the second of two
+        # exports at once fails instead of writing too (I-1110).
+        create = ('CREATE TABLE IF NOT EXISTS' if kwargs.get('if_not_exists', True)
+                  else 'CREATE TABLE')
         return (
-            f'CREATE TABLE IF NOT EXISTS {self._full_name(database, table_name)} ('
+            f'{create} {self._full_name(database, table_name)} ('
             + ', '.join(fields)
             + f') ENGINE = {TABLE_ENGINE}'
         )
@@ -319,8 +323,11 @@ class ClickHouse(BaseSQLDatabase):
                 if should_create_table:
                     with self.printer.print_msg(
                            f'Creating a new table: {database}.{table_name}'):
+                        # A plain CREATE for if_exists='fail' (I-1110).
+                        create = ('CREATE TABLE' if ExportWritePolicy.FAIL == if_exists
+                                  else 'CREATE TABLE IF NOT EXISTS')
                         self.client.command(f"""
-CREATE TABLE IF NOT EXISTS {full_name} ENGINE = {TABLE_ENGINE} EMPTY AS
+{create} {full_name} ENGINE = {TABLE_ENGINE} EMPTY AS
 {query_string}
 """)
 
@@ -345,6 +352,7 @@ INSERT INTO {full_name} {columns}
                             table_name=table_name,
                             database=database,
                             overwrite_types=overwrite_types,
+                            if_not_exists=ExportWritePolicy.FAIL != if_exists,
                         )
                     with self.printer.print_msg(
                            f'Creating a new table: {create_table_stmt}'):

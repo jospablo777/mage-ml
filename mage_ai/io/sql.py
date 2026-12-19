@@ -431,6 +431,7 @@ class BaseSQL(BaseSQLConnection):
                             unique_constraints=unique_constraints,
                             overwrite_types=overwrite_types,
                             skip_semicolon_at_end=skip_semicolon_at_end,
+                            if_not_exists=ExportWritePolicy.FAIL != if_exists,
                         )
                         self._create_table(cur, query)
                     self.upload_dataframe(
