@@ -37,3 +37,16 @@ class MissingDriverTest(unittest.TestCase):
             'install mage-ml[mysql].'))
         self.assertTrue(missing_driver_message('oracle+oracledb://u:p@h/db', 'oracledb')
                         .endswith('install oracledb.'))
+
+    def test_db_copy_to_a_database_without_its_driver_names_the_extra(self):
+        from unittest.mock import patch
+
+        from mage_ai.orchestration.db.copy import CopyError, copy_database
+
+        with patch.dict(sys.modules, {'psycopg2': None}):
+            with self.assertRaisesRegex(CopyError, (
+                r'^--to is a postgresql URL, and its driver \(psycopg2\) is not installed: '
+                r'install mage-ml\[postgres\]\.$'
+            )):
+                copy_database('sqlite://', 'postgresql+psycopg2://u:p@127.0.0.1:1/x',
+                              say=lambda _: None)

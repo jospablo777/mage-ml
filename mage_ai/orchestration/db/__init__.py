@@ -135,12 +135,13 @@ class MissingDatabaseDriver(ModuleNotFoundError):
     """The metadata database's driver is not installed."""
 
 
-def missing_driver_message(url: str, module: str) -> str:
+def missing_driver_message(url: str, module: str,
+                           setting: str = 'MAGE_DATABASE_CONNECTION_URL') -> str:
     backend = url.split(':', 1)[0].split('+', 1)[0]
     extra = DRIVER_EXTRAS.get(backend)
     install = f'install mage-ml[{extra}]' if extra else f'install {module}'
-    return (f'MAGE_DATABASE_CONNECTION_URL is a {backend} URL, and its driver ({module}) is '
-            f'not installed: {install}.')
+    return (f'{setting} is a {backend} URL, and its driver ({module}) is not installed: '
+            f'{install}.')
 
 
 def _create_engine(url: str):
