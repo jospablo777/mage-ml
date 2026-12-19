@@ -130,6 +130,17 @@ def _number(value: Any, what: str) -> float:
     return float(value)
 
 
+def _flag(value: Any, what: str) -> bool:
+    """A true/false setting, read by mage_ai.shared.flags (L-244): a quoted "false" is false,
+    and a value that is neither stops the monitor."""
+    from mage_ai.shared.flags import FlagError, flag
+
+    try:
+        return flag(value, False, what)
+    except FlagError as error:
+        raise MonitorError(str(error)) from error
+
+
 def load_monitor(name: str, repo_path: str) -> Monitor:
     folder = os.path.join(repo_path, MONITORS_FOLDER)
     path = next((
@@ -255,7 +266,7 @@ def load_monitor(name: str, repo_path: str) -> Monitor:
         rows=rows,
         freshness=freshness,
         min_rows=int(document.get('min_rows', 30)),
-        fail_block=bool(document.get('fail_block', False)),
+        fail_block=_flag(document.get('fail_block'), f'The fail_block of monitor {name}'),
         notify=notify,
         bins=int(document.get('bins', 20)),
         top=int(document.get('top', 20)),

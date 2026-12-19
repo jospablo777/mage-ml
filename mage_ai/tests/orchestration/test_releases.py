@@ -102,6 +102,36 @@ class RuleTest(TestCase):
             self.assertIn(expected, str(caught.exception))
         self.assertIsNone(releases.load_policy('other', repo))
 
+    def test_true_and_false_settings_read_quoted_text_as_its_boolean(self):
+        """L-244: bool() of a quoted 'false' is True: higher_is_better: "false" judged an RMSE
+        twice the champion's as no regression, and an automatic policy promoted it;
+        fail_block: "false" failed blocks. Quoted booleans read as booleans now, and a value
+        that is neither stops the policy."""
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo, True)
+        os.makedirs(os.path.join(repo, 'releases'))
+        rule = '  - {metric: rmse, max_regression: 0.05, higher_is_better: %s}\n'
+        for value in ('false', '"false"', "'no'", '"False"', '0', "' off '"):
+            with self.subTest(value=value):
+                Path(repo, 'releases', 'm.yaml').write_text(
+                    'approval: automatic\nfail_block: %s\nrules:\n' % value + rule % value)
+                policy = releases.load_policy('m', repo)
+                self.assertFalse(policy.fail_block)
+                self.assertFalse(policy.rules[0].higher_is_better)
+                worse = releases.evaluate(policy, {'rmse': 0.90}, {'rmse': 0.40})
+                self.assertEqual(worse['decision'], 'fail')
+        Path(repo, 'releases', 'm.yaml').write_text('fail_block: "true"\nrules:\n' + rule % "'yes'")
+        policy = releases.load_policy('m', repo)
+        self.assertTrue(policy.fail_block)
+        self.assertTrue(policy.rules[0].higher_is_better)
+        for value in ('"maybe"', '2', '"falsey"', '[]'):
+            for text in ('rules:\n' + rule % value,
+                         'fail_block: %s\nrules:\n  - {metric: auc, min: 0.5}\n' % value):
+                with self.subTest(text=text):
+                    Path(repo, 'releases', 'm.yaml').write_text(text)
+                    with self.assertRaisesRegex(releases.ReleaseError, 'must be true or false'):
+                        releases.load_policy('m', repo)
+
 
 @unittest.skipIf(mlflow is None, 'MLflow is not installed')
 class ReleaseFixture(DBTestCase):

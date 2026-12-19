@@ -136,6 +136,21 @@ class ExpandedCompareTest(TestCase):
         self.assertEqual(baseline(lag=3, rolling=2)['baseline_runs'], [2, 3])
         self.assertIsNone(baseline(lag=7))
 
+    def test_fail_block_reads_quoted_text_as_its_boolean(self):
+        # L-244: bool() of a quoted 'false' is True, so fail_block: "false" failed blocks.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as project:
+            folder = Path(project) / 'monitors'
+            folder.mkdir()
+            for value, expected in (('"false"', False), ("'no'", False), ('false', False),
+                                    ('"true"', True), ('1', True)):
+                (folder / 'm.yaml').write_text(f'pipeline: p\nblock: b\nfail_block: {value}\n')
+                self.assertIs(monitors.load_monitor('m', project).fail_block, expected, value)
+            (folder / 'm.yaml').write_text('pipeline: p\nblock: b\nfail_block: "maybe"\n')
+            with self.assertRaisesRegex(monitors.MonitorError, 'must be true or false'):
+                monitors.load_monitor('m', project)
+
     def test_a_lag_needs_a_previous_baseline(self):
         import tempfile
 

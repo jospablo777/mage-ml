@@ -22,6 +22,13 @@
   column) and have since April 2024; the server, each command and `mage db copy` ended in
   that traceback. MariaDB, reached through the same `mysql+...://` URLs, completes the
   migrations (11.8 tested) and keeps working (L-236).
+- Quoted true/false in YAML settings read as booleans. bool() of a text is true unless it is
+  empty, so a quoted `"false"` meant true. With `higher_is_better: "false"` on an error
+  metric, a release policy judged a model with twice the champion's RMSE as no regression,
+  and an automatic policy promoted it. The texts true, false, yes, no, on, off, 1 and 0 (any
+  case) now read as their boolean, unquoted true and false as before, and any other value
+  stops the file with an error naming the setting. Settings: a release policy's
+  `higher_is_better` and `fail_block`, a monitor's `fail_block` (L-244).
 
 ## MageML 0.9.4 (2026-12-19)
 
