@@ -39,10 +39,12 @@ def migrate(url: str) -> None:
 
 def _engine(url: str, option: str):
     """The engine for url; a CopyError naming the extra when its driver is not installed."""
-    from mage_ai.orchestration.db import missing_driver_message
+    from mage_ai.orchestration.db import connect_args_for, missing_driver_message
 
     try:
-        return create_engine(url)
+        # The server's connection arguments: PostgreSQL sessions in UTC, as MageML writes
+        # and reads its times (L-235).
+        return create_engine(url, connect_args=connect_args_for(url))
     except ModuleNotFoundError as error:
         raise CopyError(missing_driver_message(url, error.name or str(error), option)) from error
 

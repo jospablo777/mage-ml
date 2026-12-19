@@ -1,5 +1,15 @@
 # Release notes
 
+## MageML 0.9.5 (unreleased)
+
+### Fixes
+
+- `mage db copy` keeps every time's instant when the PostgreSQL server's time zone is not
+  UTC. The copy's connections took the server's zone while MageML's own take UTC, so on a
+  server set to America/Chicago every copied time moved by six hours, including each run's
+  execution date, which the scheduler matches against a trigger's occurrences. A copy made
+  with 0.9.4 into such a server: copy again from the source into an empty database (L-235).
+
 ## MageML 0.9.4 (2026-12-19)
 
 A patch release from the fourth round of the Linux test campaign and the 0.9.3 follow-ups:

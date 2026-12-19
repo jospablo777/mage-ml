@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -69,3 +70,49 @@ def test_a_project_moves_from_sqlite_to_postgres(tmp_path, empty_database):
     refused = mage(tmp_path, sqlite, 'db', 'copy', 'shop', '--to', empty_database)
     assert refused.returncode == 1
     assert 'has rows already' in refused.stderr
+
+
+def test_times_keep_their_instant_on_a_server_in_another_time_zone(tmp_path, empty_database):
+    """L-235: the copy's connections took the server's time zone, MageML's take UTC. On a
+    server set to America/Chicago every copied time moved by six hours (a run's
+    execution_date too, which the scheduler compares with the trigger's occurrences)."""
+    admin = create_engine(empty_database, isolation_level='AUTOCOMMIT')
+    with admin.connect() as connection:
+        name = connection.execute(text('SELECT current_database()')).scalar()
+        connection.execute(text(f"ALTER DATABASE {name} SET timezone TO 'America/Chicago'"))
+    admin.dispose()
+    sqlite = f'sqlite:///{tmp_path / "mage.db"}'
+    assert mage(tmp_path, sqlite, 'init', 'shop').returncode == 0
+    ran = mage(tmp_path, sqlite, 'run', 'shop', 'example_pipeline')
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+
+    copied = mage(tmp_path, sqlite, 'db', 'copy', 'shop', '--to', empty_database)
+    assert copied.returncode == 0, copied.stdout + copied.stderr
+    back = f'sqlite:///{tmp_path / "back.db"}'
+    returned = mage(tmp_path, sqlite, 'db', 'copy', 'shop', '--from', empty_database,
+                    '--to', back)
+    assert returned.returncode == 0, returned.stdout + returned.stderr
+
+    query = text('SELECT execution_date, created_at FROM pipeline_run ORDER BY id')
+    with create_engine(sqlite).connect() as connection:
+        source = [times(row) for row in connection.execute(query)]
+    utc = create_engine(empty_database, connect_args=dict(options='-c timezone=utc'))
+    with utc.connect() as connection:
+        target = [times(row) for row in connection.execute(query)]
+    utc.dispose()
+    with create_engine(back).connect() as connection:
+        returned_rows = [times(row) for row in connection.execute(query)]
+    assert len(source) == 1
+    assert target == source
+    assert returned_rows == source
+
+
+def times(row):
+    """A row's times as naive UTC datetimes: SQLite keeps text, PostgreSQL aware values."""
+    found = []
+    for value in row:
+        value = datetime.fromisoformat(value) if isinstance(value, str) else value
+        if value.tzinfo is not None:
+            value = value.astimezone(timezone.utc).replace(tzinfo=None)
+        found.append(value)
+    return tuple(found)
