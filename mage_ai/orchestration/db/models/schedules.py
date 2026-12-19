@@ -76,7 +76,7 @@ from mage_ai.settings.platform import project_platform_activated
 from mage_ai.settings.repo import get_repo_path
 from mage_ai.shared.constants import ENV_PROD
 from mage_ai.shared.croniter import croniter
-from mage_ai.shared.dates import compare, utc_now
+from mage_ai.shared.dates import as_utc, compare, utc_now
 from mage_ai.shared.enum import StrEnum
 from mage_ai.shared.hash import ignore_keys, index_by, merge_dict
 from mage_ai.shared.utils import clean_name
@@ -123,6 +123,12 @@ def _write_back(trigger_config: Trigger) -> None:
             f'last_enabled_at is kept in the database only; triggers.yaml was not written '
             f'({error}).'
         )
+
+
+# An @always_on trigger's wait after failed runs (always_on_may_restart, L-274).
+ALWAYS_ON_RETRY_SECONDS = 10
+ALWAYS_ON_RETRY_MAX_SECONDS = 600
+ALWAYS_ON_FAILURES_COUNTED = 8
 
 
 class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
@@ -723,7 +729,7 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
                 return self.last_pipeline_run_status not in [
                     PipelineRun.PipelineRunStatus.RUNNING,
                     PipelineRun.PipelineRunStatus.INITIAL,
-                ]
+                ] and self.always_on_may_restart(now)
         else:
             current_execution_date = self.current_execution_date()
             if current_execution_date is None:
@@ -795,6 +801,34 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
                 else:
                     return True
         return False
+
+    def always_on_may_restart(self, now: datetime = None) -> bool:
+        """
+        Whether an @always_on trigger whose last run ended may start the next. After runs
+        that failed in a row it waits, from the last one's end, ALWAYS_ON_RETRY_SECONDS
+        doubled for each failure after the first, at most ALWAYS_ON_RETRY_MAX_SECONDS. A
+        pipeline that failed at once started a run on every pass, one every 2 s (the
+        scheduler wakes when a job ends), each with a failure alert (L-274).
+        """
+        now = as_utc(now) if now is not None else datetime.now(timezone.utc)
+        recent = (
+            PipelineRun.query.filter(PipelineRun.pipeline_schedule_id == self.id)
+            .order_by(PipelineRun.id.desc())
+            .limit(ALWAYS_ON_FAILURES_COUNTED)
+            .all()
+        )
+        failed = 0
+        for run in recent:
+            if run.status != PipelineRun.PipelineRunStatus.FAILED:
+                break
+            failed += 1
+        if failed == 0:
+            return True
+        ended = as_utc(recent[0].completed_at or recent[0].updated_at or recent[0].created_at)
+        if ended is None:
+            return True
+        wait = min(ALWAYS_ON_RETRY_SECONDS * 2 ** (failed - 1), ALWAYS_ON_RETRY_MAX_SECONDS)
+        return (now - ended).total_seconds() >= wait
 
     def landing_time_enabled(self) -> bool:
         if ScheduleType.TIME != self.schedule_type:

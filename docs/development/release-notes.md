@@ -115,6 +115,11 @@
   them failed each time the scheduler looked at the run, so the run never advanced and
   stayed running. The error is now logged with the run, which goes on with the default
   settings (L-269).
+- An `@always_on` trigger whose pipeline keeps failing waits before it starts the next run.
+  It started one on every scheduler pass, about every 2 seconds, each with a failure alert:
+  some 43,000 a day. After runs that failed in a row, the next waits 10 seconds from the
+  last one's end, doubled for each further failure, at most 10 minutes; a run that completes
+  ends the wait (L-274).
 - Deleting a pipeline turns off all of its triggers. Triggers saved without a project path
   (by older versions), or under the other form of a linked path, stayed active, and a new
   pipeline created with the same name ran them (L-270).
@@ -139,6 +144,8 @@
   and starts no run. Enable it again where callers still use it.
 - Event triggers with "skip if the previous run is still running" now skip, with a cancelled
   run, while their run runs.
+- An `@always_on` trigger whose runs fail in a row now waits before the next one, up to 10
+  minutes; it restarted on every scheduler pass.
 - A pipeline whose `concurrency_config` has a value that is not a number (or `wait` or `skip`
   for `on_pipeline_run_limit_reached`) starts no new run until it is fixed; the scheduler log
   names it.
