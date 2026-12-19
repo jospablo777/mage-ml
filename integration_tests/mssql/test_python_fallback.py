@@ -115,9 +115,12 @@ def test_the_python_fallback_reads_what_the_engine_reads(mssql_settings, mssql_s
     python_catalog, engine_catalog = catalog('python'), catalog('rust')
     python_schema = python_catalog['streams'][0]['schema']['properties']
     engine_schema = engine_catalog['streams'][0]['schema']['properties']
-    # Exact columns carry the exact-number format on the engine (L-206), on purpose.
-    assert engine_schema['d'] == engine_schema['n'] == {
-        'format': EXACT_NUMBER_FORMAT, 'type': ['null', 'number']}
+    # Exact columns carry the exact-number format (L-206) and their scale as multipleOf
+    # (L-230) on the engine, on purpose: d is DECIMAL(38,10), n NUMERIC(5,2).
+    assert engine_schema['d'] == {
+        'format': EXACT_NUMBER_FORMAT, 'multipleOf': 1e-10, 'type': ['null', 'number']}
+    assert engine_schema['n'] == {
+        'format': EXACT_NUMBER_FORMAT, 'multipleOf': 0.01, 'type': ['null', 'number']}
     engine_schema = without_exact_numbers(engine_schema)
     differing = {k for k in python_schema if python_schema[k] != engine_schema.get(k)}
     assert differing == {'bt', 'm', 'sm'}
