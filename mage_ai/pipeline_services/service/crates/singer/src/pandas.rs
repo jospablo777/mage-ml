@@ -128,6 +128,133 @@ pub enum Data {
     Objects(Vec<Option<PyValue>>, Option<Inferred>),
     /// S3's date-time columns: in UTC when any value had an offset; pandas' unit.
     Dates(Vec<Option<Parsed>>, bool, &'static str),
+    /// An exact column with a declared scale: values times 10^scale, written as
+    /// decimal128(38, scale) (pandas Decimal objects).
+    Decimal(Vec<Option<i128>>, u8),
+}
+
+/// How an exact column (`"format": "decimal"`) of an object store's file is written: with
+/// its scale as a decimal, as text without one, or as a float (`exact_numbers: false`, or a
+/// dataset whose files have the column as a double).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Exact {
+    Decimal(u8),
+    Text,
+    Float,
+}
+
+/// The exact columns of a stream and how each is written; others are not exact.
+pub type ExactColumns = HashMap<String, Exact>;
+
+/// A column's exact form from its schema: Decimal with `multipleOf` 10^-s (discovery's
+/// declared scale), Text without one. None for a column that is not exact.
+pub fn exact_form(property: &PyValue) -> Option<Exact> {
+    if property.get("format").and_then(PyValue::as_str) != Some(crate::schema::FORMAT_EXACT_NUMBER)
+    {
+        return None;
+    }
+    let scale = match property.get("multipleOf") {
+        Some(PyValue::Int(one)) if one == "1" => Some(0),
+        Some(PyValue::Float(step)) => {
+            let text = crate::pyvalue::float_str(*step);
+            text.strip_prefix("1e-")
+                .and_then(|s| s.parse::<u8>().ok())
+                .or_else(|| {
+                    let fraction = text.strip_prefix("0.")?;
+                    let zeros = fraction.len().checked_sub(1)?;
+                    (fraction == format!("{}1", "0".repeat(zeros)))
+                        .then(|| u8::try_from(zeros + 1).ok())
+                        .flatten()
+                })
+        }
+        _ => None,
+    };
+    Some(
+        scale
+            .filter(|s| *s <= 38)
+            .map_or(Exact::Text, Exact::Decimal),
+    )
+}
+
+/// A number's text without a float in between: the digits a record carried.
+fn exact_text(value: &PyValue) -> String {
+    match value {
+        PyValue::Int(digits) | PyValue::Decimal(digits) => digits.clone(),
+        PyValue::Float(f) => crate::pyvalue::float_str(*f),
+        other => as_text(other),
+    }
+}
+
+/// A number times 10^scale, rounded half away from zero past the scale; None when it has
+/// more digits than decimal128 holds, or is no number.
+pub fn scaled_value(text: &str, scale: u8) -> Option<i128> {
+    let text = text.trim();
+    let (negative, unsigned) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (mantissa, exponent) = match unsigned.split_once(['e', 'E']) {
+        Some((m, e)) => (m, e.parse::<i32>().ok()?),
+        None => (unsigned, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if whole.is_empty() && fraction.is_empty()
+        || !whole.bytes().all(|b| b.is_ascii_digit())
+        || !fraction.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let digits = format!("{whole}{fraction}");
+    // The value is digits × 10^shift once scaled.
+    let shift = exponent - i32::try_from(fraction.len()).ok()? + i32::from(scale);
+    let digits = digits.trim_start_matches('0');
+    let (kept, round_up) = if shift >= 0 {
+        (
+            format!("{digits}{}", "0".repeat(usize::try_from(shift).ok()?)),
+            false,
+        )
+    } else {
+        let cut = usize::try_from(-shift).ok()?;
+        if cut > digits.len() {
+            // Below half of the scale's last digit: 0.
+            (String::new(), false)
+        } else {
+            let (head, tail) = digits.split_at(digits.len() - cut);
+            (
+                head.to_string(),
+                tail.as_bytes().first().is_some_and(|d| *d >= b'5'),
+            )
+        }
+    };
+    let kept = kept.trim_start_matches('0');
+    if kept.len() > 38 {
+        return None;
+    }
+    let mut n: i128 = if kept.is_empty() {
+        0
+    } else {
+        kept.parse().ok()?
+    };
+    if round_up {
+        n += 1;
+    }
+    if n.unsigned_abs() >= 10u128.pow(38) {
+        return None;
+    }
+    Some(if negative { -n } else { n })
+}
+
+/// A scaled value's text with its scale's digits (1234 at 2 is 12.34).
+pub fn scaled_text(n: i128, scale: u8) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let scale = usize::from(scale);
+    let sign = if n < 0 { "-" } else { "" };
+    if scale == 0 {
+        return format!("{sign}{digits}");
+    }
+    let padded = format!("{digits:0>width$}", width = scale + 1);
+    let (whole, fraction) = padded.split_at(padded.len() - scale);
+    format!("{sign}{whole}.{fraction}")
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -313,8 +440,49 @@ fn schema_types(properties: Option<&PyValue>, name: &str) -> Vec<String> {
     }
 }
 
-/// `frame_from_records`' column for `name`.
-fn column(name: &str, values: Vec<Option<PyValue>>, properties: Option<&PyValue>) -> Data {
+/// An exact column's data: decimals with its scale, or the numbers' text.
+fn exact_column(name: &str, values: &[Option<PyValue>], exact: Exact) -> Result<Data, SingerError> {
+    match exact {
+        Exact::Decimal(scale) => values
+            .iter()
+            .map(|v| match v {
+                None => Ok(None),
+                Some(PyValue::Float(f)) if f.is_nan() => Ok(None),
+                Some(PyValue::Bool(b)) => Ok(Some(i128::from(*b) * 10i128.pow(u32::from(scale)))),
+                Some(value) => scaled_value(&exact_text(value), scale)
+                    .map(Some)
+                    .ok_or_else(|| {
+                        invalid(format!(
+                            "Column {name}: {} is no number a decimal(38, {scale}) holds.",
+                            exact_text(value)
+                        ))
+                    }),
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(|scaled| Data::Decimal(scaled, scale)),
+        Exact::Text => Ok(Data::Text(
+            values
+                .iter()
+                .map(|v| match v {
+                    None => None,
+                    Some(PyValue::Float(f)) if f.is_nan() => None,
+                    Some(value) => Some(exact_text(value)),
+                })
+                .collect(),
+        )),
+        Exact::Float => unreachable!("a float column is not exact"),
+    }
+}
+
+/// `frame_from_records`' column for `name`. Numbers a float cannot hold came as their text
+/// (the writer reads records exactly for its exact columns); elsewhere they are the floats
+/// pandas made of them, as before.
+fn column(name: &str, mut values: Vec<Option<PyValue>>, properties: Option<&PyValue>) -> Data {
+    for value in values.iter_mut().flatten() {
+        if let PyValue::Decimal(text) = value {
+            *value = PyValue::Float(text.parse().unwrap_or(f64::NAN));
+        }
+    }
     let types = schema_types(properties, name);
     let present: Vec<&PyValue> = values.iter().flatten().collect();
     let all_ints = !present.is_empty() && present.iter().all(|v| matches!(v, PyValue::Int(_)));
@@ -384,6 +552,27 @@ impl Collector {
             .map(|(name, values)| {
                 let data = column(&name, values, properties);
                 Column { name, data }
+            })
+            .collect()
+    }
+
+    /// The columns, the exact ones as `exact` says; the others as `finish` makes them.
+    pub fn finish_exact(
+        self,
+        properties: Option<&PyValue>,
+        exact: &ExactColumns,
+    ) -> Result<Vec<Column>, SingerError> {
+        self.names
+            .into_iter()
+            .zip(self.cells)
+            .map(|(name, values)| {
+                let data = match exact.get(&name) {
+                    Some(form @ (Exact::Decimal(_) | Exact::Text)) => {
+                        exact_column(&name, &values, *form)?
+                    }
+                    _ => column(&name, values, properties),
+                };
+                Ok(Column { name, data })
             })
             .collect()
     }
@@ -457,6 +646,10 @@ fn dates(name: &str, data: &Data) -> Result<Data, SingerError> {
             return Err(not_text(name, if values[0] { "True" } else { "False" }));
         }
         Data::Dates(..) => return Ok(data.clone()),
+        Data::Decimal(values, scale) => match values.iter().flatten().next() {
+            Some(n) => return Err(not_text(name, &scaled_text(*n, *scale))),
+            None => vec![None; values.len()],
+        },
     };
     let mut parsed = Vec::with_capacity(texts.len());
     for text in texts {
@@ -508,6 +701,13 @@ impl Column {
             Data::Text(_) | Data::Objects(_, None) => ("object".into(), "str"),
             Data::Objects(_, Some(Inferred::Null)) => ("empty".into(), "object"),
             Data::Objects(_, Some(t)) => (t.logical(), "object"),
+            Data::Decimal(_, scale) => {
+                return (
+                    "decimal".into(),
+                    "object".into(),
+                    serde_json::json!({"precision": 38, "scale": scale}),
+                );
+            }
             Data::Dates(_, utc, unit) => {
                 let numpy = format!("datetime64[{unit}]");
                 return if *utc {
@@ -558,6 +758,11 @@ impl Column {
                     } else {
                         naive_text(p, naive, out);
                     }
+                }
+            }
+            Data::Decimal(values, scale) => {
+                if let Some(n) = values[row] {
+                    out.push_str(&scaled_text(n, *scale));
                 }
             }
         }
@@ -850,6 +1055,11 @@ impl Column {
             },
             Data::Objects(values, _) => match &values[row] {
                 Some(v) => json_value(v, out),
+                None => null(out),
+            },
+            // pandas writes a Decimal as a JSON number with its digits.
+            Data::Decimal(values, scale) => match values[row] {
+                Some(n) => out.push_str(&scaled_text(n, *scale)),
                 None => null(out),
             },
             // Not in a sample: frame_from_records leaves date-time text as text.

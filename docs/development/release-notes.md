@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- The S3 and Google Cloud Storage destinations keep every digit of a decimal or numeric
+  column. They wrote it as a double: 1234567890123456.78 became 1234567890123456.8.
+  Parquet files now store a column with a declared scale as `decimal(38, scale)` and one
+  without as text; CSV files get the digits. A table whose newest Parquet file has the
+  column as a double keeps writing doubles, so its files keep one type (L-231).
 - Discovery of MySQL, PostgreSQL and SQL Server tables on the engine declares the scale of a
   decimal or numeric column of up to 38 digits as `multipleOf`: 0.01 for `numeric(18, 2)`,
   1 for `decimal(10, 0)`, 0.0001 for SQL Server's `money`. The S3 and Google Cloud Storage
@@ -53,6 +58,15 @@
   the table (and Db2's schema) only if it is not there, and the others append to it; on
   SQL Server, exports that find no table wait for each other under an application lock
   until the first one commits (L-222).
+
+### Upgrade notes
+
+- Parquet files from the S3 and Google Cloud Storage destinations hold a new table's decimal
+  and numeric columns as `decimal(38, scale)`, or as text when the source declares no scale
+  (L-231). pandas reads them as `Decimal` objects, and adding a `Decimal` to a float raises
+  `TypeError`: convert with `astype(float)` where code needs floats. Tables that already
+  have files keep doubles. `exact_numbers: false` in the destination's config writes
+  doubles for every column.
 
 ## MageML 0.9.3 (2026-12-17)
 

@@ -140,6 +140,12 @@ pub trait Writer {
         false
     }
 
+    /// Warnings the writer had for the batch it wrote, logged by the driver at WARNING, so
+    /// a writer that falls back to another way of writing says why.
+    fn take_warnings(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// `ACTIVATE_VERSION`: removes the stream's rows of another version than `version` (rows
     /// with no version stay); the rows removed. None where the destination keeps them.
     fn activate_version(
@@ -1091,6 +1097,13 @@ impl Destination<'_> {
             };
             match result {
                 Ok(written) => {
+                    for warning in self.writer.take_warnings() {
+                        self.output.log(
+                            "WARNING",
+                            &warning,
+                            dict(vec![("batch", int(batch)), ("stream", text(&stream.name))]),
+                        );
+                    }
                     if attempt > 0 {
                         self.output.log(
                             "INFO",

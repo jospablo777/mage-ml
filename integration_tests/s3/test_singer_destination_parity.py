@@ -172,6 +172,41 @@ def test_many_batches_header_case_and_date_partitions(place, tmp_path, s3, file_
           date_partition_format='%Y')
 
 
+EXACT = {
+    'id': {'type': ['integer']},
+    'price': {'type': ['null', 'number'], 'format': 'decimal', 'multipleOf': 0.01},
+    'units': {'type': ['null', 'number'], 'format': 'decimal', 'multipleOf': 1},
+    'ratio': {'type': ['null', 'number'], 'format': 'decimal'},
+    'plain': {'type': ['null', 'number']},
+}
+
+
+def exact_lines():
+    """Records as a database source sends them: digits a float cannot hold."""
+    rows = [
+        '"id": 1, "price": 1234567890123456.78, "units": 12345678901234567890, '
+        '"ratio": 12345678901234567890.123456789, "plain": 1234567890123456.78',
+        '"id": 2, "price": 0.07, "units": 5, "ratio": 1e16, "plain": 0.1',
+        '"id": 3, "price": null, "units": null, "ratio": null, "plain": null',
+    ]
+    return [schema_line(EXACT, key_properties=['id'])] + [
+        '{"type": "RECORD", "stream": "s", "record": {%s}}' % row for row in rows]
+
+
+@pytest.mark.parametrize('file_type', ['parquet', 'csv'])
+def test_exact_columns_keep_every_digit(place, tmp_path, s3, file_type):
+    check(f'exact_{file_type}', place, exact_lines(), tmp_path, s3, file_type=file_type,
+          files=1, table='exact')
+
+
+def test_a_dataset_of_doubles_keeps_doubles(place, tmp_path, s3):
+    for program in ('python', 'rust'):
+        code, _, output = write(program, place, exact_lines(), tmp_path, table='doubles',
+                                file_type='parquet', exact_numbers=False)
+        assert code == 0, output[-3000:]
+    check('exact_after_doubles', place, exact_lines(), tmp_path, s3, files=2, table='doubles')
+
+
 def test_a_date_that_is_not_iso_8601_fails(place, tmp_path, s3):
     lines = [schema_line({'at': {'type': ['string'], 'format': 'date-time'}}),
              record(at='01/02/2026')]
