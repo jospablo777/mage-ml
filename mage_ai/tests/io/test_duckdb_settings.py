@@ -44,6 +44,10 @@ class DuckDBSettingsTest(unittest.TestCase):
     def test_credentials_and_unknown_names_are_refused(self):
         with self.assertRaisesRegex(ValueError, 'credential'):
             settings_statements({'s3_secret_access_key': 'x'})
+        # Its AccountKey is the storage account's key (L-243).
+        with self.assertRaisesRegex(ValueError, 'credential'):
+            settings_statements(
+                {'azure_storage_connection_string': 'AccountName=a;AccountKey=k'})
         with self.assertRaisesRegex(ValueError, 'not a DuckDB setting'):
             settings_statements({'threads; DROP TABLE t': 1})
         with self.assertRaisesRegex(ValueError, 'map'):

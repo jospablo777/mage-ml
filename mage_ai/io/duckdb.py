@@ -40,8 +40,10 @@ logger = logging.getLogger(__name__)
 # A setting is a DuckDB option name; values are quoted here, never put in the SQL as given.
 _SETTING_NAME = re.compile(r'^[a-z][a-z0-9_]*$')
 # Settings that carry credentials: they belong in environment variables or DuckDB secrets
-# (CREATE SECRET), not in a profile that blocks, logs and run records may print.
-_SECRET_SETTINGS = re.compile(r'(secret|password|token|access_key|session|credential)')
+# (CREATE SECRET), not in a profile that blocks, logs and run records may print. An Azure
+# connection string carries the account key (L-243).
+_SECRET_SETTINGS = re.compile(
+    r'(secret|password|token|access_key|session|credential|connection_string)')
 
 
 def settings_statements(settings: Any) -> List[str]:

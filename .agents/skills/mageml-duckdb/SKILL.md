@@ -246,7 +246,8 @@ project runs 2. The changes that break block code, and how to upgrade:
   `memory_limit` and `temp_directory` in the profile's `DUCKDB_SETTINGS` (since 0.9.4):
   every SQL, Python, R and Rust block's connection gets them. A `SET` in a raw block holds
   for that block's connection only.
-- **`DUCKDB_SETTINGS` refuses credentials** (`s3_secret_access_key`, tokens): keys go in
-  environment variables or `CREATE SECRET`, not in `io_config.yaml`.
+- **`DUCKDB_SETTINGS` refuses credentials** (`s3_secret_access_key`, tokens,
+  `azure_storage_connection_string`): keys go in environment variables or `CREATE SECRET`,
+  not in `io_config.yaml`.
 - **Variables in SQL are text.** `{{ variables("x") }}` is pasted into the query; in Python
   pass `params=` instead.

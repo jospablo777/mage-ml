@@ -133,6 +133,8 @@ pub fn settings_statements(json: &str) -> Result<Vec<String>> {
         "access_key",
         "session",
         "credential",
+        // An Azure connection string carries the account key (L-243).
+        "connection_string",
     ];
     map.iter()
         .map(|(name, value)| {
@@ -497,6 +499,11 @@ mod tests {
         );
         let secret = settings_statements(r#"{"s3_secret_access_key": "x"}"#).unwrap_err();
         assert!(secret.to_string().contains("credential"), "{secret}");
+        let azure = settings_statements(
+            r#"{"azure_storage_connection_string": "AccountName=a;AccountKey=k"}"#,
+        )
+        .unwrap_err();
+        assert!(azure.to_string().contains("credential"), "{azure}");
         let name = settings_statements(r#"{"threads; DROP": 1}"#).unwrap_err();
         assert!(name.to_string().contains("not a DuckDB setting"), "{name}");
     }

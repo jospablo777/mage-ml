@@ -209,7 +209,11 @@ duckdb_settings <- function(settings) {
         call. = FALSE
       )
     }
-    secret <- "(secret|password|token|access_key|session|credential)"
+    # An Azure connection string carries the account key (L-243).
+    secret <- paste0(
+      "(secret|password|token|access_key|session|credential",
+      "|connection_string)"
+    )
     if (grepl(secret, key)) {
       stop("DUCKDB_SETTINGS: ", key, " holds a credential. Set it in an ",
         "environment variable or with CREATE SECRET, not in io_config.yaml.",

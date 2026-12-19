@@ -90,6 +90,13 @@ test_that("DUCKDB_SETTINGS become SET statements, quoted", {
 
 test_that("DUCKDB_SETTINGS refuse credentials and unknown names", {
   expect_error(duckdb_settings(list(s3_secret_access_key = "x")), "credential")
+  # Its AccountKey is the storage account's key (L-243).
+  expect_error(
+    duckdb_settings(list(
+      azure_storage_connection_string = "AccountName=a;AccountKey=k"
+    )),
+    "credential"
+  )
   expect_error(
     duckdb_settings(list(`threads; DROP` = 1)),
     "not a DuckDB setting"
