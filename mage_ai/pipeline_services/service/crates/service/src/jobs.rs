@@ -453,10 +453,12 @@ async fn start_worker(python: &str, module: &str) -> Result<JobWorker, String> {
             Ok(())
         });
     }
-    let mut child = Command::from(command)
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| format!("could not start a job worker with {python}: {e}"))?;
+    let spawned = {
+        let _spawning = crate::python::spawning();
+        Command::from(command).kill_on_drop(true).spawn()
+    };
+    let mut child =
+        spawned.map_err(|e| format!("could not start a job worker with {python}: {e}"))?;
     drop(reply_write);
     drop(request_read);
     let requests = tokio::fs::File::from_std(std::fs::File::from(request_write));

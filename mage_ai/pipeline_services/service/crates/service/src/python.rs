@@ -200,15 +200,16 @@ impl PythonPool {
                 Ok(())
             });
         }
-        let mut child = Command::from(command)
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| {
-                WorkerError::Start(format!(
-                    "could not start Python ({}): {e}",
-                    self.config.executable
-                ))
-            })?;
+        let spawned = {
+            let _spawning = spawning();
+            Command::from(command).kill_on_drop(true).spawn()
+        };
+        let mut child = spawned.map_err(|e| {
+            WorkerError::Start(format!(
+                "could not start Python ({}): {e}",
+                self.config.executable
+            ))
+        })?;
         drop(write_end);
         drop(request_read);
         let requests = tokio::fs::File::from_std(std::fs::File::from(request_write));
@@ -506,20 +507,45 @@ async fn retire(mut worker: Worker) {
     }
 }
 
+/// Held while a worker is spawned, and on systems without `pipe2` while a pipe is made and
+/// marked close-on-exec: a fork between the two gave the child another worker's pipe ends,
+/// so a killed worker's replies never ended and its job was never reported finished
+/// (I-1112).
+static SPAWNING: Mutex<()> = Mutex::new(());
+
+/// Taken around each worker spawn; see [`SPAWNING`].
+pub(crate) fn spawning() -> std::sync::MutexGuard<'static, ()> {
+    SPAWNING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// A pipe whose descriptors close on exec in the service: only the worker's copies, placed
 /// on 3 and 4 before exec, survive.
 pub(crate) fn pipe(name: &str) -> Result<(OwnedFd, OwnedFd), WorkerError> {
     let mut fds = [0; 2];
-    // SAFETY: pipe writes two new descriptors into the array.
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    // SAFETY: pipe2 writes two new descriptors into the array, close-on-exec at once.
+    let made = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } == 0;
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "freebsd")))]
+    let made = {
+        // No pipe2 (macOS): no worker spawn between the pipe and its flags.
+        let _spawning = spawning();
+        // SAFETY: pipe writes two new descriptors into the array.
+        let made = unsafe { libc::pipe(fds.as_mut_ptr()) } == 0;
+        if made {
+            for fd in fds {
+                // SAFETY: fd was just created and is valid.
+                unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+            }
+        }
+        made
+    };
+    if !made {
         return Err(WorkerError::Start(format!(
             "could not create the {name} pipe: {}",
             std::io::Error::last_os_error()
         )));
-    }
-    for fd in fds {
-        // SAFETY: fd was just created and is valid.
-        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
     }
     // SAFETY: both descriptors were just created and are owned here.
     Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
@@ -609,6 +635,49 @@ fn reply_rss(reply: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The descriptors above 4 a child sees: `ls /dev/fd` lists up to 4 of its own.
+    fn inherited(listing: &[u8]) -> Vec<i32> {
+        String::from_utf8_lossy(listing)
+            .split_whitespace()
+            .filter_map(|name| name.parse::<i32>().ok())
+            .filter(|&fd| fd > 4)
+            .collect()
+    }
+
+    #[test]
+    fn workers_started_while_pipes_are_made_get_none_of_them() {
+        // The engine makes each worker's pipes while other workers start. A child forked
+        // between pipe() and the close-on-exec flag kept the other worker's pipe ends, so a
+        // killed worker's replies never ended and its job was never reported finished
+        // (I-1112). Children are spawned as the engine spawns workers.
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let maker = {
+            let stop = Arc::clone(&stop);
+            std::thread::spawn(move || {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    let pipes = (pipe("a").unwrap(), pipe("b").unwrap());
+                    drop(pipes);
+                }
+            })
+        };
+        let mut leaked = Vec::new();
+        for _ in 0..400 {
+            let mut command = std::process::Command::new("ls");
+            command.arg("/dev/fd").stdin(Stdio::null());
+            let output = {
+                let _spawning = spawning();
+                command.stderr(Stdio::null()).output().unwrap()
+            };
+            leaked.extend(inherited(&output.stdout));
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        maker.join().unwrap();
+        assert!(
+            leaked.is_empty(),
+            "children inherited descriptors {leaked:?}"
+        );
+    }
 
     fn pool(
         max_blocks_per_worker: u32,
