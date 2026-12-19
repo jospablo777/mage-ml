@@ -14,7 +14,7 @@ from sqlalchemy.dialects.mysql import mariadbconnector
 from sqlalchemy.schema import CreateTable
 
 import mage_ai.orchestration.db.models as models
-from mage_ai.orchestration.db.models.base import Base
+from mage_ai.orchestration.db.models.base import Base, Time
 
 
 def model_tables():
@@ -29,7 +29,7 @@ def time_types(dialect):
     for table in model_tables():
         ddl = str(CreateTable(table).compile(dialect=dialect))
         for column in table.columns:
-            if isinstance(column.type, DateTime):
+            if isinstance(column.type, Time):
                 line = next(line for line in ddl.splitlines()
                             if line.strip().startswith(f'{column.name} '))
                 found[(table.name, column.name)] = line.split()[1].rstrip(',')

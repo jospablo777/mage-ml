@@ -31,8 +31,11 @@ def compare(date1, date2) -> Optional[int]:
     if date1 is None or date2 is None:
         return None
 
-    date1_utc = date1.astimezone(pytz.UTC)
-    date2_utc = date2.astimezone(pytz.UTC)
+    # A time without a zone is a UTC time from the database (as_utc): astimezone read it as
+    # the machine's local time, so off UTC every check against a stored time was off by the
+    # zone's offset, such as an SLA alert six hours late in Chicago (L-261).
+    date1_utc = as_utc(date1).astimezone(pytz.UTC)
+    date2_utc = as_utc(date2).astimezone(pytz.UTC)
 
     if date1_utc < date2_utc:
         return -1

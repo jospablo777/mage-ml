@@ -2132,6 +2132,10 @@ def configure_pipeline_run_payload(
         payload['execution_date'] = utc_now()
     elif not isinstance(execution_date, datetime):
         payload['execution_date'] = datetime.fromisoformat(execution_date)
+    if payload['execution_date'].tzinfo is not None:
+        # The run's partition folder is named from this clock: in UTC, as it is stored
+        # (L-253). A date with an offset gave a folder in the caller's local time.
+        payload['execution_date'] = payload['execution_date'].astimezone(pytz.UTC)
 
     # Set execution_partition in variables; a partition's run has its partition's folder,
     # whichever trigger runs it (orchestration/partitions.py).

@@ -1154,6 +1154,50 @@ class PipelineSchedulerTests(DBTestCase):
         self.assertEqual(block_run.status, BlockRun.BlockRunStatus.FAILED)
         self.assertEqual(pipeline_run.status, PipelineRun.PipelineRunStatus.RUNNING)
 
+    def test_sla_on_a_machine_off_utc(self):
+        """L-253, L-261: SQLite returns the UTC times MageML stores without a zone, and
+        compare() read them as the machine's local time; a time written with an offset was
+        stored as its local clock. Off UTC, an SLA passed 601 s ago was not seen for hours,
+        and only times written with the local offset came out right."""
+        import os
+        import time
+
+        old = os.environ.get('TZ')
+        os.environ['TZ'] = 'America/Chicago'
+        time.tzset()
+
+        def restore():
+            if old is None:
+                os.environ.pop('TZ', None)
+            else:
+                os.environ['TZ'] = old
+            time.tzset()
+
+        self.addCleanup(restore)
+        pipeline = create_pipeline_with_blocks('test sla off utc', self.repo_path)
+        pipeline_schedule = PipelineSchedule.create(
+            name='test_sla_off_utc', pipeline_uuid=pipeline.uuid,
+            schedule_type=ScheduleType.TIME, sla=600,
+        )
+        self.add_pipeline_schedule_cleanup(pipeline_schedule)
+        pipeline_schedule.update(status=ScheduleStatus.ACTIVE)
+        now = datetime.now(tz=pytz.UTC)
+        chicago = now.astimezone(pytz.timezone('America/Chicago'))
+        for execution_date in (now - timedelta(seconds=601), chicago - timedelta(seconds=599)):
+            create_pipeline_run_with_schedule(
+                execution_date=execution_date,
+                pipeline_uuid=pipeline.uuid,
+                pipeline_schedule_id=pipeline_schedule.id,
+            ).update(status=PipelineRun.PipelineRunStatus.RUNNING)
+
+        with patch.object(
+            NotificationSender, 'send_pipeline_run_sla_passed_message'
+        ) as mock_send_message:
+            check_sla()
+        mine = [c for c in mock_send_message.call_args_list
+                if c.args[1].pipeline_schedule_id == pipeline_schedule.id]
+        self.assertEqual(len(mine), 1)
+
     @freeze_time('2023-05-01 01:20:33')
     def test_send_sla_message(self):
         pipeline = create_pipeline_with_blocks(

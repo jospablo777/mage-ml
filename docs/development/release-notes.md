@@ -45,6 +45,13 @@
   `cancelled` in any case, and an empty field as no value. Any other value is refused when
   the trigger is saved in the UI or the API, and in `triggers.yaml` it pauses the trigger
   as above; a timeout the scheduler still cannot read is logged with the run (L-257, L-259).
+- Times keep their instant on SQLite and MySQL-family metadata databases, on any server time
+  zone. A time with a UTC offset was stored as its local clock without the offset: a
+  trigger's `start_time` of `08:00-06:00` was read as 08:00 UTC, six hours early, and an API
+  call's `execution_date` with an offset gave the run's partition folder in the caller's
+  local time. And MageML's comparisons read the times these databases return, which carry
+  no zone, as the server's local time: on a server not set to UTC, an SLA alert came hours
+  late or early. Times are now stored in UTC and read as UTC (L-253, L-261).
 
 ## MageML 0.9.5 (unreleased)
 

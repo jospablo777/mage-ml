@@ -5,7 +5,7 @@ import logging
 import os
 import stat
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from mage_ai.data_preparation.models.pipeline import Pipeline
@@ -211,3 +211,33 @@ class TriggerSyncTest(DBTestCase):
         logged = self.sync(pipeline)
         self.assertEqual(self.schedules(pipeline), [])
         self.assertIn("timeout setting must be a whole number of seconds, not '10m'", logged)
+
+    def test_a_time_with_an_offset_keeps_its_instant(self):
+        """L-253: SQLite and MySQL drop a time's UTC offset without converting it: a
+        start_time of 08:00-06:00 was read as 08:00 UTC, six hours early."""
+        from mage_ai.orchestration.db.models.schedules import PipelineRun
+        from mage_ai.orchestration.pipeline_scheduler_original import (
+            configure_pipeline_run_payload,
+        )
+
+        pipeline = self.pipeline()
+        self.write(pipeline, f'triggers:\n- name: t\n{HOURLY}'
+                             f'  start_time: 2030-01-01T08:00:00-06:00\n')
+        self.sync(pipeline)
+        [schedule] = self.schedules(pipeline)
+        schedule.refresh()
+        self.assertEqual(schedule.start_time.replace(tzinfo=timezone.utc),
+                         datetime(2030, 1, 1, 14, tzinfo=timezone.utc))
+
+        chicago = timezone(timedelta(hours=-6))
+        payload, _ = configure_pipeline_run_payload(
+            schedule, pipeline.type,
+            dict(execution_date='2030-01-01T00:00:00-06:00', variables={}),
+            pipeline=pipeline)
+        self.assertEqual(payload['execution_date'],
+                         datetime(2030, 1, 1, 6, tzinfo=timezone.utc))
+        run = PipelineRun.create(pipeline_schedule_id=schedule.id, pipeline_uuid=pipeline.uuid,
+                                 execution_date=datetime(2030, 1, 1, 0, tzinfo=chicago))
+        run.refresh()
+        self.assertEqual(run.execution_date.replace(tzinfo=timezone.utc),
+                         datetime(2030, 1, 1, 6, tzinfo=timezone.utc))

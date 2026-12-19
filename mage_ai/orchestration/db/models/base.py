@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict
 
-from sqlalchemy import Column, DateTime, Integer
+from sqlalchemy import Column, DateTime, Integer, TypeDecorator
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import declarative_base, declared_attr
 from sqlalchemy.orm.attributes import flag_modified
@@ -13,11 +13,27 @@ from mage_ai.shared.strings import camel_to_snake_case
 
 Base = declarative_base()
 
-# MageML's times. DATETIME keeps whole seconds on MySQL and MariaDB: a run's started_at of
-# 13:21:16.219427 was stored as 13:21:16 (L-238). The migration 41bd447afeb3 changes the
-# columns of a database there to DATETIME(6).
-Time = DateTime(timezone=True).with_variant(mysql.DATETIME(fsp=6, timezone=True), 'mysql',
-                                            'mariadb')
+class Time(TypeDecorator):
+    """
+    MageML's times. DATETIME keeps whole seconds on MySQL and MariaDB: a run's started_at
+    of 13:21:16.219427 was stored as 13:21:16 (L-238); the migration 41bd447afeb3 changes
+    the columns of a database there to DATETIME(6). A time with a UTC offset is stored as
+    its UTC time: SQLite and MySQL drop the offset without converting, so a trigger's
+    start_time of 08:00-06:00 was read as 08:00 UTC, six hours early (L-253).
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name in ('mysql', 'mariadb'):
+            return dialect.type_descriptor(mysql.DATETIME(fsp=6, timezone=True))
+        return dialect.type_descriptor(DateTime(timezone=True))
+
+    def process_bind_param(self, value, dialect):
+        if isinstance(value, datetime) and value.tzinfo is not None:
+            return value.astimezone(timezone.utc)
+        return value
 
 
 class classproperty(property):
