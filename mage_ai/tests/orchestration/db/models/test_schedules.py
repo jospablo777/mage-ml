@@ -562,6 +562,64 @@ class PipelineScheduleTests(DBTestCase):
 
         self.assertFalse(updated_schedule.should_schedule())
 
+    @freeze_time('2026-12-19 12:00:00')
+    def test_an_always_on_trigger_waits_after_failed_runs(self):
+        """L-274: a pipeline that failed at once got a new run on every pass, one every 2 s,
+        each with a failure alert. After failures in a row the next run waits 10 s from the
+        last one's end, doubled for each failure after the first."""
+        from datetime import timezone as tz
+
+        schedule = PipelineSchedule.create(
+            name=self.faker.name(), pipeline_uuid='test_pipeline', schedule_type=ScheduleType.TIME,
+            schedule_interval=ScheduleInterval.ALWAYS_ON, status=ScheduleStatus.ACTIVE)
+        now = datetime(2026, 12, 19, 12, tzinfo=tz.utc)
+
+        def run(status, ended_seconds_ago):
+            return PipelineRun.create(
+                pipeline_schedule_id=schedule.id, pipeline_uuid='test_pipeline',
+                status=status, completed_at=now - timedelta(seconds=ended_seconds_ago),
+                create_block_runs=False)
+
+        run(PipelineRun.PipelineRunStatus.FAILED, 5)
+        self.assertFalse(schedule.should_schedule())
+        self.assertTrue(schedule.always_on_may_restart(now + timedelta(seconds=5)))
+        run(PipelineRun.PipelineRunStatus.FAILED, 15)  # the second failure in a row: 20 s
+        self.assertFalse(schedule.always_on_may_restart(now))
+        self.assertTrue(schedule.always_on_may_restart(now + timedelta(seconds=5)))
+        run(PipelineRun.PipelineRunStatus.COMPLETED, 1)
+        self.assertTrue(schedule.should_schedule())
+
+    def test_landing_time_reads_quoted_text_as_its_boolean(self):
+        """L-265: landing_time_enabled() read the raw setting: a quoted "false" from
+        triggers.yaml was true, and the trigger ran by landing time."""
+        for value, expected in (('false', False), ('true', True), (' No ', False),
+                                (False, False), ('maybe', False)):
+            schedule = PipelineSchedule(
+                schedule_type=ScheduleType.TIME, schedule_interval=ScheduleInterval.DAILY,
+                settings=dict(landing_time_enabled=value),
+            )
+            self.assertIs(schedule.landing_time_enabled(), expected, value)
+
+    def test_a_monthly_landing_time_late_in_the_month_stays_in_its_month(self):
+        """L-256: start_time on day 31 put February's execution date on March 3 (February 1
+        plus 30 days): February got no run and March two."""
+        from datetime import timezone as tz
+
+        schedule = PipelineSchedule(
+            schedule_type=ScheduleType.TIME, schedule_interval=ScheduleInterval.MONTHLY,
+            settings=dict(landing_time_enabled=True),
+            start_time=datetime(2026, 1, 31, 12, 30, tzinfo=tz.utc),
+        )
+        for now, expected in ((datetime(2027, 2, 10), datetime(2027, 2, 28, 12, 30)),
+                              (datetime(2028, 2, 10), datetime(2028, 2, 29, 12, 30)),
+                              (datetime(2027, 4, 2), datetime(2027, 4, 30, 12, 30)),
+                              (datetime(2027, 1, 5), datetime(2027, 1, 31, 12, 30))):
+            self.assertEqual(schedule.current_execution_date(now.replace(tzinfo=tz.utc)),
+                             expected.replace(tzinfo=tz.utc))
+        self.assertEqual(
+            schedule.next_execution_date(datetime(2027, 3, 1, tzinfo=tz.utc)),
+            datetime(2027, 3, 31, 12, 30, tzinfo=tz.utc))
+
     @freeze_time('2023-10-11 12:13:14')
     def test_should_schedule_when_landing_time_enabled(self):
         shared_attrs = dict(

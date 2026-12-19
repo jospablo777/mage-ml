@@ -180,7 +180,7 @@ class PipelineScheduleProjectPlatformMixin:
                 return self.last_pipeline_run_status not in [
                     PipelineRun.PipelineRunStatus.RUNNING,
                     PipelineRun.PipelineRunStatus.INITIAL,
-                ]
+                ] and self.always_on_may_restart(now)
         else:
             current_execution_date = self.current_execution_date()
             if current_execution_date is None:

@@ -43,3 +43,22 @@ class MigrationsTest(unittest.TestCase):
                 url = f'sqlite:///{Path(self.folder.name) / f"mage-{release}.db"}'
                 upgrade_with_rows(url, revision)
                 self.assertEqual(differences_at_head(url), [])
+
+    def test_an_upgrade_from_0_9_5_marks_no_trigger_as_read_from_code(self):
+        """6cfa697ff217 (L-255): an upgraded database's triggers are not known to come from
+        triggers.yaml (in_code NULL), so no sync pauses one until a file names it."""
+        from alembic import command
+        from sqlalchemy import create_engine, text
+
+        url = f'sqlite:///{Path(self.folder.name) / "mage-0.9.5.db"}'
+        upgrade_with_rows(url, RELEASE_HEADS['0.9.5'])
+        command.upgrade(alembic_config(url), 'head')
+        engine = create_engine(url)
+        try:
+            with engine.connect() as connection:
+                rows = connection.execute(text(
+                    'SELECT name, status, in_code FROM pipeline_schedule')).all()
+        finally:
+            engine.dispose()
+        self.assertTrue(rows)
+        self.assertEqual({row.in_code for row in rows}, {None})

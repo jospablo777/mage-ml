@@ -30,7 +30,13 @@ from mage_ai.data_preparation.models.triggers import (
     ScheduleInterval,
     ScheduleStatus,
     ScheduleType,
+    TriggerError,
+    check_trigger,
     get_triggers_by_pipeline_with_cache,
+    get_triggers_file_path,
+    trigger_file_error,
+    trigger_file_problems,
+    triggers_cache,
 )
 from mage_ai.data_preparation.repo_manager import get_repo_config
 from mage_ai.data_preparation.shared.retry import resolve_retry_config
@@ -174,14 +180,24 @@ class PipelineScheduler:
             )
         )
 
-        self.concurrency_config = ConcurrencyConfig.load(config=self.pipeline.concurrency_config)
+        # A running run goes on under the default limits when the pipeline's cannot be
+        # read; the scheduler pass starts no new run of it and logs why (L-268).
+        self.concurrency_config = load_concurrency_config(self.pipeline) or ConcurrencyConfig()
 
         # Other pipeline scheduling settings. An all_done block runs after a failed block,
         # so a run of its pipeline goes on after a failure and fails when it ends.
+        settings = None
+        if self.pipeline_schedule:
+            try:
+                settings = self.pipeline_schedule.get_settings()
+            except (TypeError, ValueError) as error:
+                # Settings saved before they were checked: the run raised here on every
+                # pass, never advanced and stayed running (L-269). It goes on with the
+                # defaults (blocks may not fail).
+                logger.error(f'Pipeline run {pipeline_run.id}: {error} The run goes on with '
+                             'the default settings.')
         self.allow_blocks_to_fail = (
-            self.pipeline_schedule.get_settings().allow_blocks_to_fail
-            if self.pipeline_schedule
-            else False
+            settings.allow_blocks_to_fail if settings else False
         ) or continues_after_failure(self.pipeline)
 
     @safe_db_query
@@ -728,8 +744,12 @@ class PipelineScheduler:
                         **self.build_tags(),
                     )
                     return True
-        except Exception:
-            pass
+        except Exception as error:
+            # Swallowed, a timeout the scheduler could not read never ended the run (L-257).
+            self.logger.error(
+                f'The run timeout is not checked: {error}',
+                **self.build_tags(),
+            )
 
         return False
 
@@ -2123,6 +2143,10 @@ def configure_pipeline_run_payload(
         payload['execution_date'] = utc_now()
     elif not isinstance(execution_date, datetime):
         payload['execution_date'] = datetime.fromisoformat(execution_date)
+    if payload['execution_date'].tzinfo is not None:
+        # The run's partition folder is named from this clock: in UTC, as it is stored
+        # (L-253). A date with an offset gave a folder in the caller's local time.
+        payload['execution_date'] = payload['execution_date'].astimezone(pytz.UTC)
 
     # Set execution_partition in variables; a partition's run has its partition's folder,
     # whichever trigger runs it (orchestration/partitions.py).
@@ -2382,35 +2406,45 @@ def check_sla():
 
         # TODO: combine all SLA alerts in one notification
         for pipeline_run in pipeline_runs:
-            pipeline_schedule = pipeline_schedules_mapping.get(pipeline_run.pipeline_schedule_id)
-            if not pipeline_schedule:
-                continue
+            try:
+                _check_run_sla(pipeline_run, pipeline_schedules_mapping, current_time)
+            except Exception:
+                # One trigger's sla of '10m' (TypeError) stopped the check of every run and
+                # ended the scheduler pass (L-254).
+                logger.exception(f'The SLA of pipeline run {pipeline_run.id} is not checked.')
 
-            sla = pipeline_schedule.sla
-            if not sla:
-                continue
-            start_date = (
-                pipeline_run.execution_date
-                if pipeline_run.execution_date is not None
-                else pipeline_run.created_at
-            )
-            if compare(start_date + timedelta(seconds=sla), current_time) == -1:
-                # passed SLA for pipeline_run
-                pipeline = pipeline_schedule.pipeline
-                notification_sender = NotificationSender(
-                    NotificationConfig.load(
-                        config=merge_dict(
-                            pipeline.repo_config.notification_config,
-                            pipeline.notification_config,
-                        ),
-                    ),
-                )
-                notification_sender.send_pipeline_run_sla_passed_message(
-                    pipeline,
-                    pipeline_run,
-                )
 
-                pipeline_run.update(passed_sla=True)
+def _check_run_sla(pipeline_run, pipeline_schedules_mapping, current_time) -> None:
+    """One run's SLA: an alert, once, when it has passed."""
+    pipeline_schedule = pipeline_schedules_mapping.get(pipeline_run.pipeline_schedule_id)
+    if not pipeline_schedule:
+        return
+
+    sla = pipeline_schedule.sla
+    if not sla:
+        return
+    start_date = (
+        pipeline_run.execution_date
+        if pipeline_run.execution_date is not None
+        else pipeline_run.created_at
+    )
+    if compare(start_date + timedelta(seconds=sla), current_time) == -1:
+        # passed SLA for pipeline_run
+        pipeline = pipeline_schedule.pipeline
+        notification_sender = NotificationSender(
+            NotificationConfig.load(
+                config=merge_dict(
+                    pipeline.repo_config.notification_config,
+                    pipeline.notification_config,
+                ),
+            ),
+        )
+        notification_sender.send_pipeline_run_sla_passed_message(
+            pipeline,
+            pipeline_run,
+        )
+
+        pipeline_run.update(passed_sla=True)
 
 
 _datasets_checked_at = None
@@ -2459,6 +2493,28 @@ def check_reports():
         reports.check(get_repo_path())
     except Exception as error:
         logger.warning(f'Checking the scheduled reports failed: {error}')
+
+
+# (pipeline, error) pairs already logged by load_concurrency_config, this process.
+_CONCURRENCY_ERRORS_LOGGED = set()
+
+
+def load_concurrency_config(pipeline) -> Optional[ConcurrencyConfig]:
+    """
+    The pipeline's concurrency_config, or None when a value cannot be read: logged once per
+    pipeline and error, naming both (L-268).
+    """
+    try:
+        return ConcurrencyConfig.load(config=pipeline.concurrency_config)
+    except ValueError as error:
+        key = (pipeline.uuid, str(error))
+        if key not in _CONCURRENCY_ERRORS_LOGGED:
+            _CONCURRENCY_ERRORS_LOGGED.add(key)
+            logger.error(
+                f'Pipeline {pipeline.uuid!r}: concurrency_config {error} Its triggers start '
+                'no run until it is fixed.'
+            )
+        return None
 
 
 def pipeline_run_limit(pipeline, concurrency_config: ConcurrencyConfig) -> Optional[int]:
@@ -2633,7 +2689,9 @@ def _schedule_all():
         schedule_keys,
         repo_config=repo_config,
     ):
-        concurrency_config = ConcurrencyConfig.load(config=pipeline.concurrency_config)
+        concurrency_config = load_concurrency_config(pipeline)
+        if concurrency_config is None:
+            continue
         pipeline_runs_to_start = []
         pipeline_runs_excluded_by_limit = []
         restarted_streaming_pipeline_run_for_pipeline = False
@@ -3026,25 +3084,123 @@ def schedule_with_event(event: Dict = None):
             logger.info(f'Event not matched with {e}')
 
     if len(matched_pipeline_schedules) > 0:
-        from mage_ai.orchestration.triggers.utils import create_and_start_pipeline_run
+        from mage_ai.orchestration.triggers.utils import (
+            create_and_cancel_pipeline_run,
+            create_and_start_pipeline_run,
+        )
 
         for p in matched_pipeline_schedules.values():
-            payload = dict(
-                execution_date=datetime.now(tz=pytz.UTC),
-                pipeline_schedule_id=p.id,
-                pipeline_uuid=p.pipeline_uuid,
-                variables=merge_dict(p.variables or dict(), dict(event=event)),
-            )
-            create_and_start_pipeline_run(
-                p.pipeline,
-                p,
-                payload,
-                should_schedule=False,
+            # Each trigger on its own: one whose pipeline is gone stopped the runs of the
+            # triggers after it (L-266).
+            try:
+                payload = dict(
+                    execution_date=datetime.now(tz=pytz.UTC),
+                    pipeline_schedule_id=p.id,
+                    pipeline_uuid=p.pipeline_uuid,
+                    variables=merge_dict(p.variables or dict(), dict(event=event)),
+                )
+                # As the API trigger and the scheduler do: an event trigger started a run
+                # beside one still running (L-267). The skipped event is a cancelled run.
+                if p.get_settings().skip_if_previous_running and (
+                    p.running_pipeline_run_count > 0 or p.initial_pipeline_runs
+                ):
+                    create_and_cancel_pipeline_run(
+                        p.pipeline,
+                        p,
+                        payload,
+                        message='Skipped: the previous run of this trigger is still running.',
+                    )
+                    continue
+                create_and_start_pipeline_run(
+                    p.pipeline,
+                    p,
+                    payload,
+                    should_schedule=False,
+                )
+            except Exception:
+                logger.exception(
+                    f'Trigger {p.name} of {p.pipeline_uuid} started no run for the event.')
+
+
+def _pause_unreadable_triggers(pipeline_uuid: str, unreadable: List) -> None:
+    """
+    A trigger whose entry in triggers.yaml cannot be read is paused: it ran on with what
+    the database last had, so a trigger turned off with a typo (status: disabled) kept
+    running, and nothing said why (L-258). Fixing the entry makes it active again.
+    """
+    for name, message in unreadable:
+        paused = ''
+        if name:
+            # Every row of the name: earlier versions made one per duplicate (L-252).
+            for schedule in PipelineSchedule.repo_query.filter(
+                PipelineSchedule.pipeline_uuid == pipeline_uuid,
+                PipelineSchedule.name == name,
+            ).all():
+                if schedule.status == ScheduleStatus.ACTIVE:
+                    schedule.update(status=ScheduleStatus.INACTIVE)
+                    paused = ' The trigger is paused until its entry is fixed.'
+        logger.error(f'{message} It is not synced from triggers.yaml.{paused}')
+
+
+def _code_triggers(pipeline_uuid: str):
+    return PipelineSchedule.repo_query.filter(
+        PipelineSchedule.pipeline_uuid == pipeline_uuid,
+        PipelineSchedule.in_code.is_(True),
+    )
+
+
+# How often a triggers.yaml that cannot be read is logged again while it stays so.
+UNREADABLE_FILE_LOG_SECONDS = 600
+# By pipeline: the error last logged for its triggers.yaml and when (time.monotonic).
+_UNREADABLE_FILES_LOGGED: Dict[str, tuple] = {}
+
+
+def _report_unreadable_file(pipeline_uuid: str, error: Optional[str]) -> None:
+    """
+    A triggers.yaml that cannot be read at all (a YAML syntax error, a merge marker) is
+    logged, on each change and then every UNREADABLE_FILE_LOG_SECONDS while it stays so,
+    and the triggers are left as the database has them: the last ones that were read.
+    Pausing them stopped every schedule of the pipeline for one bad character, the kind of
+    failure L-246 was.
+    """
+    if not error:
+        _UNREADABLE_FILES_LOGGED.pop(pipeline_uuid, None)
+        return
+    logged = _UNREADABLE_FILES_LOGGED.get(pipeline_uuid)
+    now = time.monotonic()
+    if logged and logged[0] == error and now - logged[1] < UNREADABLE_FILE_LOG_SECONDS:
+        return
+    _UNREADABLE_FILES_LOGGED[pipeline_uuid] = (error, now)
+    logger.error(
+        f'The triggers.yaml of pipeline {pipeline_uuid!r} cannot be read: {error}. Its '
+        'triggers stay as they were last read until the file is fixed.'
+    )
+
+
+def _pause_removed_triggers(pipeline_uuid: str, present) -> None:
+    """
+    A trigger read from triggers.yaml whose entry is gone (removed, renamed, or left out of
+    this instance by its envs) stayed active and kept running (L-255). It is paused and
+    becomes a trigger of the UI only: re-enabled there it stays, and an entry of its name
+    in the file makes it a trigger of the file again.
+    """
+    query = _code_triggers(pipeline_uuid)
+    if present:
+        query = query.filter(PipelineSchedule.name.notin_(present))
+    for schedule in query.all():
+        was = schedule.status
+        schedule.update(status=ScheduleStatus.INACTIVE, in_code=False)
+        if was == ScheduleStatus.ACTIVE:
+            logger.warning(
+                f'Trigger {schedule.name!r} of pipeline {pipeline_uuid!r} is no longer in '
+                'triggers.yaml for this instance: it is paused. Delete it in the UI to '
+                'remove it, or add it to the file again.'
             )
 
 
 def sync_schedules(pipeline_uuids: List[str]):
     trigger_configs = []
+    read = []
 
     # Sync schedule configs from triggers.yaml to DB
     for pipeline_uuid in pipeline_uuids:
@@ -3053,16 +3209,49 @@ def sync_schedules(pipeline_uuids: List[str]):
             f'Sync pipeline trigger configs for {pipeline_uuid}: {pipeline_triggers}.'
             f'From cache: {from_cache}'
         )
-        if from_cache:
-            # No updates need to be made to database
+        file_error = trigger_file_error(pipeline_uuid)
+        _report_unreadable_file(pipeline_uuid, file_error)
+        if from_cache or file_error:
+            # Cached: no updates need to be made to the database. Unreadable: the
+            # database keeps the triggers last read.
             continue
-        for pipeline_trigger in pipeline_triggers:
-            if pipeline_trigger.envs and get_env() not in pipeline_trigger.envs:
+        read.append(pipeline_uuid)
+        unreadable = trigger_file_problems(pipeline_uuid)
+        here = [t for t in pipeline_triggers if not t.envs or get_env() in t.envs]
+        # Two entries of one name each became a trigger, both active (L-252): which one
+        # the file means is not known, so neither runs.
+        names = [t.name for t in here]
+        duplicated = sorted({name for name in names if names.count(name) > 1})
+        for name in duplicated:
+            unreadable.append((name, f'Trigger {name!r} of pipeline {pipeline_uuid!r} is '
+                                     f'defined {names.count(name)} times in triggers.yaml.'))
+        for pipeline_trigger in here:
+            if pipeline_trigger.name in duplicated:
+                continue
+            # One the database would refuse failed the whole batch, every pipeline's
+            # triggers with it (L-249): it is left out, and named.
+            try:
+                check_trigger(pipeline_trigger)
+            except TriggerError as error:
+                unreadable.append((pipeline_trigger.name, str(error)))
                 continue
 
             trigger_configs.append(pipeline_trigger)
+        _pause_unreadable_triggers(pipeline_uuid, unreadable)
+        _pause_removed_triggers(
+            pipeline_uuid,
+            {t.name for t in here} | {name for name, _ in unreadable if name},
+        )
 
-    PipelineSchedule.create_or_update_batch(trigger_configs)
+    try:
+        PipelineSchedule.create_or_update_batch(trigger_configs)
+    except Exception:
+        # The files read this pass are read again next pass. Cached, they were skipped as
+        # synced, and their triggers never reached the database until a file changed or
+        # the scheduler restarted (L-250).
+        for pipeline_uuid in read:
+            triggers_cache.pop(get_triggers_file_path(pipeline_uuid), None)
+        raise
 
 
 def schedule_generic_jobs():

@@ -1,5 +1,158 @@
 # Release notes
 
+## MageML 0.9.6 (unreleased)
+
+### Fixes
+
+- MariaDB keeps the microseconds of MageML's times. Its time columns were DATETIME, which
+  keeps whole seconds: a block run started at 13:21:16.219427 was stored as 13:21:16, and a
+  `mage db copy` into MariaDB and back changed 9 times in 19. A migration makes each time
+  column DATETIME(6), in new databases and existing ones, and keeps each column's nullability
+  and default. Times stored before the upgrade keep their whole seconds. The migration
+  rewrites each MageML table once, so on a large metadata database the first start after the
+  upgrade takes longer (L-238).
+- A trigger in `triggers.yaml` that the database or the scheduler cannot take no longer stops
+  the others. The scheduler syncs every pipeline's triggers in one batch, and one refused
+  value (a cron such as `61 * * * *`, an `sla` of `10m`) failed it: no trigger change of any
+  pipeline reached the database while that trigger stayed. Such a trigger is now left out
+  and the scheduler log names it, its pipeline and the value; an `sla` given as text of
+  digits is read as seconds; unknown settings and `variables` that are not a mapping are
+  named too. Saving such a file in the editor is refused with the same message (L-249).
+- A trigger sync that failed is tried again on the next pass. The scheduler took a
+  `triggers.yaml` as synced when it read it, before the database write: after one failed
+  write, such as the database away for a moment, its triggers did not reach the database
+  until the file changed or the scheduler restarted (L-250).
+- Triggers sync from a `triggers.yaml` the scheduler cannot write, such as a git-sync
+  checkout, a ConfigMap or a file in an image. The sync writes each active trigger's
+  `last_enabled_at` back into the file, and a refused write failed the sync of every
+  pipeline's triggers. The time is now kept in the database and a warning names the file.
+  A trigger already enabled keeps its `last_enabled_at` when the file has none, so a restart
+  no longer skips a run that was due before it (L-251).
+- A trigger whose `triggers.yaml` entry cannot be read is paused and named. Such an entry
+  was skipped with a traceback on standard output, and the database kept the trigger as it
+  last was: a trigger turned off with a typo (`status: disabled`) kept running. The
+  scheduler log now names the trigger, its pipeline and the reason, and the trigger is
+  paused until the entry is fixed (L-258).
+- Two entries of one name in a `triggers.yaml`, for the same environment, are refused. Each
+  became a trigger, both active, so the pipeline ran on both schedules, and later syncs
+  updated only one of them. The scheduler log names the trigger, and the triggers of that
+  name are paused until one entry is left; the editor refuses to save such a file (L-252).
+- Writing a trigger into `triggers.yaml` changes its own entry only. The file was rebuilt
+  from its entries by name, so two entries of one name became one: the scheduler's own
+  write of `last_enabled_at` turned a duplicate it had refused into a trigger it then ran.
+  Entries keep their order, and a name the file has twice is not written (L-273).
+- A trigger's `timeout`, `timeout_status` and `pipeline_run_limit` are read and checked like
+  its true/false settings. A `timeout` of `10m` failed where the scheduler checks it, the
+  error was swallowed, and the run never timed out; a `timeout_status` that is not a run
+  status (the docs listed `warning`) failed the run's update when it timed out, and the run
+  went on. Text of digits now reads as the number, a `timeout_status` as `failed` or
+  `cancelled` in any case, and an empty field as no value. Any other value is refused when
+  the trigger is saved in the UI or the API, and in `triggers.yaml` it pauses the trigger
+  as above; a timeout the scheduler still cannot read is logged with the run (L-257, L-259).
+- Times keep their instant on SQLite and MySQL-family metadata databases, on any server time
+  zone. A time with a UTC offset was stored as its local clock without the offset: a
+  trigger's `start_time` of `08:00-06:00` was read as 08:00 UTC, six hours early, and an API
+  call's `execution_date` with an offset gave the run's partition folder in the caller's
+  local time. And MageML's comparisons read the times these databases return, which carry
+  no zone, as the server's local time: on a server not set to UTC, an SLA alert came hours
+  late or early. Times are now stored in UTC and read as UTC (L-253, L-261).
+- Each record's `created_at` and `updated_at` come from MageML's clock in UTC. They were the
+  database server's own time, which is local time on a MySQL, MariaDB or SQL Server not set
+  to UTC: on a MariaDB in Chicago a run's `created_at` was six hours before its
+  `started_at`, and landing-time estimates and SLA checks that count from it were off by as
+  much. Values stored before the upgrade keep the server's time (L-272).
+- One trigger's bad `sla` no longer stops the scheduler. An `sla` of `10m`, which the API
+  saved, raised in the SLA check before any later run was checked, and the error ended the
+  scheduler process after each pass: no SLA alert went out, and the dataset and report
+  checks never ran. Each run's SLA is now checked on its own, each step of a scheduler pass
+  runs even if one before it failed (the error is logged), and the API refuses an `sla` that
+  is not a number of seconds (L-254).
+- A monthly trigger with a landing time on day 29, 30 or 31 runs in every month. The landing
+  date was the month's first day plus the start day, so in a shorter month it fell in the
+  next one: with day 31, February had no run and March two. A month without that day now
+  lands on its last day (L-256).
+- A disabled API trigger no longer starts runs. Turning an API trigger off left its endpoint
+  working for anyone with the token, though the docs say a disabled trigger does not run.
+  A call to an API trigger that was enabled and then disabled now gets an error (code 403)
+  and starts nothing. A new API trigger that was never enabled is still called as before,
+  since the UI creates API triggers inactive (L-260).
+- An API trigger call whose `execution_date` is not a date and time gets an error (code 400)
+  that names the value. It failed when the run was made, and the caller got a server
+  error (L-262).
+- A trigger removed from `triggers.yaml` stops running. The sync only created and updated
+  triggers: one removed from the file, renamed there, or left out of an instance by a new
+  `envs` list stayed active and kept running. Such a trigger is now paused and the scheduler
+  log names it; it is not deleted, and its runs are kept. Triggers made in the UI only are
+  not touched: a migration adds `pipeline_schedule.in_code`, set by the sync on the triggers
+  it reads from a file. A trigger removed from its file before the upgrade is not known as
+  one and stays as it is. A `triggers.yaml` that cannot be read at all, such as one with a
+  YAML syntax error or a merge marker, leaves the pipeline's triggers as they were last read:
+  the scheduler log names the file and the error when it changes and every 10 minutes while
+  it stays, instead of a traceback on every pass (L-255).
+- One after-run trigger's error no longer stops the others. When a run ended, a follower
+  whose pipeline was gone, or whose settings could not be read, raised out of the loop, and
+  the followers after it started no run. Each follower is now started on its own and an
+  error is logged with its name (L-264).
+- An after-run trigger's `skip_if_previous_running` reads a quoted `"false"` as false. The
+  after-run triggers read it from the raw settings, so the 0.9.5 fix for quoted true/false
+  did not reach them: a quoted `"false"` skipped a run while one was going (L-263).
+- A trigger's `landing_time_enabled` reads a quoted `"false"` as false. The scheduler read it
+  from the raw settings, so a quoted `"false"` ran the trigger by landing time (L-265).
+- One event trigger's error no longer stops the others. When an event matched several
+  triggers, one whose pipeline was gone raised, and the triggers after it started no run;
+  the event's sender got the error. Each matched trigger now starts its run on its own, and
+  an error is logged with its name (L-266).
+- An event trigger with "skip if the previous run is still running" skips while its run
+  runs, as schedules and API triggers do. An event started a run beside the one still
+  running; the skipped event is now a cancelled run, which shows it was not run (L-267).
+- A pipeline's `concurrency_config` no longer stops the scheduler. Its limits were used as
+  written: a run limit given as text (`"2"`) raised where the scheduler counts runs, and the
+  pass stopped there, so the triggers of the pipelines after it started no run and no
+  running run went on, on every pass. Limits now read as whole numbers (text of digits
+  too) and `on_pipeline_run_limit_reached` as `wait` or `skip` in any case. A pipeline with
+  any other value starts no new run and the scheduler log names it and the value once; its
+  running runs go on under the default limits (L-268).
+- A run whose trigger has settings saved before they were checked still goes on. Reading
+  them failed each time the scheduler looked at the run, so the run never advanced and
+  stayed running. The error is now logged with the run, which goes on with the default
+  settings (L-269).
+- An `@always_on` trigger whose pipeline keeps failing waits before it starts the next run.
+  It started one on every scheduler pass, about every 2 seconds, each with a failure alert:
+  some 43,000 a day. After runs that failed in a row, the next waits 10 seconds from the
+  last one's end, doubled for each further failure, at most 10 minutes; a run that completes
+  ends the wait (L-274).
+- Deleting a pipeline turns off all of its triggers. Triggers saved without a project path
+  (by older versions), or under the other form of a linked path, stayed active, and a new
+  pipeline created with the same name ran them (L-270).
+- `mage export service` names a `triggers.yaml` entry it cannot read. It was left out of the service
+  without a note (L-271).
+
+### Upgrade notes
+
+- The first start runs two migrations. On MariaDB, 41bd447afeb3 rewrites each
+  MageML table once to keep microseconds (2.2 s for a million block runs on MariaDB 11.8);
+  6cfa697ff217 adds `pipeline_schedule.in_code` on every database.
+- Check the scheduler log after the upgrade for triggers named as not synced. A
+  `triggers.yaml` entry the scheduler cannot run is now refused instead of being skipped or
+  breaking the sync: an invalid cron, an unknown `status`, `schedule_type` or setting, an
+  `sla` or `timeout` that is not a number of seconds, a `timeout_status` other than `failed`
+  or `cancelled`, or two entries of one name. If the database has that trigger, it is paused
+  until the entry is fixed. The editor and `mage triggers create --file` refuse such files.
+- A trigger removed from `triggers.yaml` after the upgrade (or renamed, or left out by its
+  `envs`) is paused. One removed before the upgrade is not known to come from the file and
+  keeps running as before: disable or delete it in the UI.
+- An API trigger that was enabled and then disabled answers calls with an error (code 403)
+  and starts no run. Enable it again where callers still use it.
+- Event triggers with "skip if the previous run is still running" now skip, with a cancelled
+  run, while their run runs.
+- An `@always_on` trigger whose runs fail in a row now waits before the next one, up to 10
+  minutes; it restarted on every scheduler pass.
+- A pipeline whose `concurrency_config` has a value that is not a number (or `wait` or `skip`
+  for `on_pipeline_run_limit_reached`) starts no new run until it is fixed; the scheduler log
+  names it.
+- A quoted `"false"` in `landing_time_enabled`, and in an after-run trigger's
+  `skip_if_previous_running`, now reads as false.
+
 ## MageML 0.9.5 (2026-12-19)
 
 A fix release for 0.9.4 from the fifth round of the Linux test campaign: one misspelled

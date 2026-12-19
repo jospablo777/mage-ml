@@ -857,6 +857,41 @@ class FlowExecutionTest(DBTestCase):
         EventTrigger().run(event)
         self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=schedule.id).count(), 1)
 
+    def test_one_event_triggers_error_does_not_stop_the_others(self):
+        """L-266: a matched trigger whose pipeline is gone raised out of the loop, and the
+        triggers after it started no run for the event."""
+        gone = PipelineSchedule.create(
+            name='gone', pipeline_uuid='a_pipeline_that_is_gone',
+            schedule_type=ScheduleType.EVENT, status=ScheduleStatus.ACTIVE)
+        schedule = PipelineSchedule.create(
+            name='event', pipeline_uuid=self.pipeline.uuid, schedule_type=ScheduleType.EVENT,
+            status=ScheduleStatus.ACTIVE)
+        matcher = EventMatcher.create(pattern={'source': ['orders']})
+        matcher.update(pipeline_schedules=[gone, schedule])
+
+        EventTrigger().run({'source': 'orders'})
+
+        self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=schedule.id).count(), 1)
+        self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=gone.id).count(), 0)
+
+    def test_an_event_trigger_skips_while_its_run_runs_when_asked(self):
+        """L-267: skip_if_previous_running applied to schedules and API calls; an event
+        started a run beside the one still running."""
+        schedule = PipelineSchedule.create(
+            name='event_skip', pipeline_uuid=self.pipeline.uuid,
+            schedule_type=ScheduleType.EVENT, status=ScheduleStatus.ACTIVE,
+            settings=dict(skip_if_previous_running=True))
+        self.running_run(schedule)
+        matcher = EventMatcher.create(pattern={'source': ['orders']})
+        matcher.update(pipeline_schedules=[schedule])
+
+        EventTrigger().run({'source': 'orders'})
+
+        statuses = sorted(r.status for r in PipelineRun.query.filter_by(
+            pipeline_schedule_id=schedule.id))
+        self.assertEqual(statuses, [PipelineRun.PipelineRunStatus.CANCELLED,
+                                    PipelineRun.PipelineRunStatus.RUNNING])
+
     @freeze_time('2026-09-10 12:00:10')
     def test_an_empty_cron_leaves_other_triggers_running(self):
         """An active TIME trigger saved with "" broke each scheduler pass (upstream #5769)."""
@@ -974,6 +1009,49 @@ class FlowExecutionTest(DBTestCase):
         self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=valid.id).count(), 1)
         # The pass reached the running runs after the triggers.
         self.assertTrue(schedule.called, running)
+
+    @freeze_time('2026-09-10 12:00:10')
+    def test_a_pipelines_bad_concurrency_value_fails_only_that_pipeline(self):
+        """L-268: concurrency values from metadata.yaml were used as written: a run limit
+        written as text ("2") raised TypeError where the pass counts runs, outside every
+        try. The pass stopped there: later pipelines' triggers were not scheduled, and no
+        running run went on."""
+        self.branched_flow()
+        self.pipeline.concurrency_config = dict(pipeline_run_limit_all_triggers='two')
+        self.pipeline.save()
+        bad = self.minute_trigger('bad_limit', {})
+        other = Pipeline.create(f'{self._testMethodName[:40]}_other', repo_path=self.repo_path)
+        self.addCleanup(other.delete)
+        valid = PipelineSchedule.create(
+            name='valid', pipeline_uuid=other.uuid, schedule_type=ScheduleType.TIME,
+            status=ScheduleStatus.ACTIVE, schedule_interval='* * * * *',
+            start_time=datetime(2026, 9, 10, 11, 0, tzinfo=timezone.utc))
+
+        with patch.object(PipelineScheduler, 'schedule'):
+            with self.assertLogs(level='ERROR') as logs:
+                schedule_all()
+
+        self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=bad.id).count(), 0)
+        self.assertEqual(PipelineRun.query.filter_by(pipeline_schedule_id=valid.id).count(), 1)
+        self.assertIn(f'Pipeline {self.pipeline.uuid!r}', '\n'.join(logs.output))
+        self.assertIn("pipeline_run_limit_all_triggers must be a whole number, not 'two'",
+                      '\n'.join(logs.output))
+
+    def test_a_run_of_a_trigger_with_unreadable_settings_still_goes_on(self):
+        """L-269: PipelineScheduler read the trigger's settings when made: settings saved
+        before they were checked raised there, on every pass, and the run never advanced."""
+        self.branched_flow()
+        schedule = self.minute_trigger('old_settings', {})
+        schedule.update(settings=dict(allow_blocks_to_fail='maybe'))
+        run = self.running_run(schedule)
+
+        with self.assertLogs(level='ERROR') as logs:
+            scheduler = PipelineScheduler(run)
+
+        self.assertFalse(scheduler.allow_blocks_to_fail)
+        self.assertIn(f'Pipeline run {run.id}: Trigger ', '\n'.join(logs.output))
+        self.assertIn("allow_blocks_to_fail setting must be true or false, not 'maybe'",
+                      '\n'.join(logs.output))
 
     @freeze_time('2026-09-10 12:00:10')
     def test_a_quoted_true_in_triggers_yaml_still_skips(self):

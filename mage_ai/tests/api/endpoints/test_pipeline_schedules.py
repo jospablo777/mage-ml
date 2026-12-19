@@ -314,9 +314,10 @@ def _build_payload_update(self) -> Dict:
         repo_path=self.repo_path,
         schedule_interval=ScheduleInterval.DAILY,
         schedule_type=ScheduleType.API,
+        # Settings the scheduler reads: others are refused (L-257, L-259).
         settings=dict(
-            earth=4,
-            lightning=5,
+            skip_if_previous_running=True,
+            timeout=4,
         ),
         sla=40,
         start_time=self.pipeline_schedule.start_time + timedelta(days=7),

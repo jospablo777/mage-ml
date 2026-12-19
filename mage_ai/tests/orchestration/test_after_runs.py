@@ -156,6 +156,29 @@ class AfterRunSchedulerTest(DBTestCase):
 
         self.assertEqual(len(self.runs_of(schedule)), 1)
 
+    def test_a_quoted_false_does_not_skip(self):
+        """L-263: skip_if_previous_running was read from the raw settings here: a quoted
+        "false" from triggers.yaml was true, and a follower still running skipped runs."""
+        schedule = self.after_run(skip_if_previous_running='false')
+        after_runs.start_followers(self.finished_run(), 'completed')
+        after_runs.start_followers(self.finished_run(), 'completed')
+
+        self.assertEqual(len(self.runs_of(schedule)), 2)
+
+    def test_one_followers_error_does_not_stop_the_others(self):
+        """L-264: a follower whose pipeline is gone raised out of the loop, and the
+        followers after it started no run."""
+        gone = self.after_run(pipeline_uuid='a_pipeline_that_is_gone')
+        schedule = self.after_run()
+
+        with self.assertLogs('mage_ai.orchestration.after_runs', level='ERROR') as logs:
+            after_runs.start_followers(self.finished_run(), 'completed')
+
+        self.assertEqual(len(self.runs_of(schedule)), 1)
+        self.assertEqual(self.runs_of(gone), [])
+        self.assertIn(f'Trigger {gone.name} of a_pipeline_that_is_gone started no run',
+                      logs.output[0])
+
     def test_triggers_that_loop_start_nothing(self):
         # Saved straight in triggers.yaml, a loop skips the API's checks.
         first = self.after_run()

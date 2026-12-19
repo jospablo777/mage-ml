@@ -58,6 +58,33 @@ def _refuse_taken_name(pipeline_uuid: str, name, schedule_id: int = None) -> Non
         raise ApiError(error)
 
 
+def check_sla(payload) -> None:
+    """An sla of '10m' was saved, and the SLA check failed on it for every run (L-254)."""
+    from mage_ai.data_preparation.models.triggers import SettingError, whole_number
+
+    # A list or an object gets the API's own type error.
+    if payload.get('sla') is None or not isinstance(payload['sla'], (str, int, float)):
+        return
+    try:
+        payload['sla'] = whole_number(payload['sla'], 'sla', ' of seconds')
+    except SettingError as error:
+        raise ApiError(dict(code=400, message=str(error).replace('The sla setting', 'sla')))
+
+
+def check_settings(settings) -> None:
+    """Refuses settings the scheduler cannot read (L-257, L-259), naming the setting."""
+    from mage_ai.data_preparation.models.triggers import SettingsConfig
+
+    if settings is None:
+        return
+    if not isinstance(settings, dict):
+        raise ApiError(dict(code=400, message='settings must be an object.'))
+    try:
+        SettingsConfig.load(config=settings)
+    except (TypeError, ValueError) as error:
+        raise ApiError(dict(code=400, message=str(error)))
+
+
 def check_after_run(pipeline_uuid, schedule_type, settings, schedule_id=None, repo_path=None):
     """Refuses an after-run trigger that follows nothing, itself, or makes a loop."""
     from mage_ai.orchestration.after_runs import schedule_problems
@@ -361,6 +388,8 @@ class PipelineScheduleResource(DatabaseResource):
 
             self.on_create_callback = _callback
 
+        check_settings(payload.get('settings'))
+        check_sla(payload)
         check_after_run(
             pipeline.uuid, payload.get('schedule_type'), payload.get('settings'),
             repo_path=payload.get('repo_path'),
@@ -413,6 +442,8 @@ class PipelineScheduleResource(DatabaseResource):
     @safe_db_query
     def update(self, payload, **kwargs):
         self.__check_update(payload)
+        check_settings(payload.get('settings'))
+        check_sla(payload)
         check_after_run(
             self.model.pipeline_uuid,
             payload.get('schedule_type', self.model.schedule_type),

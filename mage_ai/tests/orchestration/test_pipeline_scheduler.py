@@ -1154,6 +1154,76 @@ class PipelineSchedulerTests(DBTestCase):
         self.assertEqual(block_run.status, BlockRun.BlockRunStatus.FAILED)
         self.assertEqual(pipeline_run.status, PipelineRun.PipelineRunStatus.RUNNING)
 
+    def test_sla_on_a_machine_off_utc(self):
+        """L-253, L-261: SQLite returns the UTC times MageML stores without a zone, and
+        compare() read them as the machine's local time; a time written with an offset was
+        stored as its local clock. Off UTC, an SLA passed 601 s ago was not seen for hours,
+        and only times written with the local offset came out right."""
+        import os
+        import time
+
+        old = os.environ.get('TZ')
+        os.environ['TZ'] = 'America/Chicago'
+        time.tzset()
+
+        def restore():
+            if old is None:
+                os.environ.pop('TZ', None)
+            else:
+                os.environ['TZ'] = old
+            time.tzset()
+
+        self.addCleanup(restore)
+        pipeline = create_pipeline_with_blocks('test sla off utc', self.repo_path)
+        pipeline_schedule = PipelineSchedule.create(
+            name='test_sla_off_utc', pipeline_uuid=pipeline.uuid,
+            schedule_type=ScheduleType.TIME, sla=600,
+        )
+        self.add_pipeline_schedule_cleanup(pipeline_schedule)
+        pipeline_schedule.update(status=ScheduleStatus.ACTIVE)
+        now = datetime.now(tz=pytz.UTC)
+        chicago = now.astimezone(pytz.timezone('America/Chicago'))
+        for execution_date in (now - timedelta(seconds=601), chicago - timedelta(seconds=599)):
+            create_pipeline_run_with_schedule(
+                execution_date=execution_date,
+                pipeline_uuid=pipeline.uuid,
+                pipeline_schedule_id=pipeline_schedule.id,
+            ).update(status=PipelineRun.PipelineRunStatus.RUNNING)
+
+        with patch.object(
+            NotificationSender, 'send_pipeline_run_sla_passed_message'
+        ) as mock_send_message:
+            check_sla()
+        mine = [c for c in mock_send_message.call_args_list
+                if c.args[1].pipeline_schedule_id == pipeline_schedule.id]
+        self.assertEqual(len(mine), 1)
+
+    def test_one_triggers_bad_sla_does_not_stop_the_others(self):
+        """L-254: an sla of '10m' (saved through the API) raised TypeError in check_sla,
+        before any later run's SLA was checked."""
+        pipeline = create_pipeline_with_blocks('test bad sla', self.repo_path)
+        now = datetime.now(tz=pytz.UTC)
+        schedules = []
+        for name, sla in (('bad_sla', '10m'), ('good_sla', 600)):
+            schedule = PipelineSchedule.create(
+                name=name, pipeline_uuid=pipeline.uuid, schedule_type=ScheduleType.TIME,
+                sla=sla, status=ScheduleStatus.ACTIVE,
+            )
+            self.add_pipeline_schedule_cleanup(schedule)
+            create_pipeline_run_with_schedule(
+                execution_date=now - timedelta(seconds=601), pipeline_uuid=pipeline.uuid,
+                pipeline_schedule_id=schedule.id,
+            ).update(status=PipelineRun.PipelineRunStatus.RUNNING)
+            schedules.append(schedule)
+
+        with patch.object(
+            NotificationSender, 'send_pipeline_run_sla_passed_message'
+        ) as mock_send_message:
+            check_sla()
+        alerted = {c.args[1].pipeline_schedule_id for c in mock_send_message.call_args_list}
+        self.assertNotIn(schedules[0].id, alerted)
+        self.assertIn(schedules[1].id, alerted)
+
     @freeze_time('2023-05-01 01:20:33')
     def test_send_sla_message(self):
         pipeline = create_pipeline_with_blocks(
@@ -1710,6 +1780,34 @@ class PipelineSchedulerTests(DBTestCase):
         self.assertEqual(pipeline_run.status, PipelineRun.PipelineRunStatus.CANCELLED)
         self.assertEqual(pipeline_run2.status, PipelineRun.PipelineRunStatus.RUNNING)
         self.assertEqual(pipeline_run3.status, PipelineRun.PipelineRunStatus.RUNNING)
+
+    @freeze_time('2023-05-01 01:20:33')
+    @patch('mage_ai.orchestration.pipeline_scheduler_original.get_job_manager')
+    def test_a_timeout_written_as_text_ends_the_run(self, mock_get_job_manager):
+        """L-257, L-259: settings from triggers.yaml or the editor's fields come as text.
+        A timeout_status of ' Cancelled' failed the run's update when it timed out, and the
+        run went on."""
+        mock_get_job_manager().add_job = MagicMock()
+        pipeline = create_pipeline_with_blocks('test timeout as text', self.repo_path)
+        pipeline_schedule = PipelineSchedule.create(
+            name='test_timeout_as_text', pipeline_uuid=pipeline.uuid,
+            schedule_type=ScheduleType.TIME,
+            settings=dict(timeout=' 600 ', timeout_status=' Cancelled'),
+        )
+        self.add_pipeline_schedule_cleanup(pipeline_schedule)
+        pipeline_schedule.update(status=ScheduleStatus.ACTIVE)
+        now_time = datetime.now(tz=pytz.UTC)
+        pipeline_run = create_pipeline_run_with_schedule(
+            execution_date=now_time - timedelta(seconds=601),
+            started_at=now_time - timedelta(seconds=601),
+            pipeline_uuid=pipeline.uuid,
+            pipeline_schedule_id=pipeline_schedule.id,
+        )
+        pipeline_run.update(status=PipelineRun.PipelineRunStatus.RUNNING)
+
+        PipelineScheduler(pipeline_run=pipeline_run).schedule()
+
+        self.assertEqual(pipeline_run.status, PipelineRun.PipelineRunStatus.CANCELLED)
 
     @patch('mage_ai.orchestration.pipeline_scheduler_original.get_job_manager')
     def test_block_run_timeout_off_utc(self, mock_get_job_manager):

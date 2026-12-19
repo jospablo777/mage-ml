@@ -1,3 +1,4 @@
+import calendar
 import collections
 import logging
 import os
@@ -15,7 +16,6 @@ from sqlalchemy import (
     JSON,
     Boolean,
     Column,
-    DateTime,
     Enum,
     ForeignKey,
     Index,
@@ -63,7 +63,7 @@ from mage_ai.data_preparation.variable_manager import get_global_variables
 from mage_ai.orchestration import trigger_rules
 from mage_ai.orchestration.db import db_connection, safe_db_query
 from mage_ai.orchestration.db.errors import InvalidValueError, ValidationError
-from mage_ai.orchestration.db.models.base import Base, BaseModel, classproperty
+from mage_ai.orchestration.db.models.base import Base, BaseModel, Time, classproperty
 from mage_ai.orchestration.db.models.dynamic.controller import is_ready_to_process_data
 from mage_ai.orchestration.db.models.schedules_project_platform import (
     BlockRunProjectPlatformMixin,
@@ -76,7 +76,7 @@ from mage_ai.settings.platform import project_platform_activated
 from mage_ai.settings.repo import get_repo_path
 from mage_ai.shared.constants import ENV_PROD
 from mage_ai.shared.croniter import croniter
-from mage_ai.shared.dates import compare
+from mage_ai.shared.dates import as_utc, compare, utc_now
 from mage_ai.shared.enum import StrEnum
 from mage_ai.shared.hash import ignore_keys, index_by, merge_dict
 from mage_ai.shared.utils import clean_name
@@ -105,6 +105,32 @@ def repo_path_forms(repo_path: str) -> List[str]:
             forms.append(real)
     return forms
 
+def _write_back(trigger_config: Trigger) -> None:
+    """
+    last_enabled_at into triggers.yaml. A file the scheduler cannot write (git-sync, a
+    ConfigMap, an image) failed the sync of every pipeline's triggers (L-251): the database
+    keeps the time, and the file is left as it is.
+    """
+    try:
+        add_or_update_trigger_for_pipeline_and_persist(
+            trigger_config,
+            trigger_config.pipeline_uuid,
+        )
+    except (OSError, ValueError) as error:
+        # ValueError: TriggerError, a name the file has twice (L-273).
+        logger.warning(
+            f'Trigger {trigger_config.name!r} of pipeline {trigger_config.pipeline_uuid!r}: '
+            f'last_enabled_at is kept in the database only; triggers.yaml was not written '
+            f'({error}).'
+        )
+
+
+# An @always_on trigger's wait after failed runs (always_on_may_restart, L-274).
+ALWAYS_ON_RETRY_SECONDS = 10
+ALWAYS_ON_RETRY_MAX_SECONDS = 600
+ALWAYS_ON_FAILURES_COUNTED = 8
+
+
 class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
     name = Column(String(255))
     description = Column(Text)
@@ -112,16 +138,18 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
     # validate_strings: a value not among the enum's is refused when written. SQLite stored
     # any text, and one such row failed every later read of the triggers (I-894).
     schedule_type = Column(Enum(ScheduleType, validate_strings=True))
-    start_time = Column(DateTime(timezone=True), default=None)
+    start_time = Column(Time, default=None)
     schedule_interval = Column(String(50))
     status = Column(Enum(ScheduleStatus, validate_strings=True), default=ScheduleStatus.INACTIVE)
-    last_enabled_at = Column(DateTime(timezone=True), default=None)
+    last_enabled_at = Column(Time, default=None)
     variables = Column(JSON)
     sla = Column(Integer, default=None)  # in seconds
     token = Column(String(255), index=True, default=None)
     repo_path = Column(String(255))
     settings = Column(JSON)
     global_data_product_uuid = Column(String(255), index=True, default=None)
+    # Read from triggers.yaml by the sync: paused when its entry is gone (L-255).
+    in_code = Column(Boolean, default=None)
 
     backfills = relationship('Backfill', back_populates='pipeline_schedule')
     pipeline_runs = relationship('PipelineRun', back_populates='pipeline_schedule')
@@ -202,6 +230,7 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
         return query.all()
 
     def get_settings(self) -> 'SettingsConfig':
+        from mage_ai.data_preparation.models.triggers import SettingError
         from mage_ai.shared.flags import FlagError
 
         settings = self.settings if self.settings else dict()
@@ -210,6 +239,8 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
         except FlagError as error:
             # Which trigger: the scheduler logs it and goes on with the others (L-245).
             raise FlagError(f'Trigger {self.name!r} (id {self.id}): {error}') from error
+        except SettingError as error:
+            raise SettingError(f'Trigger {self.name!r} (id {self.id}): {error}') from error
 
     @property
     def pipeline(self) -> 'Pipeline':
@@ -270,11 +301,12 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
 
     @property
     def timeout(self) -> int:
-        return (self.settings or {}).get('timeout')
+        """Seconds, as get_settings reads them (L-257); raises as get_settings does."""
+        return self.get_settings().timeout
 
     @property
     def timeout_status(self) -> 'PipelineRun.PipelineRunStatus':
-        return (self.settings or {}).get('timeout_status')
+        return self.get_settings().timeout_status
 
     @validates('schedule_interval')
     def validate_schedule_interval(self, key, schedule_interval):
@@ -385,13 +417,22 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
             if (
                 trigger_config.status == ScheduleStatus.ACTIVE
                 and trigger_config.last_enabled_at is None
+                and existing_trigger is not None
+                and existing_trigger.status == ScheduleStatus.ACTIVE
+                and existing_trigger.last_enabled_at is not None
+                and existing_trigger.schedule_interval == trigger_config.schedule_interval
+            ):
+                # Enabled since then: a file the scheduler cannot write (L-251) gave a new
+                # time on each start, and a run due before it was skipped as an initial run.
+                last_enabled_at = existing_trigger.last_enabled_at
+                trigger_config.last_enabled_at = last_enabled_at
+            elif (
+                trigger_config.status == ScheduleStatus.ACTIVE
+                and trigger_config.last_enabled_at is None
             ):
                 last_enabled_at = datetime.now(tz=pytz.UTC)
                 trigger_config.last_enabled_at = last_enabled_at
-                add_or_update_trigger_for_pipeline_and_persist(
-                    trigger_config,
-                    trigger_config.pipeline_uuid,
-                )
+                _write_back(trigger_config)
             elif (
                 trigger_config.status == ScheduleStatus.ACTIVE
                 and trigger_config.last_enabled_at is not None
@@ -400,10 +441,7 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
             ):
                 last_enabled_at = datetime.now(tz=pytz.UTC)
                 trigger_config.last_enabled_at = last_enabled_at
-                add_or_update_trigger_for_pipeline_and_persist(
-                    trigger_config,
-                    trigger_config.pipeline_uuid,
-                )
+                _write_back(trigger_config)
 
             kwargs = dict(
                 description=trigger_config.description,
@@ -419,10 +457,12 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
                 status=trigger_config.status,
                 token=trigger_config.token,
                 variables=trigger_config.variables,
+                in_code=True,
             )
 
             if existing_trigger:
                 if any([
+                    existing_trigger.in_code is not True,
                     existing_trigger.last_enabled_at != kwargs.get('last_enabled_at'),
                     existing_trigger.description != kwargs.get('description'),
                     existing_trigger.name != kwargs.get('name'),
@@ -547,11 +587,17 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
                     second=self.start_time.second,
                 ) + timedelta(days=self.start_time.weekday())
             elif self.schedule_interval == ScheduleInterval.MONTHLY:
+                # The start_time's day, or the month's last day when it has fewer: day 31
+                # spilled into the next month, so February got no run and March two (L-256).
+                last_day = calendar.monthrange(
+                    current_execution_date.year, current_execution_date.month,
+                )[1]
                 current_execution_date = current_execution_date.replace(
+                    day=min(self.start_time.day, last_day),
                     hour=self.start_time.hour,
                     minute=self.start_time.minute,
                     second=self.start_time.second,
-                ) + timedelta(days=int(self.start_time.strftime('%d')) - 1)
+                )
 
         return current_execution_date
 
@@ -683,7 +729,7 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
                 return self.last_pipeline_run_status not in [
                     PipelineRun.PipelineRunStatus.RUNNING,
                     PipelineRun.PipelineRunStatus.INITIAL,
-                ]
+                ] and self.always_on_may_restart(now)
         else:
             current_execution_date = self.current_execution_date()
             if current_execution_date is None:
@@ -756,6 +802,34 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
                     return True
         return False
 
+    def always_on_may_restart(self, now: datetime = None) -> bool:
+        """
+        Whether an @always_on trigger whose last run ended may start the next. After runs
+        that failed in a row it waits, from the last one's end, ALWAYS_ON_RETRY_SECONDS
+        doubled for each failure after the first, at most ALWAYS_ON_RETRY_MAX_SECONDS. A
+        pipeline that failed at once started a run on every pass, one every 2 s (the
+        scheduler wakes when a job ends), each with a failure alert (L-274).
+        """
+        now = as_utc(now) if now is not None else datetime.now(timezone.utc)
+        recent = (
+            PipelineRun.query.filter(PipelineRun.pipeline_schedule_id == self.id)
+            .order_by(PipelineRun.id.desc())
+            .limit(ALWAYS_ON_FAILURES_COUNTED)
+            .all()
+        )
+        failed = 0
+        for run in recent:
+            if run.status != PipelineRun.PipelineRunStatus.FAILED:
+                break
+            failed += 1
+        if failed == 0:
+            return True
+        ended = as_utc(recent[0].completed_at or recent[0].updated_at or recent[0].created_at)
+        if ended is None:
+            return True
+        wait = min(ALWAYS_ON_RETRY_SECONDS * 2 ** (failed - 1), ALWAYS_ON_RETRY_MAX_SECONDS)
+        return (now - ended).total_seconds() >= wait
+
     def landing_time_enabled(self) -> bool:
         if ScheduleType.TIME != self.schedule_type:
             return False
@@ -768,7 +842,16 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
         ]:
             return False
 
-        return (self.settings or {}).get('landing_time_enabled', False)
+        # Read as get_settings reads it: a quoted "false" was true here, and the trigger ran
+        # by landing time (L-265). Called outside the scheduler's per-trigger try, so a value
+        # that is neither reads as false; the sync and the API refuse it.
+        from mage_ai.shared.flags import FlagError, flag
+
+        try:
+            return flag((self.settings or {}).get('landing_time_enabled'), False,
+                        'The landing_time_enabled setting')
+        except FlagError:
+            return False
 
     def recently_completed_pipeline_runs(
         self,
@@ -853,7 +936,7 @@ class PipelineScheduleOccurrence(BaseModel):
     """
 
     pipeline_schedule_id = Column(Integer, nullable=False)
-    execution_date = Column(DateTime(timezone=True), nullable=False)
+    execution_date = Column(Time, nullable=False)
     pipeline_run_id = Column(Integer, nullable=True)
     # host:pid of the scheduler that took it.
     claimed_by = Column(String(255), nullable=True)
@@ -895,14 +978,14 @@ class PipelineRun(PipelineRunProjectPlatformMixin, BaseModel):
 
     pipeline_schedule_id = Column(Integer, ForeignKey('pipeline_schedule.id'), index=True)
     pipeline_uuid = Column(String(255), index=True)
-    execution_date = Column(DateTime(timezone=True), index=True)
+    execution_date = Column(Time, index=True)
     status = Column(
         Enum(PipelineRunStatus, validate_strings=True),
         default=PipelineRunStatus.INITIAL,
         index=True,
     )
-    started_at = Column(DateTime(timezone=True))
-    completed_at = Column(DateTime(timezone=True))
+    started_at = Column(Time)
+    completed_at = Column(Time)
     variables = Column(JSON)
     passed_sla = Column(Boolean, default=False)
     event_variables = Column(JSON)
@@ -1963,9 +2046,9 @@ class BlockRun(BlockRunProjectPlatformMixin, BaseModel):
     status = Column(Enum(BlockRunStatus, validate_strings=True), default=BlockRunStatus.INITIAL)
     # When the scheduler handed it to a worker (run_timeline.py); None for block runs a
     # fused stage claimed, which start without a queue.
-    queued_at = Column(DateTime(timezone=True))
-    started_at = Column(DateTime(timezone=True))
-    completed_at = Column(DateTime(timezone=True), index=True)
+    queued_at = Column(Time)
+    started_at = Column(Time)
+    completed_at = Column(Time, index=True)
     metrics = Column(JSON)
     # Incremented by each claim of the block run by a worker (fusion.claim_block_run).
     # The worker's status writes apply only while the attempt is still its own.
@@ -2177,8 +2260,8 @@ class GenericJob(BaseModel):
     status = Column(Enum(JobStatus, validate_strings=True), default=JobStatus.INITIAL, index=True)
     payload = Column(JSON)  # Job-specific data (e.g., pipeline_run_id)
     extra_metadata = Column(JSON)  # Additional metadata for the job
-    started_at = Column(DateTime(timezone=True))
-    completed_at = Column(DateTime(timezone=True))
+    started_at = Column(Time)
+    completed_at = Column(Time)
     repo_path = Column(String(255))
 
     @classproperty
@@ -2387,10 +2470,10 @@ class Backfill(BaseModel):
         CANCELLED = 'cancelled'
 
     block_uuid = Column(String(255), default=None)
-    completed_at = Column(DateTime(timezone=True), default=None)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    end_datetime = Column(DateTime(timezone=True), default=None)
-    failed_at = Column(DateTime(timezone=True), default=None)
+    completed_at = Column(Time, default=None)
+    created_at = Column(Time, default=utc_now, server_default=func.now())
+    end_datetime = Column(Time, default=None)
+    failed_at = Column(Time, default=None)
     interval_type = Column(Enum(IntervalType, validate_strings=True), default=None)
     interval_units = Column(Integer, default=None)
     metrics = Column(JSON)
@@ -2399,10 +2482,10 @@ class Backfill(BaseModel):
     pipeline_schedule_id = Column(Integer, ForeignKey('pipeline_schedule.id'))
     pipeline_uuid = Column(String(255))
     settings = Column(JSON, default=None)
-    start_datetime = Column(DateTime(timezone=True), default=None)
-    started_at = Column(DateTime(timezone=True), default=None)
+    start_datetime = Column(Time, default=None)
+    started_at = Column(Time, default=None)
     status = Column(Enum(Status, validate_strings=True), default=None)
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    updated_at = Column(Time, default=utc_now, server_default=func.now(), onupdate=utc_now)
     variables = Column(JSON, default=None)
 
     pipeline_runs = relationship('PipelineRun', back_populates='backfill')

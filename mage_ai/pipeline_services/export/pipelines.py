@@ -457,7 +457,12 @@ def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
     by_name: Dict[str, Dict] = {}
     try:
         configs = get_trigger_configs_by_name(pipeline.uuid)
-        for trigger in build_triggers(list(configs.values()), pipeline.uuid):
+        unreadable = []
+        built = build_triggers(list(configs.values()), pipeline.uuid, problems=unreadable)
+        # An entry that could not be read was left out of the service without a word.
+        for _, message in unreadable:
+            notes.append(f'{message}; it is not exported.')
+        for trigger in built:
             by_name[trigger.name] = dict(
                 origin='triggers.yaml',
                 schedule_type=str(getattr(trigger.schedule_type, 'value', trigger.schedule_type)),

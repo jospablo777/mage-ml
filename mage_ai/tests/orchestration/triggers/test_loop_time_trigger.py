@@ -28,6 +28,22 @@ class LoopTimeTriggerTests(TestCase):
         mock_schedule_all.assert_called_once()
         mock_check_sla.assert_called_once()
 
+    @patch('mage_ai.orchestration.triggers.time_trigger.check_reports')
+    @patch('mage_ai.orchestration.triggers.time_trigger.check_datasets')
+    @patch('mage_ai.orchestration.triggers.time_trigger.check_sla')
+    @patch('mage_ai.orchestration.triggers.time_trigger.schedule_all')
+    def test_a_step_that_fails_does_not_stop_the_others(self, *steps):
+        """L-254: an error in one step ended the scheduler process, and the steps after
+        it never ran."""
+        schedule_all, check_sla, check_datasets, check_reports = steps
+        check_sla.side_effect = TypeError('unsupported type for timedelta seconds')
+        check_sla.__name__ = 'check_sla'
+        with self.assertLogs('mage_ai.orchestration.triggers.time_trigger') as logs:
+            LoopTimeTrigger().run()
+        for step in steps:
+            step.assert_called_once()
+        self.assertIn('The scheduler step check_sla failed', logs.output[0])
+
     def wait(self, finished_at=None, due=None, wakeups='on'):
         """
         Waits from a run at 100 s; a job finishes at finished_at; a trigger is due in `due`

@@ -1,9 +1,10 @@
 import hmac
 import json
+from datetime import datetime
 
 from mage_ai.api.errors import ApiError
 from mage_ai.data_preparation.models.pipeline import Pipeline
-from mage_ai.data_preparation.models.triggers import ScheduleType
+from mage_ai.data_preparation.models.triggers import ScheduleStatus, ScheduleType
 from mage_ai.orchestration.db import safe_db_query
 from mage_ai.orchestration.db.models.schedules import PipelineRun, PipelineSchedule
 from mage_ai.orchestration.triggers.utils import (
@@ -46,6 +47,18 @@ class ApiTriggerPipelineHandler(BaseHandler):
             raise UnauthenticatedRequestException(
                 f'Invalid token for pipeline schedule ID {pipeline_schedule_id}.',
             )
+        # A trigger turned off kept starting runs for any caller with its token, though the
+        # docs say a disabled trigger does not run (L-260). One never enabled (the UI makes
+        # API triggers inactive until enabled) is still called, as before.
+        if (
+            pipeline_schedule.status != ScheduleStatus.ACTIVE
+            and pipeline_schedule.last_enabled_at is not None
+        ):
+            raise ApiError(dict(
+                ApiError.UNAUTHORIZED_ACCESS,
+                message=f'The API trigger {pipeline_schedule.name!r} is disabled: enable it '
+                        'to start runs.',
+            ))
 
         payload = {}
         if self.request.body:
@@ -75,6 +88,21 @@ class ApiTriggerPipelineHandler(BaseHandler):
                 payload['event_variables'] = dict(body=body)
         if 'variables' not in payload:
             payload['variables'] = {}
+        execution_date = payload.get('execution_date')
+        if execution_date is not None:
+            # Unchecked, it failed in datetime.fromisoformat when the run was made: the
+            # caller got a 500 (L-262).
+            try:
+                if not isinstance(execution_date, str):
+                    raise ValueError
+                datetime.fromisoformat(execution_date.strip())
+            except ValueError:
+                raise ApiError(dict(
+                    ApiError.RESOURCE_INVALID,
+                    message=f'execution_date {execution_date!r} is not a date and time, '
+                            'such as 2026-01-01T06:00:00Z.',
+                ))
+            payload['execution_date'] = execution_date.strip()
 
         pipeline = Pipeline.get(
             pipeline_schedule.pipeline_uuid, repo_path=pipeline_schedule.repo_path

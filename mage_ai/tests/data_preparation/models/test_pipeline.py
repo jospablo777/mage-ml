@@ -647,11 +647,19 @@ class PipelineTest(AsyncDBTestCase):
             schedule_interval='@hourly', status='active', repo_path=self.repo_path,
         )
 
+        # L-270: one saved without repo_path (older versions) is the scheduler's too.
+        unplaced = PipelineSchedule.create(
+            name='daily', pipeline_uuid=pipeline.uuid, schedule_type='time',
+            schedule_interval='@daily', status='active', repo_path=None,
+        )
+
         pipeline.delete()
 
         deleted.refresh()
         kept.refresh()
+        unplaced.refresh()
         self.assertEqual(deleted.status, 'inactive')
+        self.assertEqual(unplaced.status, 'inactive')
         self.assertEqual(kept.status, 'active')
 
     async def test_duplicate_standard_pipeline(self):

@@ -166,6 +166,26 @@ def start_followers(pipeline_run, status: str) -> List:
 
 
 def _start_followers(pipeline_run, status: str) -> List:
+    started = []
+    schedules = _active_after_run_schedules()
+    for schedule in schedules:
+        # Each trigger on its own: one whose pipeline is gone, or whose settings cannot be
+        # read, stopped the other followers of this run (L-264).
+        try:
+            run = _start_follower(schedule, schedules, pipeline_run, status)
+        except Exception:
+            _logger().exception(
+                f'Trigger {schedule.name} of {schedule.pipeline_uuid} started no run after '
+                f'pipeline run {pipeline_run.id}.'
+            )
+            continue
+        if run is not None:
+            started.append(run)
+    return started
+
+
+def _start_follower(schedule, schedules, pipeline_run, status: str):
+    """The run this after-run trigger starts after pipeline_run, or None."""
     from sqlalchemy import desc
 
     from mage_ai.data_preparation.models.pipeline import Pipeline
@@ -173,62 +193,59 @@ def _start_followers(pipeline_run, status: str) -> List:
     from mage_ai.orchestration.triggers.utils import create_and_start_pipeline_run
     from mage_ai.settings.repo import get_repo_path
 
-    started = []
-    schedules = _active_after_run_schedules()
-    for schedule in schedules:
-        if not follows(schedule.settings, pipeline_run.pipeline_uuid, status):
-            continue
-        if not _runs_in_this_env(schedule):
-            continue
-        # Triggers saved straight in triggers.yaml skip the API's checks; a loop must not
-        # start runs without end.
-        loop = trigger_problems(
-            schedule.pipeline_uuid,
-            schedule.settings,
-            [(s.pipeline_uuid, s.settings) for s in schedules if s.id != schedule.id],
+    if not follows(schedule.settings, pipeline_run.pipeline_uuid, status):
+        return None
+    if not _runs_in_this_env(schedule):
+        return None
+    # Triggers saved straight in triggers.yaml skip the API's checks; a loop must not
+    # start runs without end.
+    loop = trigger_problems(
+        schedule.pipeline_uuid,
+        schedule.settings,
+        [(s.pipeline_uuid, s.settings) for s in schedules if s.id != schedule.id],
+    )
+    if loop:
+        _logger().error(f'Trigger {schedule.name} of {schedule.pipeline_uuid}: {loop[0]}')
+        return None
+    recent = (
+        PipelineRun.query.filter(PipelineRun.pipeline_schedule_id == schedule.id)
+        .order_by(desc(PipelineRun.id))
+        .limit(RECENT_RUNS)
+        .all()
+    )
+    if any(
+        (r.variables or {}).get('upstream_pipeline_run_id') == pipeline_run.id
+        for r in recent
+    ):
+        return None
+    # Read as get_settings reads it: a quoted "false" was true here (L-263).
+    if schedule.get_settings().skip_if_previous_running and any(
+        r.status in (
+            PipelineRun.PipelineRunStatus.INITIAL,
+            PipelineRun.PipelineRunStatus.RUNNING,
         )
-        if loop:
-            _logger().error(f'Trigger {schedule.name} of {schedule.pipeline_uuid}: {loop[0]}')
-            continue
-        recent = (
-            PipelineRun.query.filter(PipelineRun.pipeline_schedule_id == schedule.id)
-            .order_by(desc(PipelineRun.id))
-            .limit(RECENT_RUNS)
-            .all()
-        )
-        if any(
-            (r.variables or {}).get('upstream_pipeline_run_id') == pipeline_run.id
-            for r in recent
-        ):
-            continue
-        if (schedule.settings or {}).get('skip_if_previous_running') and any(
-            r.status in (
-                PipelineRun.PipelineRunStatus.INITIAL,
-                PipelineRun.PipelineRunStatus.RUNNING,
-            )
-            for r in recent
-        ):
-            _logger().info(
-                f'Trigger {schedule.name} of {schedule.pipeline_uuid} started no run after '
-                f'pipeline run {pipeline_run.id}: a run of it is still going.'
-            )
-            continue
-        pipeline = Pipeline.get(
-            schedule.pipeline_uuid, repo_path=schedule.repo_path or get_repo_path(),
-        )
-        run = create_and_start_pipeline_run(
-            pipeline,
-            schedule,
-            dict(variables=dict(
-                upstream_pipeline=pipeline_run.pipeline_uuid,
-                upstream_pipeline_run_id=pipeline_run.id,
-                upstream_status=status,
-            )),
-            should_schedule=False,
-        )
+        for r in recent
+    ):
         _logger().info(
-            f'Pipeline run {pipeline_run.id} of {pipeline_run.pipeline_uuid} {status}; '
-            f'trigger {schedule.name} created run {run.id} of {schedule.pipeline_uuid}.'
+            f'Trigger {schedule.name} of {schedule.pipeline_uuid} started no run after '
+            f'pipeline run {pipeline_run.id}: a run of it is still going.'
         )
-        started.append(run)
-    return started
+        return None
+    pipeline = Pipeline.get(
+        schedule.pipeline_uuid, repo_path=schedule.repo_path or get_repo_path(),
+    )
+    run = create_and_start_pipeline_run(
+        pipeline,
+        schedule,
+        dict(variables=dict(
+            upstream_pipeline=pipeline_run.pipeline_uuid,
+            upstream_pipeline_run_id=pipeline_run.id,
+            upstream_status=status,
+        )),
+        should_schedule=False,
+    )
+    _logger().info(
+        f'Pipeline run {pipeline_run.id} of {pipeline_run.pipeline_uuid} {status}; '
+        f'trigger {schedule.name} created run {run.id} of {schedule.pipeline_uuid}.'
+    )
+    return run

@@ -1,8 +1,10 @@
+import copy
+import logging
 import os
 import time
 import traceback
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Dict, List, Optional
 
 import yaml
@@ -18,6 +20,8 @@ from mage_ai.shared.io import safe_write
 from mage_ai.shared.yaml import load_yaml
 
 TRIGGER_FILE_NAME = 'triggers.yaml'
+
+logger = logging.getLogger(__name__)
 
 
 class ScheduleStatus(StrEnum):
@@ -53,6 +57,27 @@ class ScheduleInterval(StrEnum):
 # SettingsConfig's true/false settings.
 FLAG_SETTINGS = ('skip_if_previous_running', 'allow_blocks_to_fail',
                  'create_initial_pipeline_run', 'landing_time_enabled')
+# The statuses a run that exceeds its trigger's timeout may get.
+TIMEOUT_STATUSES = ('failed', 'cancelled')
+
+
+class SettingError(ValueError):
+    """A trigger setting's value the scheduler cannot use."""
+
+
+def whole_number(value, name: str, unit: str = ''):
+    """A setting's whole number: text of digits too; '' (a cleared field) is no value."""
+    if isinstance(value, str):
+        value = value.strip()
+        if value == '':
+            return None
+        if value.isdigit():
+            return int(value)
+    elif isinstance(value, float) and value.is_integer() and value >= 0:
+        return int(value)
+    elif isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    raise SettingError(f'The {name} setting must be a whole number{unit}, not {value!r}.')
 
 
 @dataclass
@@ -78,9 +103,26 @@ class SettingsConfig(BaseConfig):
         from mage_ai.shared.flags import flag
 
         config = dict(config or {})
+        # The editor's mark of a trigger with an invalid cron, not a setting.
+        config.pop('invalid_schedule_interval', None)
         for name in FLAG_SETTINGS:
             if name in config:
                 config[name] = flag(config[name], False, f'The {name} setting')
+        # A timeout of '10m' failed int() where the scheduler checks it, and the error was
+        # swallowed: the run never timed out (L-257). A timeout_status that is not a run
+        # status failed the run's update when it timed out (L-259).
+        for name, unit in (('timeout', ' of seconds'), ('pipeline_run_limit', '')):
+            if config.get(name) is not None:
+                config[name] = whole_number(config[name], name, unit)
+        status = config.get('timeout_status')
+        if isinstance(status, str) and status.strip() == '':
+            config['timeout_status'] = None
+        elif status is not None:
+            if str(status).strip().lower() not in TIMEOUT_STATUSES:
+                raise SettingError(
+                    f'The timeout_status setting must be {" or ".join(TIMEOUT_STATUSES)}, '
+                    f'not {status!r}.')
+            config['timeout_status'] = str(status).strip().lower()
         return config
 
 
@@ -143,6 +185,62 @@ class Trigger(BaseConfig):
             status=self.status.value if self.status else self.status,
             variables=self.variables,
         )
+
+
+class TriggerError(ValueError):
+    """A trigger the scheduler cannot run as written, named with its pipeline."""
+
+
+def check_trigger(trigger: Trigger) -> Trigger:
+    """
+    Raises TriggerError, naming the trigger and the value, for what the database or the
+    scheduler would refuse: one such trigger failed the sync of every pipeline's triggers
+    (L-249). sla as text of digits becomes a number, start_time as ISO text or a date a
+    date and time.
+    """
+    def refuse(problem: str):
+        raise TriggerError(
+            f'Trigger {trigger.name!r} of pipeline {trigger.pipeline_uuid!r}: {problem}')
+
+    if (
+        trigger.schedule_type == ScheduleType.TIME
+        and trigger.schedule_interval
+        and trigger.schedule_interval not in [e.value for e in ScheduleInterval]
+        and not croniter.is_valid(trigger.schedule_interval)
+    ):
+        refuse(f'schedule_interval {trigger.schedule_interval!r} is not a cron expression '
+               f'(five fields, such as "0 6 * * *") or one of '
+               f'{", ".join(e.value for e in ScheduleInterval)}.')
+    start_time = trigger.start_time
+    if isinstance(start_time, str):
+        try:
+            start_time = datetime.fromisoformat(start_time.strip().replace('Z', '+00:00'))
+        except ValueError:
+            pass
+    elif isinstance(start_time, date) and not isinstance(start_time, datetime):
+        start_time = datetime(start_time.year, start_time.month, start_time.day)
+    if start_time is not None and not isinstance(start_time, datetime):
+        refuse(f'start_time {trigger.start_time!r} is not a date and time, such as '
+               '2026-01-01 06:00:00.')
+    trigger.start_time = start_time
+    sla = trigger.sla
+    if isinstance(sla, str) and sla.strip().isdigit():
+        sla = int(sla.strip())
+    if sla is not None and (isinstance(sla, bool) or not isinstance(sla, int) or sla < 0):
+        refuse(f'sla {trigger.sla!r} must be a number of seconds.')
+    trigger.sla = sla
+    if trigger.variables is not None and not isinstance(trigger.variables, dict):
+        refuse(f'variables must be a mapping of names to values, not {trigger.variables!r}.')
+    if trigger.settings is not None and not isinstance(trigger.settings, dict):
+        refuse(f'settings must be a mapping of names to values, not {trigger.settings!r}.')
+    try:
+        SettingsConfig.load(config=trigger.settings or {})
+    except TypeError as error:
+        known = ', '.join(SettingsConfig.__annotations__)
+        refuse(f'settings: {error}. Known settings: {known}.')
+    except ValueError as error:
+        refuse(str(error))
+    return trigger
 
 
 """
@@ -238,23 +336,42 @@ def get_triggers_by_pipeline_with_cache(
             pipeline_uuid,
             repo_path=repo_path,
         )
+        problems = []
         triggers = load_trigger_configs(
             content,
             pipeline_uuid=pipeline_uuid,
             repo_path=repo_path,
+            problems=problems,
         )
         # Update the cache with the new triggers and their update time
         triggers_cache[trigger_file_path] = {
             'updated_at': trigger_file_updated_at,
+            'problems': problems,
             'triggers': triggers,
             'signature': signature,
             'stable': time.time_ns() - stat.st_mtime_ns > CACHE_SETTLE_NS,
         }
-    except Exception:
+    except Exception as error:
         traceback.print_exc()
         triggers = []
+        # Kept like a read, so a file that cannot be read is reported once per change, not
+        # on every pass; the sync leaves its triggers paused (L-255).
+        triggers_cache[trigger_file_path] = {
+            'error': str(error) or error.__class__.__name__,
+            'problems': [],
+            'signature': signature,
+            'stable': time.time_ns() - stat.st_mtime_ns > CACHE_SETTLE_NS,
+            'triggers': triggers,
+            'updated_at': trigger_file_updated_at,
+        }
 
     return triggers, False
+
+
+def trigger_file_error(pipeline_uuid: str, repo_path: str = None) -> Optional[str]:
+    """Why the pipeline's triggers.yaml, as last read, could not be read at all."""
+    path = get_triggers_file_path(pipeline_uuid, repo_path=repo_path)
+    return (triggers_cache.get(path) or {}).get('error')
 
 
 def get_triggers_by_pipeline(
@@ -282,7 +399,9 @@ def build_triggers(
     pipeline_uuid: str = None,
     raise_exception: bool = False,
     repo_path: str = None,
+    problems: List = None,
 ) -> List[Trigger]:
+    """problems, when given, gets (name, message) for each entry that cannot be read."""
     triggers = []
     for trigger_config in trigger_configs:
         if pipeline_uuid:
@@ -291,6 +410,9 @@ def build_triggers(
             trigger = Trigger.load(config=trigger_config)
             if trigger.repo_path is None:
                 trigger.repo_path = repo_path
+            if raise_exception:
+                # A file saved in the editor: refused as the scheduler would refuse it.
+                check_trigger(copy.copy(trigger))
 
             # Add flag to settings so frontend can detect triggers with invalid cron expressions
             if not trigger.has_valid_schedule_interval:
@@ -298,6 +420,16 @@ def build_triggers(
                     trigger.settings = dict()
                 trigger.settings['invalid_schedule_interval'] = True
 
+            if raise_exception:
+                # Two entries of one name for the same environment (L-252).
+                for other in triggers:
+                    if other.name == trigger.name and (
+                        not other.envs or not trigger.envs
+                        or set(other.envs) & set(trigger.envs)
+                    ):
+                        raise TriggerError(
+                            f'Trigger {trigger.name!r} of pipeline {pipeline_uuid!r} is '
+                            'defined twice for the same environment.')
             triggers.append(trigger)
         except Exception as e:
             if raise_exception:
@@ -307,6 +439,14 @@ def build_triggers(
             else:
                 print(f'Failed to parse trigger config for pipeline {pipeline_uuid}')
                 traceback.print_exc()
+                if problems is not None:
+                    name = trigger_config.get('name') if isinstance(trigger_config, dict) \
+                        else None
+                    reason = str(e).rstrip()
+                    if not reason.endswith('.'):
+                        reason += '.'
+                    problems.append((name, f'Trigger {name!r} of pipeline {pipeline_uuid!r} '
+                                           f'cannot be read: {reason}'))
     return triggers
 
 
@@ -316,6 +456,7 @@ def load_trigger_configs(
     repo_path: str = None,
     raise_exception: bool = False,
     user=None,
+    problems: List = None,
 ) -> List[Trigger]:
     yaml_config = load_yaml(content) or {}
     trigger_configs = yaml_config.get('triggers') or {}
@@ -325,7 +466,15 @@ def load_trigger_configs(
         pipeline_uuid,
         raise_exception,
         repo_path=repo_path or get_repo_path(),
+        problems=problems,
     )
+
+
+def trigger_file_problems(pipeline_uuid: str, repo_path: str = None) -> List:
+    """(name, message) of each entry of the pipeline's triggers.yaml, as last read, that
+    could not be read as a trigger."""
+    path = get_triggers_file_path(pipeline_uuid, repo_path=repo_path)
+    return list((triggers_cache.get(path) or {}).get('problems') or [])
 
 
 def add_or_update_trigger_for_pipeline_and_persist(
@@ -334,27 +483,43 @@ def add_or_update_trigger_for_pipeline_and_persist(
     update_only_if_exists: bool = False,
     old_trigger_name: str = None,
 ) -> Dict:
-    trigger_configs_by_name = get_trigger_configs_by_name(pipeline_uuid)
+    """
+    Writes the trigger into the pipeline's triggers.yaml, in the place of its entry, and
+    leaves the other entries as they are. The file was rebuilt from a dict by name, which
+    merged two entries of one name into the last: the scheduler's own write-back of
+    last_enabled_at turned a duplicate it refused into a trigger it then ran (L-273). A
+    name the file has more than once is not written: which entry is meant is not known.
+    """
+    yaml_config = load_triggers_file_data(pipeline_uuid)
+    if not isinstance(yaml_config, dict):
+        yaml_config = {}
+    configs = list(yaml_config.get('triggers') or [])
 
-    """
-    The Trigger class has an "envs" attribute that the PipelineSchedule class does not
-    have, so we need to set "envs" on the updated trigger if it already exists.
-    Otherwise, it will get overwritten when updating the trigger in code.
-    """
+    # The Trigger class has an "envs" attribute that the PipelineSchedule class does not
+    # have: an existing entry keeps its envs.
     trigger_name = trigger.name if old_trigger_name is None else old_trigger_name
-    existing_trigger = trigger_configs_by_name.get(trigger_name)
-    if existing_trigger is not None:
-        trigger.envs = existing_trigger.get('envs', [])
+    matches = [
+        index for index, config in enumerate(configs)
+        if isinstance(config, dict) and config.get('name') == trigger_name
+    ]
+    if len(matches) > 1:
+        raise TriggerError(
+            f'Trigger {trigger_name!r} of pipeline {pipeline_uuid!r} is defined '
+            f'{len(matches)} times in triggers.yaml: it is not written there.')
+    if matches:
+        trigger.envs = configs[matches[0]].get('envs', [])
+        configs[matches[0]] = trigger.to_dict()
     elif update_only_if_exists:
         return None
+    else:
+        configs.append(trigger.to_dict())
 
-    trigger_configs_by_name[trigger_name] = trigger.to_dict()
-    yaml_config = dict(triggers=list(trigger_configs_by_name.values()))
+    yaml_config['triggers'] = configs
     content = yaml.safe_dump(yaml_config)
     trigger_file_path = get_triggers_file_path(pipeline_uuid)
     safe_write(trigger_file_path, content)
 
-    return trigger_configs_by_name
+    return index_by(lambda config: config.get('name'), configs)
 
 
 def update_triggers_for_pipeline_and_persist(

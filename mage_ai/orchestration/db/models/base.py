@@ -1,16 +1,40 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict
 
-from sqlalchemy import Column, DateTime, Integer
+from sqlalchemy import Column, DateTime, Integer, TypeDecorator
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import declarative_base, declared_attr
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.collections import InstrumentedList
 from sqlalchemy.sql import func
 
 from mage_ai.orchestration.db import db_connection, safe_db_query
+from mage_ai.shared.dates import utc_now
 from mage_ai.shared.strings import camel_to_snake_case
 
 Base = declarative_base()
+
+class Time(TypeDecorator):
+    """
+    MageML's times. DATETIME keeps whole seconds on MySQL and MariaDB: a run's started_at
+    of 13:21:16.219427 was stored as 13:21:16 (L-238); the migration 41bd447afeb3 changes
+    the columns of a database there to DATETIME(6). A time with a UTC offset is stored as
+    its UTC time: SQLite and MySQL drop the offset without converting, so a trigger's
+    start_time of 08:00-06:00 was read as 08:00 UTC, six hours early (L-253).
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name in ('mysql', 'mariadb'):
+            return dialect.type_descriptor(mysql.DATETIME(fsp=6, timezone=True))
+        return dialect.type_descriptor(DateTime(timezone=True))
+
+    def process_bind_param(self, value, dialect):
+        if isinstance(value, datetime) and value.tzinfo is not None:
+            return value.astimezone(timezone.utc)
+        return value
 
 
 class classproperty(property):
@@ -42,11 +66,15 @@ class BaseModel(Base):
         primary_key=True,
         autoincrement=True,
     )
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # From MageML's clock in UTC, as its other times. The database's now() is the server's
+    # local time on MySQL, MariaDB and SQL Server, and whole seconds on MariaDB (L-272); it
+    # stays the default of rows written without the models.
+    created_at = Column(Time, default=utc_now, server_default=func.now())
     updated_at = Column(
-        DateTime(timezone=True),
+        Time,
+        default=utc_now,
         server_default=func.now(),
-        onupdate=func.now(),
+        onupdate=utc_now,
     )
 
     @classmethod

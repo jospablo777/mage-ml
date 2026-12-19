@@ -116,3 +116,28 @@ def times(row):
             value = value.astimezone(timezone.utc).replace(tzinfo=None)
         found.append(value)
     return tuple(found)
+
+
+def test_a_run_on_a_server_in_another_time_zone_has_utc_times(tmp_path, empty_database):
+    """L-253, L-261, L-272 on PostgreSQL: on a server set to America/Chicago, a run's
+    created_at (the database's default before), started_at and execution_date are one
+    instant apart at most minutes, read back in UTC."""
+    from datetime import timedelta
+
+    admin = create_engine(empty_database, isolation_level='AUTOCOMMIT')
+    with admin.connect() as connection:
+        name = connection.execute(text('SELECT current_database()')).scalar()
+        connection.execute(text(f"ALTER DATABASE {name} SET timezone TO 'America/Chicago'"))
+    admin.dispose()
+    assert mage(tmp_path, empty_database, 'init', 'shop').returncode == 0
+    ran = mage(tmp_path, empty_database, 'run', 'shop', 'example_pipeline')
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+
+    engine = create_engine(empty_database)
+    with engine.connect() as connection:
+        created, started, executed = times(connection.execute(text(
+            'SELECT created_at, started_at, execution_date FROM pipeline_run')).one())
+    engine.dispose()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    for value in (created, started, executed):
+        assert abs(now - value) < timedelta(minutes=10), (created, started, executed, now)

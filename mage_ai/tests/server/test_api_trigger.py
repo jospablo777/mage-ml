@@ -5,7 +5,7 @@ from unittest.mock import patch
 import tornado.web
 from tornado.testing import AsyncHTTPTestCase
 
-from mage_ai.data_preparation.models.triggers import ScheduleType
+from mage_ai.data_preparation.models.triggers import ScheduleStatus, ScheduleType
 from mage_ai.server.api.triggers import ApiTriggerPipelineHandler
 
 
@@ -16,11 +16,13 @@ class ApiTriggerBodyTest(AsyncHTTPTestCase):
              ApiTriggerPipelineHandler),
         ])
 
-    def trigger(self, body, token='secret', skip=False, running=0, pipeline=None):
+    def trigger(self, body, token='secret', skip=False, running=0, pipeline=None,
+                status=ScheduleStatus.ACTIVE, last_enabled_at='2026-01-01'):
         from mage_ai.data_preparation.models.triggers import SettingsConfig
 
         schedule = SimpleNamespace(
             schedule_type=ScheduleType.API, token='secret', pipeline_uuid='p', repo_path='r',
+            name='hook', status=status, last_enabled_at=last_enabled_at,
             get_settings=lambda: SettingsConfig(skip_if_previous_running=skip),
             running_pipeline_run_count=running, initial_pipeline_runs=[], variables=None,
         )
@@ -52,6 +54,30 @@ class ApiTriggerBodyTest(AsyncHTTPTestCase):
         _, _, payload = self.trigger('{}', skip=True, running=0)
         self.assertIsNotNone(payload)
         self.assertFalse(self.cancelled)
+
+    def test_a_disabled_trigger_starts_no_run(self):
+        """L-260: a trigger turned off kept starting runs for a caller with its token."""
+        _, answer, payload = self.trigger('{}', status=ScheduleStatus.INACTIVE)
+        self.assertIsNone(payload)
+        self.assertEqual(answer['error']['code'], 403, answer)
+        self.assertIn("The API trigger 'hook' is disabled", answer['error']['message'])
+
+        # Never enabled: the UI makes API triggers inactive until enabled; still called.
+        _, _, payload = self.trigger('{}', status=ScheduleStatus.INACTIVE, last_enabled_at=None)
+        self.assertIsNotNone(payload)
+
+    def test_an_execution_date_that_is_not_a_date_is_refused(self):
+        """L-262: it reached datetime.fromisoformat when the run was made, and the caller
+        got a 500 with a traceback in the server log."""
+        for value in ('yesterday', 12, '2026-13-01'):
+            _, answer, payload = self.trigger(json.dumps(
+                {'pipeline_run': {'execution_date': value}}))
+            self.assertEqual(answer.get('error', {}).get('code'), 400, answer)
+            self.assertIn('execution_date', answer['error']['message'])
+            self.assertIsNone(payload)
+        _, answer, payload = self.trigger(json.dumps(
+            {'pipeline_run': {'execution_date': '2026-01-01T06:00:00-06:00'}}))
+        self.assertNotIn('error', answer)
 
     def test_an_array_body_reaches_blocks_as_body(self):
         """A list body, as HubSpot webhooks send, failed with a 500 (upstream #5414)."""

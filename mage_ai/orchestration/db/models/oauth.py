@@ -5,7 +5,6 @@ from sqlalchemy import (
     JSON,
     Boolean,
     Column,
-    DateTime,
     Enum,
     ForeignKey,
     Integer,
@@ -27,7 +26,7 @@ from mage_ai.data_preparation.repo_manager import get_project_uuid
 from mage_ai.orchestration.constants import Entity
 from mage_ai.orchestration.db import db_connection, safe_db_query
 from mage_ai.orchestration.db.errors import ValidationError
-from mage_ai.orchestration.db.models.base import BaseModel
+from mage_ai.orchestration.db.models.base import BaseModel, Time
 from mage_ai.shared.array import find
 from mage_ai.shared.dates import utc_now
 from mage_ai.shared.enum import IntEnum, StrEnum
@@ -942,7 +941,7 @@ class Oauth2Application(BaseModel):
 
 
 class Oauth2AccessToken(BaseModel):
-    expires = Column(DateTime(timezone=True))
+    expires = Column(Time)
     oauth2_application = relationship(Oauth2Application, back_populates='oauth2_access_tokens')
     oauth2_application_id = Column(Integer, ForeignKey('oauth2_application.id'))
     token = Column(Text, index=True, unique=True)

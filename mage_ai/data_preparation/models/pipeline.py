@@ -2568,12 +2568,23 @@ class Pipeline:
         # Its triggers stay with their runs' history, inactive: active, they kept being
         # evaluated for a pipeline that no longer exists (I-447).
         try:
-            from mage_ai.data_preparation.models.triggers import ScheduleStatus
-            from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+            from sqlalchemy import or_
 
+            from mage_ai.data_preparation.models.triggers import ScheduleStatus
+            from mage_ai.orchestration.db.models.schedules import (
+                PipelineSchedule,
+                repo_path_forms,
+            )
+
+            # As the scheduler finds them: under either form of the project's path, or with
+            # none (triggers saved before repo_path was). Only the stored form was matched,
+            # and the others stayed active: a new pipeline of the name ran them (L-270).
             PipelineSchedule.query.filter(
                 PipelineSchedule.pipeline_uuid == self.uuid,
-                PipelineSchedule.repo_path == self.repo_path,
+                or_(
+                    PipelineSchedule.repo_path.in_(repo_path_forms(self.repo_path)),
+                    PipelineSchedule.repo_path.is_(None),
+                ),
                 PipelineSchedule.status == ScheduleStatus.ACTIVE,
             ).update({PipelineSchedule.status: ScheduleStatus.INACTIVE},
                      synchronize_session=False)

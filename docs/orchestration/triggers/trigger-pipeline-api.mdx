@@ -32,6 +32,16 @@ POST http://localhost:6789/api/pipeline_schedules/3/pipeline_runs/abc123
 
 The trigger's detail page shows its full endpoint URL with the token.
 
+The token is the trigger's password. When the trigger is saved in code, its token is written
+into `triggers.yaml`, so anyone who can read the repository can call the trigger. To keep tokens
+out of the file, set the environment variable `HIDE_API_TRIGGER_TOKEN` to `true`: each instance
+then keeps its own token in its database, and the endpoint differs between instances. A token
+that has leaked is replaced by updating the trigger through the API with `rotate_token: true`.
+
+A trigger that was enabled and then disabled refuses calls with an error (code 403) and
+starts no run; enable it again to start runs. A new API trigger that was never enabled
+still starts runs when called, as in earlier versions.
+
 ---
 
 ## Request payload
