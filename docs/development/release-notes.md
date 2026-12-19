@@ -117,6 +117,30 @@
 - `mage export service` names a `triggers.yaml` entry it cannot read. It was left out of the service
   without a note (L-271).
 
+### Upgrade notes
+
+- The first start runs two migrations. On MariaDB, 41bd447afeb3 rewrites each
+  MageML table once to keep microseconds (2.2 s for a million block runs on MariaDB 11.8);
+  6cfa697ff217 adds `pipeline_schedule.in_code` on every database.
+- Check the scheduler log after the upgrade for triggers named as not synced. A
+  `triggers.yaml` entry the scheduler cannot run is now refused instead of being skipped or
+  breaking the sync: an invalid cron, an unknown `status`, `schedule_type` or setting, an
+  `sla` or `timeout` that is not a number of seconds, a `timeout_status` other than `failed`
+  or `cancelled`, or two entries of one name. If the database has that trigger, it is paused
+  until the entry is fixed. The editor and `mage triggers create --file` refuse such files.
+- A trigger removed from `triggers.yaml` after the upgrade (or renamed, or left out by its
+  `envs`) is paused. One removed before the upgrade is not known to come from the file and
+  keeps running as before: disable or delete it in the UI.
+- An API trigger that was enabled and then disabled answers calls with an error (code 403)
+  and starts no run. Enable it again where callers still use it.
+- Event triggers with "skip if the previous run is still running" now skip, with a cancelled
+  run, while their run runs.
+- A pipeline whose `concurrency_config` has a value that is not a number (or `wait` or `skip`
+  for `on_pipeline_run_limit_reached`) starts no new run until it is fixed; the scheduler log
+  names it.
+- A quoted `"false"` in `landing_time_enabled`, and in an after-run trigger's
+  `skip_if_previous_running`, now reads as false.
+
 ## MageML 0.9.5 (unreleased)
 
 ### Fixes
