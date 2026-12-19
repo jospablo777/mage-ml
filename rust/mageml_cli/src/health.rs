@@ -5,8 +5,9 @@
 //!
 //! The rules, as the docs state them:
 //! - failing: the newest finished run failed;
-//! - degraded: a run failed in the last 7 days, or an active trigger's last successful run
-//!   is older than twice its interval (hourly, daily, weekly, monthly);
+//! - degraded: a run failed in the last 7 days, an active trigger's last successful run
+//!   is older than twice its interval (hourly, daily, weekly, monthly), or an active
+//!   trigger has settings the scheduler cannot read (with no runs too);
 //! - healthy otherwise; `no_runs` when the pipeline never ran.
 
 use std::collections::BTreeMap;
@@ -303,21 +304,44 @@ fn failing_blocks(
     Ok(blocks)
 }
 
+/// The active triggers whose settings the scheduler cannot read: it fails them on every
+/// pass and says so only in its log, so they start no runs.
+fn unreadable_settings(triggers: &[Trigger]) -> Vec<String> {
+    triggers
+        .iter()
+        .filter(|t| t.status == "active")
+        .filter_map(|t| {
+            triggers::settings_problem(t.settings.as_deref()).map(|problem| {
+                format!(
+                    "Trigger {} (id {}) has settings the scheduler cannot read: {problem}",
+                    t.name.clone().unwrap_or_default(),
+                    t.id
+                )
+            })
+        })
+        .collect()
+}
+
 fn judge(rows: &[RunRow], triggers: &[Trigger], now: DateTime<Utc>) -> (String, Vec<String>) {
-    let mut reasons = Vec::new();
+    let unreadable = unreadable_settings(triggers);
     if rows.is_empty() {
-        return (
-            "no_runs".into(),
-            vec!["The pipeline has no runs in the last 30 days.".into()],
-        );
+        let mut reasons = vec!["The pipeline has no runs in the last 30 days.".to_string()];
+        if unreadable.is_empty() {
+            return ("no_runs".into(), reasons);
+        }
+        // An active trigger that cannot start runs may be why there are none.
+        reasons.extend(unreadable);
+        return ("degraded".into(), reasons);
     }
     let newest_finished = rows
         .iter()
         .find(|r| matches!(r.status.as_str(), "completed" | "failed"));
     if let Some(run) = newest_finished.filter(|r| r.status == "failed") {
-        reasons.push(format!("The newest finished run ({}) failed.", run.id));
+        let mut reasons = vec![format!("The newest finished run ({}) failed.", run.id)];
+        reasons.extend(unreadable);
         return ("failing".into(), reasons);
     }
+    let mut reasons = unreadable;
     let failed_7d = rows.iter().filter(|r| {
         r.status == "failed" && r.created.is_some_and(|c| c >= now - Duration::days(7))
     });
@@ -331,6 +355,8 @@ fn judge(rows: &[RunRow], triggers: &[Trigger], now: DateTime<Utc>) -> (String, 
     for trigger in triggers
         .iter()
         .filter(|t| t.status == "active" && t.kind == "time")
+        // Late because of its settings: said above.
+        .filter(|t| triggers::settings_problem(t.settings.as_deref()).is_none())
     {
         let Some(length) = trigger.schedule.as_deref().and_then(interval_length) else {
             continue;
@@ -569,6 +595,23 @@ pub fn next_steps(health: &Health, project: &str) -> Vec<String> {
                     "After a fix, run its failed blocks again: mage runs retry {project} {}",
                     block.run_id
                 ));
+            }
+            for trigger in health.triggers.iter().filter(|t| {
+                t.status == "active" && triggers::settings_problem(t.settings.as_deref()).is_some()
+            }) {
+                let name = trigger.name.clone().unwrap_or_default();
+                let id = trigger.id;
+                steps.push(if trigger.in_code {
+                    format!(
+                        "Fix the settings of trigger {name} (id {id}) in \
+                         {project}/pipelines/{pipeline}/triggers.yaml"
+                    )
+                } else {
+                    format!(
+                        "Fix the settings of trigger {name} (id {id}) on its page in the \
+                         editor, or with PUT /api/pipeline_schedules/{id}"
+                    )
+                });
             }
             if health.reasons.iter().any(|r| r.contains("two intervals")) {
                 steps.push(

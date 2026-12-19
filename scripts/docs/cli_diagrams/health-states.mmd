@@ -6,3 +6,5 @@ stateDiagram-v2
   failing --> degraded: the next run completes
   degraded --> healthy: 7 days without a failure
   healthy --> degraded: a trigger 2 intervals late
+  healthy --> degraded: an active trigger with settings the scheduler cannot read
+  no_runs --> degraded: an active trigger with settings the scheduler cannot read

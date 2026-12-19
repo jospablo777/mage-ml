@@ -138,6 +138,70 @@ class HealthTest(DBTestCase):
         self.assertEqual(health['state'], 'degraded')
         self.assertIn('no successful run in two intervals', health['reasons'][0])
 
+    def test_a_trigger_whose_settings_the_scheduler_cannot_read_is_degraded(self):
+        # The scheduler fails such a trigger on every pass and says so only in its log; health
+        # names it, by the rules SettingsConfig reads settings with.
+        from mage_ai.data_preparation.models.triggers import SettingsConfig
+
+        self.run_of('completed', 0.2)
+        cases = [
+            dict(timeout='10m'), dict(timeout=True), dict(timeout=1.5), dict(timeout=-5),
+            dict(pipeline_run_limit=-1), dict(pipeline_run_limit='two'),
+            dict(skip_if_previous_running='maybe'), dict(allow_blocks_to_fail=2),
+            dict(landing_time_enabled=[]), dict(create_initial_pipeline_run=1.0),
+            dict(timeout_status='done'), dict(timeout_status=5), dict(earth=1),
+            dict(earth=None), dict(timeout='600', timeout_status='Cancelled '),
+            dict(timeout=' '), dict(timeout=600.0), dict(pipeline_run_limit='2'),
+            dict(skip_if_previous_running=' Yes'), dict(allow_blocks_to_fail=0),
+            dict(landing_time_enabled='off'), dict(timeout_status=''),
+            dict(invalid_schedule_interval=True), dict(after_pipeline='p', after_status='x'),
+            dict(skip_if_previous_running=None, timeout=None), {},
+        ]
+        for settings in cases:
+            with self.subTest(settings=settings):
+                self.schedule.update(settings=settings)
+                try:
+                    SettingsConfig.load(config=dict(settings))
+                    problem = None
+                except (TypeError, ValueError) as error:
+                    problem = str(error)
+                answer = self.health('--json')
+                health = json.loads(answer.stdout)
+                if problem is None:
+                    self.assertEqual((answer.returncode, health['state']), (0, 'healthy'))
+                    continue
+                self.assertEqual((answer.returncode, health['state']), (3, 'degraded'))
+                reason = health['reasons'][0]
+                self.assertIn(f'Trigger hourly (id {self.schedule.id})', reason)
+                if 'unexpected keyword' in problem:
+                    self.assertIn("unknown setting 'earth'", reason)
+                else:
+                    self.assertIn(problem, reason)
+                text = self.health('--once').stdout
+                self.assertIn(reason, text)
+                self.assertIn(f'Fix the settings of trigger hourly (id {self.schedule.id}) on '
+                              'its page in the editor', text)
+
+    def test_a_paused_trigger_with_bad_settings_and_no_runs(self):
+        # Paused, it schedules nothing: not a reason. Active, it may be why there are no runs.
+        self.schedule.update(settings=dict(timeout='10m'), status='inactive')
+        self.assertEqual(json.loads(self.health('--json').stdout)['state'], 'no_runs')
+        self.schedule.update(status='active')
+        answer = self.health('--json')
+        health = json.loads(answer.stdout)
+        self.assertEqual((answer.returncode, health['state']), (3, 'degraded'))
+        self.assertIn('no runs in the last 30 days', health['reasons'][0])
+        self.assertIn("timeout setting must be a whole number of seconds, not '10m'",
+                      health['reasons'][1])
+        # From triggers.yaml, it is fixed there.
+        with open(os.path.join(self.repo_path, 'pipelines', self.pipeline.uuid, 'triggers.yaml'),
+                  'w', encoding='utf-8') as file:
+            file.write('triggers:\n- name: hourly\n  schedule_type: time\n'
+                       '  schedule_interval: "@hourly"\n  settings:\n    timeout: 10m\n')
+        self.assertIn(f'Fix the settings of trigger hourly (id {self.schedule.id}) in '
+                      f'{self.repo_path}/pipelines/{self.pipeline.uuid}/triggers.yaml',
+                      self.health('--once').stdout)
+
     def test_healthy_and_never_run(self):
         self.assertEqual(json.loads(self.health('--json').stdout)['state'], 'no_runs')
         self.run_of('completed', 0.2)
