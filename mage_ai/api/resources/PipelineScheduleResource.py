@@ -62,7 +62,8 @@ def check_sla(payload) -> None:
     """An sla of '10m' was saved, and the SLA check failed on it for every run (L-254)."""
     from mage_ai.data_preparation.models.triggers import SettingError, whole_number
 
-    if payload.get('sla') is None:
+    # A list or an object gets the API's own type error.
+    if payload.get('sla') is None or not isinstance(payload['sla'], (str, int, float)):
         return
     try:
         payload['sla'] = whole_number(payload['sla'], 'sla', ' of seconds')
