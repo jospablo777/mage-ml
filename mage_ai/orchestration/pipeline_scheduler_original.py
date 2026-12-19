@@ -2395,35 +2395,45 @@ def check_sla():
 
         # TODO: combine all SLA alerts in one notification
         for pipeline_run in pipeline_runs:
-            pipeline_schedule = pipeline_schedules_mapping.get(pipeline_run.pipeline_schedule_id)
-            if not pipeline_schedule:
-                continue
+            try:
+                _check_run_sla(pipeline_run, pipeline_schedules_mapping, current_time)
+            except Exception:
+                # One trigger's sla of '10m' (TypeError) stopped the check of every run and
+                # ended the scheduler pass (L-254).
+                logger.exception(f'The SLA of pipeline run {pipeline_run.id} is not checked.')
 
-            sla = pipeline_schedule.sla
-            if not sla:
-                continue
-            start_date = (
-                pipeline_run.execution_date
-                if pipeline_run.execution_date is not None
-                else pipeline_run.created_at
-            )
-            if compare(start_date + timedelta(seconds=sla), current_time) == -1:
-                # passed SLA for pipeline_run
-                pipeline = pipeline_schedule.pipeline
-                notification_sender = NotificationSender(
-                    NotificationConfig.load(
-                        config=merge_dict(
-                            pipeline.repo_config.notification_config,
-                            pipeline.notification_config,
-                        ),
-                    ),
-                )
-                notification_sender.send_pipeline_run_sla_passed_message(
-                    pipeline,
-                    pipeline_run,
-                )
 
-                pipeline_run.update(passed_sla=True)
+def _check_run_sla(pipeline_run, pipeline_schedules_mapping, current_time) -> None:
+    """One run's SLA: an alert, once, when it has passed."""
+    pipeline_schedule = pipeline_schedules_mapping.get(pipeline_run.pipeline_schedule_id)
+    if not pipeline_schedule:
+        return
+
+    sla = pipeline_schedule.sla
+    if not sla:
+        return
+    start_date = (
+        pipeline_run.execution_date
+        if pipeline_run.execution_date is not None
+        else pipeline_run.created_at
+    )
+    if compare(start_date + timedelta(seconds=sla), current_time) == -1:
+        # passed SLA for pipeline_run
+        pipeline = pipeline_schedule.pipeline
+        notification_sender = NotificationSender(
+            NotificationConfig.load(
+                config=merge_dict(
+                    pipeline.repo_config.notification_config,
+                    pipeline.notification_config,
+                ),
+            ),
+        )
+        notification_sender.send_pipeline_run_sla_passed_message(
+            pipeline,
+            pipeline_run,
+        )
+
+        pipeline_run.update(passed_sla=True)
 
 
 _datasets_checked_at = None

@@ -65,7 +65,7 @@ class SettingError(ValueError):
     """A trigger setting's value the scheduler cannot use."""
 
 
-def _whole_number(value, name: str, unit: str = ''):
+def whole_number(value, name: str, unit: str = ''):
     """A setting's whole number: text of digits too; '' (a cleared field) is no value."""
     if isinstance(value, str):
         value = value.strip()
@@ -113,7 +113,7 @@ class SettingsConfig(BaseConfig):
         # status failed the run's update when it timed out (L-259).
         for name, unit in (('timeout', ' of seconds'), ('pipeline_run_limit', '')):
             if config.get(name) is not None:
-                config[name] = _whole_number(config[name], name, unit)
+                config[name] = whole_number(config[name], name, unit)
         status = config.get('timeout_status')
         if isinstance(status, str) and status.strip() == '':
             config['timeout_status'] = None

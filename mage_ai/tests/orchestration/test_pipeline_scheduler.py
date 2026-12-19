@@ -1198,6 +1198,32 @@ class PipelineSchedulerTests(DBTestCase):
                 if c.args[1].pipeline_schedule_id == pipeline_schedule.id]
         self.assertEqual(len(mine), 1)
 
+    def test_one_triggers_bad_sla_does_not_stop_the_others(self):
+        """L-254: an sla of '10m' (saved through the API) raised TypeError in check_sla,
+        before any later run's SLA was checked."""
+        pipeline = create_pipeline_with_blocks('test bad sla', self.repo_path)
+        now = datetime.now(tz=pytz.UTC)
+        schedules = []
+        for name, sla in (('bad_sla', '10m'), ('good_sla', 600)):
+            schedule = PipelineSchedule.create(
+                name=name, pipeline_uuid=pipeline.uuid, schedule_type=ScheduleType.TIME,
+                sla=sla, status=ScheduleStatus.ACTIVE,
+            )
+            self.add_pipeline_schedule_cleanup(schedule)
+            create_pipeline_run_with_schedule(
+                execution_date=now - timedelta(seconds=601), pipeline_uuid=pipeline.uuid,
+                pipeline_schedule_id=schedule.id,
+            ).update(status=PipelineRun.PipelineRunStatus.RUNNING)
+            schedules.append(schedule)
+
+        with patch.object(
+            NotificationSender, 'send_pipeline_run_sla_passed_message'
+        ) as mock_send_message:
+            check_sla()
+        alerted = {c.args[1].pipeline_schedule_id for c in mock_send_message.call_args_list}
+        self.assertNotIn(schedules[0].id, alerted)
+        self.assertIn(schedules[1].id, alerted)
+
     @freeze_time('2023-05-01 01:20:33')
     def test_send_sla_message(self):
         pipeline = create_pipeline_with_blocks(

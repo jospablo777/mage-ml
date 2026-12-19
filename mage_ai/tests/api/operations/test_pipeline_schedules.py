@@ -55,11 +55,12 @@ class PipelineScheduleOperationTests(BaseApiTestCase):
             schedule_interval=ScheduleInterval.DAILY, schedule_type=ScheduleType.TIME,
             status=ScheduleStatus.INACTIVE,
         )
-        for settings, words in ((dict(timeout='10m'), "not '10m'"),
-                                (dict(timeout_status='warning'), "not 'warning'")):
+        for update, words in ((dict(settings=dict(timeout='10m')), "not '10m'"),
+                              (dict(settings=dict(timeout_status='warning')), "not 'warning'"),
+                              (dict(sla='10m'), "sla must be a whole number of seconds")):
             operation = self.build_update_operation(
                 pipeline_schedule.id,
-                dict(pipeline_schedule=dict(settings=settings)),
+                dict(pipeline_schedule=update),
                 user=user,
             )
             response = await operation.execute()
@@ -68,6 +69,7 @@ class PipelineScheduleOperationTests(BaseApiTestCase):
             self.assertIn(words, response['error']['message'])
         pipeline_schedule.refresh()
         self.assertIsNone(pipeline_schedule.settings)
+        self.assertIsNone(pipeline_schedule.sla)
 
     async def test_execute_create_schedule_with_tags(self):
         user = create_user(email=self.faker.email(), roles=1)
