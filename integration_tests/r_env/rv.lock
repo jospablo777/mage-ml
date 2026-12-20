@@ -4,6 +4,19 @@ version = 2
 r_version = "4.6"
 
 [[packages]]
+name = "ClickHouseHTTP"
+version = "1.1.2"
+source = { repository = "https://packagemanager.posit.co/cran/2026-10-12" }
+force_source = false
+dependencies = [
+    { name = "DBI", requirement = "(>= 0.3.0)" },
+    "httr2",
+    "jsonlite",
+    "arrow",
+    "data.table",
+]
+
+[[packages]]
 name = "DBI"
 version = "1.3.0"
 source = { repository = "https://packagemanager.posit.co/cran/2026-10-12" }

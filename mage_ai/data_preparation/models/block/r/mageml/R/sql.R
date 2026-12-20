@@ -18,7 +18,8 @@
 #' })
 #' }
 read_sql <- function(query,
-                     database = c("postgres", "mysql", "duckdb", "redshift"),
+                     database = c("postgres", "mysql", "duckdb", "redshift",
+                                  "clickhouse"),
                      profile = "default",
                      params = NULL) {
   database <- match.arg(database)
@@ -131,6 +132,8 @@ sql_values <- function(df, database) {
 #' to keep every microsecond and the years before 1000.
 #'
 #' @inheritParams db_connect
+#' @param database `"postgres"`, `"mysql"`, `"duckdb"` or `"redshift"`. For
+#'   ClickHouse, write with `db_connect("clickhouse")` and DBI.
 #' @param df A data frame.
 #' @param table The name of the table.
 #' @param schema The schema of the table. Defaults to the connection's: the

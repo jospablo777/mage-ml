@@ -19,7 +19,8 @@ write_table(
 
 \item{table}{The name of the table.}
 
-\item{database}{\code{"postgres"}, \code{"mysql"}, \code{"duckdb"} or \code{"redshift"}.}
+\item{database}{\code{"postgres"}, \code{"mysql"}, \code{"duckdb"} or \code{"redshift"}. For
+ClickHouse, write with \code{db_connect("clickhouse")} and DBI.}
 
 \item{profile}{The name of the profile in \code{io_config.yaml}. Write it as
 text in the block, so that Mage passes its settings.}

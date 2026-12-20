@@ -27,6 +27,7 @@ dependencies = [
     "jsonlite",
     "tibble",
     "DBI",
+    "ClickHouseHTTP",
     "RPostgres",
     "testthat",
     "lintr",

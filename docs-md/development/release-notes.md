@@ -16,6 +16,10 @@
 - ClickHouse: a table created from a frame keeps a time zone column's zone, such as
   `DateTime64(6, 'America/Chicago')`; it was created in UTC (CH-B2). Bytes are written as
   bytes: `FixedString` values read and exported came back as hex text (CH-B1).
+- ClickHouse in R blocks: `db_connect("clickhouse")` and `read_sql(..., database =
+  "clickhouse")` connect with the profile's `CLICKHOUSE_` settings over the HTTP port, through
+  ClickHouseHTTP (`rv add ClickHouseHTTP`). Unsigned integers read as integers: the driver's
+  default read a UInt8 of 5 as `TRUE` and a UInt16 of 70 as 1970-03-12 (CH-G1).
 - ClickHouse: `export()` writes rows by key with `unique_constraints` and
   `unique_conflict_method` (`UPDATE` or `IGNORE`), as the PostgreSQL and MySQL exporters
   do: a rerun leaves the table as it was. A table it creates is a `ReplacingMergeTree`

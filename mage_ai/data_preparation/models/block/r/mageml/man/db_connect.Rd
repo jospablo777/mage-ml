@@ -5,13 +5,14 @@
 \title{Connect to a database of io_config.yaml}
 \usage{
 db_connect(
-  database = c("postgres", "mysql", "duckdb", "redshift"),
+  database = c("postgres", "mysql", "duckdb", "redshift", "clickhouse"),
   profile = "default",
   ...
 )
 }
 \arguments{
-\item{database}{\code{"postgres"}, \code{"mysql"}, \code{"duckdb"} or \code{"redshift"}.}
+\item{database}{\code{"postgres"}, \code{"mysql"}, \code{"duckdb"}, \code{"redshift"} or
+\code{"clickhouse"}.}
 
 \item{profile}{The name of the profile in \code{io_config.yaml}. Write it as
 text in the block, so that Mage passes its settings.}
@@ -24,10 +25,16 @@ A DBI connection.
 \description{
 Opens a DBI connection with the settings of a profile in the Mage
 project's \code{io_config.yaml}. Postgres and Redshift need the RPostgres
-package, MySQL RMariaDB and DuckDB duckdb; add them to the project's R
-environment with \verb{rv add}. Close the connection with \code{\link[DBI:dbDisconnect]{DBI::dbDisconnect()}}.
+package, MySQL RMariaDB, DuckDB duckdb and ClickHouse ClickHouseHTTP; add
+them to the project's R environment with \verb{rv add}. Close the connection
+with \code{\link[DBI:dbDisconnect]{DBI::dbDisconnect()}}.
 }
 \details{
+ClickHouse connects over its HTTP port (\code{CLICKHOUSE_PORT}, 8123), with
+TLS when \code{CLICKHOUSE_INTERFACE} is \code{https}, as Python and SQL blocks do,
+and reads unsigned integers as integers (\code{convert_uint = FALSE}):
+ClickHouseHTTP's default read a UInt8 as a logical and a UInt16 as a date.
+
 DuckDB allows one writing process per database file. A DuckDB
 connection waits for another process to close the file, up to
 \code{MAGE_DUCKDB_LOCK_TIMEOUT} seconds (300), as Python and Rust blocks do.

@@ -4,7 +4,7 @@
 #' `io_config.yaml`, such as `POSTGRES_HOST`, with environment variables and
 #' secrets resolved. Mage passes the profiles whose names appear as text in
 #' the block's code, and `"default"`; settings other than those of Postgres,
-#' MySQL and DuckDB are left out.
+#' MySQL, DuckDB, Redshift and ClickHouse are left out.
 #'
 #' @param profile The name of the profile.
 #' @return A named list of settings.
@@ -78,6 +78,18 @@ db_arguments <- function(database, config) {
       )
     },
     duckdb = list(dbdir = setting("DUCKDB_DATABASE")),
+    clickhouse = {
+      port <- setting("CLICKHOUSE_PORT")
+      interface <- setting("CLICKHOUSE_INTERFACE")
+      list(
+        host = setting("CLICKHOUSE_HOST"),
+        port = if (!is.null(port)) as.integer(port),
+        user = setting("CLICKHOUSE_USERNAME"),
+        password = setting("CLICKHOUSE_PASSWORD"),
+        dbname = setting("CLICKHOUSE_DATABASE"),
+        https = if (!is.null(interface)) identical(tolower(interface), "https")
+      )
+    },
     redshift = {
       user <- setting("REDSHIFT_TEMP_CRED_USER")
       if (is.null(user) && !is.null(setting("REDSHIFT_CLUSTER_ID"))) {
@@ -105,8 +117,14 @@ db_arguments <- function(database, config) {
 #'
 #' Opens a DBI connection with the settings of a profile in the Mage
 #' project's `io_config.yaml`. Postgres and Redshift need the RPostgres
-#' package, MySQL RMariaDB and DuckDB duckdb; add them to the project's R
-#' environment with `rv add`. Close the connection with [DBI::dbDisconnect()].
+#' package, MySQL RMariaDB, DuckDB duckdb and ClickHouse ClickHouseHTTP; add
+#' them to the project's R environment with `rv add`. Close the connection
+#' with [DBI::dbDisconnect()].
+#'
+#' ClickHouse connects over its HTTP port (`CLICKHOUSE_PORT`, 8123), with
+#' TLS when `CLICKHOUSE_INTERFACE` is `https`, as Python and SQL blocks do,
+#' and reads unsigned integers as integers (`convert_uint = FALSE`):
+#' ClickHouseHTTP's default read a UInt8 as a logical and a UInt16 as a date.
 #'
 #' DuckDB allows one writing process per database file. A DuckDB
 #' connection waits for another process to close the file, up to
@@ -118,7 +136,8 @@ db_arguments <- function(database, config) {
 #' temporary credentials (`REDSHIFT_TEMP_CRED_USER`,
 #' `REDSHIFT_TEMP_CRED_PASSWORD`).
 #'
-#' @param database `"postgres"`, `"mysql"`, `"duckdb"` or `"redshift"`.
+#' @param database `"postgres"`, `"mysql"`, `"duckdb"`, `"redshift"` or
+#'   `"clickhouse"`.
 #' @param profile The name of the profile in `io_config.yaml`. Write it as
 #'   text in the block, so that Mage passes its settings.
 #' @param ... Other arguments of [DBI::dbConnect()].
@@ -132,7 +151,8 @@ db_arguments <- function(database, config) {
 #'   DBI::dbGetQuery(connection, "SELECT * FROM users")
 #' }
 #' }
-db_connect <- function(database = c("postgres", "mysql", "duckdb", "redshift"),
+db_connect <- function(database = c("postgres", "mysql", "duckdb", "redshift",
+                                    "clickhouse"),
                        profile = "default",
                        ...) {
   database <- match.arg(database)
@@ -140,15 +160,22 @@ db_connect <- function(database = c("postgres", "mysql", "duckdb", "redshift"),
     postgres = "RPostgres",
     mysql = "RMariaDB",
     duckdb = "duckdb",
-    redshift = "RPostgres"
+    redshift = "RPostgres",
+    clickhouse = "ClickHouseHTTP"
   )
   require_packages(c("DBI", drivers[[database]]))
   arguments <- db_arguments(database, io_config(profile))
+  if (database == "clickhouse" && !"convert_uint" %in% names(list(...))) {
+    # ClickHouseHTTP's default read a UInt8 of 5 as TRUE and a UInt16 of 70 as
+    # the date 1970-03-12; FALSE keeps them integers.
+    arguments$convert_uint <- FALSE
+  }
   driver <- switch(database,
     postgres = RPostgres::Postgres(),
     mysql = RMariaDB::MariaDB(),
     duckdb = duckdb::duckdb(),
-    redshift = RPostgres::Redshift()
+    redshift = RPostgres::Redshift(),
+    clickhouse = ClickHouseHTTP::ClickHouseHTTP()
   )
   connect <- function() {
     do.call(DBI::dbConnect, c(list(driver), arguments, list(...)))

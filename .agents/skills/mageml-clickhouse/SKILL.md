@@ -60,6 +60,7 @@ and upserts then converge (query with `FINAL` when you need the merged view now)
 | --- | --- | --- |
 | SQL block | `data_provider: clickhouse` | The block's table |
 | Python | `ClickHouse.with_config(config).load(query)` | `.export(df, ..., if_exists=..., overwrite_types={...})` |
+| R | `mageml::read_sql(sql, database = "clickhouse")`, or `db_connect("clickhouse")` and DBI | `DBI::dbExecute` / `DBI::dbAppendTable` on a table you created (`rv add ClickHouseHTTP`) |
 | Rust | `ClickHouse::connect()?.query(sql)?` (feature `clickhouse`), rows in Arrow | `.write(&frame, "table", WritePolicy::Append)?` |
 
 Rust reads integers (UInt64 included), decimals up to 38 digits, `DateTime64` with its zone,
@@ -92,6 +93,9 @@ every change, a `ReplacingMergeTree` per table, deletes applied, decimals exact
 - **A created table keeps the frame's time zone** (`DateTime64(6, 'America/Chicago')`); a
   fixed offset such as `-06:00` has no zone name and becomes UTC.
 - **`Date` and `DateTime` read as `Date32` and `DateTime64`** in Rust; compare by value.
+- **R reads unsigned integers as integers** (`db_connect` sets `convert_uint = FALSE`;
+  ClickHouseHTTP's default read a UInt8 of 5 as `TRUE` and a UInt16 as a date). A UInt8
+  inside an array still reads as logical, and a UInt64 past 2^53 as an inexact double.
 - **Lists and dicts become `Array` and `Map` columns** when none is null (`Array(String)`,
   `Map(String, Int64)`); a column with a null stays JSON text, since arrays and maps cannot be
   Nullable. Create the table yourself for tuples, nested structs or JSON.

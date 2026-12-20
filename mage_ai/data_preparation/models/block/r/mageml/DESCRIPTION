@@ -23,6 +23,7 @@ Imports:
     utils
 Suggests:
     blob,
+    ClickHouseHTTP,
     DBI,
     duckdb,
     RMariaDB,

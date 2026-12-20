@@ -117,3 +117,62 @@ test_that("db_connect applies DUCKDB_SETTINGS to the DuckDB connection", {
   threads <- DBI::dbGetQuery(connection, query)$t
   expect_equal(as.integer(threads), 3L)
 })
+
+test_that("ClickHouse settings become ClickHouseHTTP arguments", {
+  config <- list(
+    CLICKHOUSE_HOST = "ch", CLICKHOUSE_PORT = "8443", CLICKHOUSE_USERNAME = "u",
+    CLICKHOUSE_PASSWORD = "p", CLICKHOUSE_DATABASE = "analytics",
+    CLICKHOUSE_INTERFACE = "HTTPS"
+  )
+  expect_equal(
+    db_arguments("clickhouse", config),
+    list(host = "ch", port = 8443L, user = "u", password = "p",
+         dbname = "analytics", https = TRUE)
+  )
+  expect_equal(
+    db_arguments("clickhouse", list(CLICKHOUSE_HOST = "ch")),
+    list(host = "ch")
+  )
+})
+
+test_that("db_connect reads ClickHouse unsigned integers as integers", {
+  skip_if_not_installed("ClickHouseHTTP")
+  host <- Sys.getenv("MAGE_TEST_CLICKHOUSE_HOST")
+  skip_if(!nzchar(host), "ClickHouse is not configured")
+  state$io_config <- list(default = list(
+    CLICKHOUSE_HOST = host,
+    CLICKHOUSE_PORT = Sys.getenv("MAGE_TEST_CLICKHOUSE_PORT", "8123"),
+    CLICKHOUSE_USERNAME = Sys.getenv("MAGE_TEST_CLICKHOUSE_USER"),
+    CLICKHOUSE_PASSWORD = Sys.getenv("MAGE_TEST_CLICKHOUSE_PASSWORD"),
+    CLICKHOUSE_DATABASE = "default"
+  ))
+  withr::defer(state$io_config <- NULL)
+  connection <- db_connect("clickhouse")
+  withr::defer(DBI::dbDisconnect(connection))
+  rows <- DBI::dbGetQuery(
+    connection,
+    "SELECT toUInt8(5) AS u8, toUInt16(70) AS u16, true AS b"
+  )
+  expect_identical(rows$u8, 5L)
+  expect_identical(rows$u16, 70L)
+  expect_identical(rows$b, TRUE)
+})
+
+test_that("read_sql reads ClickHouse", {
+  skip_if_not_installed("ClickHouseHTTP")
+  host <- Sys.getenv("MAGE_TEST_CLICKHOUSE_HOST")
+  skip_if(!nzchar(host), "ClickHouse is not configured")
+  state$io_config <- list(default = list(
+    CLICKHOUSE_HOST = host,
+    CLICKHOUSE_PORT = Sys.getenv("MAGE_TEST_CLICKHOUSE_PORT", "8123"),
+    CLICKHOUSE_USERNAME = Sys.getenv("MAGE_TEST_CLICKHOUSE_USER"),
+    CLICKHOUSE_PASSWORD = Sys.getenv("MAGE_TEST_CLICKHOUSE_PASSWORD"),
+    CLICKHOUSE_DATABASE = "default"
+  ))
+  withr::defer(state$io_config <- NULL)
+  rows <- read_sql(
+    "SELECT number AS n FROM numbers(3)",
+    database = "clickhouse"
+  )
+  expect_identical(as.integer(rows$n), 0:2)
+})
