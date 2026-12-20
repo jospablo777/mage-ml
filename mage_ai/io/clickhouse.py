@@ -1,3 +1,4 @@
+import uuid
 from typing import Dict, List, Optional, Union
 
 import clickhouse_connect
@@ -251,6 +252,20 @@ class ClickHouse(BaseSQLDatabase):
         if self._engine_and_comment(database, name) == ('View', CHAIN_VIEW_COMMENT):
             self.client.command(f'DROP VIEW {self._full_name(database, name)}')
 
+    def _swap_in(self, staging: str, target: str) -> None:
+        """
+        Puts the staging table in place of the target at once and drops the old rows.
+        EXCHANGE TABLES needs an Atomic database (ClickHouse's default); elsewhere the target
+        is dropped and the staging table renamed to it.
+        """
+        try:
+            self.client.command(f'EXCHANGE TABLES {staging} AND {target}')
+        except Exception:
+            self.client.command(f'DROP TABLE IF EXISTS {target}')
+            self.client.command(f'RENAME TABLE {staging} TO {target}')
+            return
+        self.client.command(f'DROP TABLE IF EXISTS {staging}')
+
     def _column_types(self, database: str, table_name: str) -> Dict[str, str]:
         rows = self.client.query(
             'SELECT name, type FROM system.columns WHERE database = {database:String} '
@@ -301,11 +316,15 @@ class ClickHouse(BaseSQLDatabase):
         elif type(df) is list:
             df = DataFrame(df)
 
+        target_name = table_name
         full_name = self._full_name(database, table_name)
+        staging = []
 
         def __process():
+            nonlocal table_name, full_name
             table_exists = bool(self.client.command(f'EXISTS TABLE {full_name}'))
             should_create_table = not table_exists
+            replacing = None
 
             if table_exists:
                 if ExportWritePolicy.FAIL == if_exists:
@@ -314,7 +333,17 @@ class ClickHouse(BaseSQLDatabase):
                         f' exists in database {database}.',
                     )
                 elif ExportWritePolicy.REPLACE == if_exists:
-                    self.client.command(f'DROP TABLE IF EXISTS {full_name}')
+                    if create_table_statement:
+                        # The statement names the table: it is made in its place.
+                        self.client.command(f'DROP TABLE IF EXISTS {full_name}')
+                    else:
+                        # Written to a staging table, then swapped in: the table was
+                        # dropped first, so readers found none and a failed insert left it
+                        # empty (CH-B4).
+                        replacing = full_name
+                        table_name = f'{target_name}__mage_replace_{uuid.uuid4().hex[:12]}'
+                        full_name = self._full_name(database, table_name)
+                        staging.append(full_name)
                     should_create_table = True
 
             if query_string:
@@ -366,9 +395,24 @@ INSERT INTO {full_name} {columns}
                     )
                 self.client.insert_df(table=table_name, df=frame, database=database)
 
+            if replacing:
+                self._swap_in(full_name, replacing)
+
+        def __process_or_clean():
+            try:
+                __process()
+            except Exception:
+                # A failed replace leaves the table as it was, without its staging table.
+                for name in staging:
+                    try:
+                        self.client.command(f'DROP TABLE IF EXISTS {name}')
+                    except Exception:
+                        pass
+                raise
+
         if verbose:
             with self.printer.print_msg(
-                    f'Exporting data to table \'{database}.{table_name}\''):
-                __process()
+                    f'Exporting data to table \'{database}.{target_name}\''):
+                __process_or_clean()
         else:
-            __process()
+            __process_or_clean()

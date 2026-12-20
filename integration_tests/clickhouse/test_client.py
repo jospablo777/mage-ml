@@ -56,7 +56,7 @@ def test_column_types_hold_every_value(mage_clickhouse, ch):
         'id': 'Nullable(Int64)', 'big': 'Nullable(Int64)', 'i32': 'Nullable(Int32)',
         'u64': 'Nullable(UInt64)', 'f32': 'Nullable(Float32)', 'f': 'Nullable(Float64)',
         'flag': 'Nullable(Bool)', 'text': 'Nullable(String)', 'day': 'Nullable(Date32)',
-        'at': 'Nullable(DateTime64(6))', 'zoned': "Nullable(DateTime64(6, 'UTC'))",
+        'at': 'Nullable(DateTime64(6))', 'zoned': "Nullable(DateTime64(6, 'America/New_York'))",
         'amount': 'Nullable(Decimal(29, 9))', 'huge': 'Nullable(Int128)',
         'key': 'Nullable(UUID)', 'span': 'Nullable(Int64)', 'doc': 'Nullable(String)',
         'tags': 'Nullable(String)',
@@ -65,8 +65,8 @@ def test_column_types_hold_every_value(mage_clickhouse, ch):
     assert first == (
         1, 2**53 + 1, -(2**31), 2**64 - 1, 1.5, 1.5, True, 'ñ "q" \'s\'',
         dt.date(1900, 1, 1), dt.datetime(2024, 1, 1, 12, 0, 0, 123456),
-        # The instant in UTC, which clickhouse-connect returns naive.
-        dt.datetime(2024, 7, 1, 16, 0, 0, 1),
+        # The instant, in the column's zone (CH-B2).
+        dt.datetime(2024, 7, 1, 16, 0, 0, 1, tzinfo=dt.timezone.utc),
         decimal.Decimal('12345678901234567890.123456789'), 2**100, key,
         # ClickHouse has no duration type; durations are stored in microseconds.
         1_500_000,
@@ -179,3 +179,61 @@ def test_load_keeps_the_zone_a_column_defines(mage_clickhouse, ch):
     assert str(loaded['ny'].dt.tz) == 'America/New_York'
     assert loaded['ny'].tolist() == frame['utc'].tolist()
     assert [value.hour for value in loaded['ny']] == [1, 3]
+
+
+def test_a_zoned_column_keeps_its_zone_and_its_instants(mage_clickhouse, ch):
+    """A column in America/Chicago was created in UTC: the same instants, another zone (CH-B2)."""
+    at = pd.to_datetime(['2026-12-20 10:00:00.123456']).tz_localize('America/Chicago')
+    mage_clickhouse.export(pd.DataFrame({'id': [1], 'at': at}), 'zoned', if_exists='replace',
+                           verbose=False)
+    assert column_types(ch, 'zoned')['at'] == "Nullable(DateTime64(6, 'America/Chicago'))"
+    loaded = mage_clickhouse.load('SELECT at FROM zoned', verbose=False)['at'].iloc[0]
+    assert loaded == at[0]
+    assert str(loaded.tz) == 'America/Chicago'
+
+
+def test_bytes_are_written_as_bytes(mage_clickhouse, ch):
+    """FixedString values read as bytes and exported came back as hex text (CH-B1)."""
+    ch.command('DROP TABLE IF EXISTS fixed')
+    ch.command("CREATE TABLE fixed (id Int32, code FixedString(3)) ENGINE = MergeTree "
+               "ORDER BY id")
+    ch.command("INSERT INTO fixed VALUES (1, 'abc')")
+    frame = mage_clickhouse.load('SELECT * FROM fixed', verbose=False)
+    mage_clickhouse.export(frame, 'fixed_copy', if_exists='replace', verbose=False)
+    assert ch.query('SELECT code FROM fixed_copy').result_rows[0][0] in ('abc', b'abc')
+    assert ch.query("SELECT count() FROM fixed_copy WHERE code = 'abc'").result_rows[0][0] == 1
+
+
+def test_a_replace_swaps_the_table_at_once_and_a_failed_one_changes_nothing(
+    mage_clickhouse, ch,
+):
+    """
+    A replace dropped the table, then created and filled it: readers found no table, and
+    a failed insert left it empty (CH-B4). The new rows go to a staging table first.
+    """
+    from unittest.mock import patch
+
+    mage_clickhouse.export(pd.DataFrame({'id': [1, 2]}), 'swapped', if_exists='replace',
+                           verbose=False)
+    seen = []
+    real_insert = mage_clickhouse.client.insert_df
+
+    def insert_while_reading(*args, **kwargs):
+        # While the new rows are written, the table still answers with the old ones.
+        seen.append(ch.query('SELECT count() FROM swapped').result_rows[0][0])
+        return real_insert(*args, **kwargs)
+
+    with patch.object(mage_clickhouse.client, 'insert_df', side_effect=insert_while_reading):
+        mage_clickhouse.export(pd.DataFrame({'id': [7, 8, 9]}), 'swapped',
+                               if_exists='replace', verbose=False)
+    assert seen == [2]
+    assert [r[0] for r in rows(ch, 'swapped')] == [7, 8, 9]
+
+    with patch.object(mage_clickhouse.client, 'insert_df', side_effect=RuntimeError('cut')):
+        with pytest.raises(RuntimeError):
+            mage_clickhouse.export(pd.DataFrame({'id': [1]}), 'swapped', if_exists='replace',
+                                   verbose=False)
+    assert [r[0] for r in rows(ch, 'swapped')] == [7, 8, 9]
+    left = ch.query("SELECT count() FROM system.tables WHERE database = currentDatabase() "
+                    "AND name LIKE 'swapped__mage_replace_%'").result_rows[0][0]
+    assert left == 0

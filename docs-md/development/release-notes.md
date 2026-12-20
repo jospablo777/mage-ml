@@ -9,6 +9,13 @@
   secret value") and the block failed later on a refused login or an empty value. The
   warning now says the secret is stored and that its key file is missing or is another key,
   and to restore the secrets folder from the same backup as the database (L-294).
+- ClickHouse: `export(..., if_exists='replace')` writes to a staging table and swaps it in
+  with `EXCHANGE TABLES`. It dropped the table first, so readers found none while it was
+  filled and a failed insert left it empty; a failed replace now leaves the table as it was
+  (CH-B4).
+- ClickHouse: a table created from a frame keeps a time zone column's zone, such as
+  `DateTime64(6, 'America/Chicago')`; it was created in UTC (CH-B2). Bytes are written as
+  bytes: `FixedString` values read and exported came back as hex text (CH-B1).
 
 ## MageML 0.9.7 (2026-12-20)
 

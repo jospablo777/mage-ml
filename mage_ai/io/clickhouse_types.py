@@ -26,6 +26,18 @@ INTEGER_TYPES = {
 }
 
 
+def _zone(tz: Any) -> str:
+    """
+    The ClickHouse time zone of a column's zone: its IANA name, else UTC. A column in
+    America/Chicago was created as DateTime64(6, 'UTC'), the same instants shown in another
+    zone (CH-B2). A fixed offset has no name ClickHouse knows.
+    """
+    name = getattr(tz, 'key', None) or getattr(tz, 'zone', None) or str(tz or '')
+    if not name or name.startswith(('UTC+', 'UTC-', '+', '-')) or name == 'tzutc()':
+        return 'UTC'
+    return name.replace("'", '')
+
+
 def quote(name: str) -> str:
     """A ClickHouse identifier. Names with spaces or keywords failed to parse."""
     return '`' + str(name).replace('\\', '\\\\').replace('`', '\\`') + '`'
@@ -76,7 +88,8 @@ def _object_type(values: List[Any]) -> str:
         return _decimal_type(present)
     if all(isinstance(v, datetime.datetime) for v in present):
         if all(v.tzinfo is not None for v in present):
-            return "DateTime64(6, 'UTC')"
+            zones = {_zone(v.tzinfo) for v in present}
+            return f"DateTime64(6, '{zones.pop() if len(zones) == 1 else 'UTC'}')"
         if all(v.tzinfo is None for v in present):
             return 'DateTime64(6)'
         return 'String'
@@ -105,7 +118,7 @@ def column_type(series: pd.Series) -> str:
     if pd.api.types.is_float_dtype(dtype):
         return 'Float64'
     if isinstance(dtype, pd.DatetimeTZDtype):
-        return f"DateTime64({DATETIME_PRECISION.get(dtype.unit, 6)}, 'UTC')"
+        return f"DateTime64({DATETIME_PRECISION.get(dtype.unit, 6)}, '{_zone(dtype.tz)}')"
     if pd.api.types.is_datetime64_dtype(dtype):
         unit = np.datetime_data(dtype)[0]
         return f'DateTime64({DATETIME_PRECISION.get(unit, 6)})'
@@ -159,6 +172,14 @@ def values_for_insert(series: pd.Series, clickhouse_type: Optional[str]) -> pd.S
         )
     is_text = pd.api.types.is_string_dtype(series.dtype) \
         and not pd.api.types.is_object_dtype(series.dtype)
+    if 'String' in clickhouse_type and not is_text and _all_bytes(series):
+        # Bytes go in as they are: a String column holds any bytes. They were written as
+        # hex text, so FixedString values read and exported came back as '616263' (CH-B1).
+        return pd.Series(
+            [None if _is_missing(v) else bytes(v) for v in series.tolist()],
+            index=series.index,
+            dtype=object,
+        )
     if 'String' in clickhouse_type and not is_text:
         # Any value goes into a String column as text. Only lists and dicts were
         # converted, so an integer column appended to a String column, which a first
@@ -170,6 +191,11 @@ def values_for_insert(series: pd.Series, clickhouse_type: Optional[str]) -> pd.S
             dtype=object,
         )
     return series
+
+
+def _all_bytes(series: pd.Series) -> bool:
+    present = [v for v in series.tolist() if not _is_missing(v)]
+    return bool(present) and all(isinstance(v, (bytes, bytearray)) for v in present)
 
 
 def _text(value: Any) -> str:

@@ -84,6 +84,11 @@ every change, a `ReplacingMergeTree` per table, deletes applied, decimals exact
 ## Gotchas
 
 - **No upserts through `export()`**: use a `ReplacingMergeTree` and append.
+- **`if_exists='replace'` swaps the table at once**: the rows go to a staging table that
+  `EXCHANGE TABLES` puts in place, so readers never find the table missing or half filled,
+  and a failed replace leaves the table as it was.
+- **A created table keeps the frame's time zone** (`DateTime64(6, 'America/Chicago')`); a
+  fixed offset such as `-06:00` has no zone name and becomes UTC.
 - **`Date` and `DateTime` read as `Date32` and `DateTime64`** in Rust; compare by value.
 - **Lists and structs** have no inferred column type: create the table, or cast.
 - **Mutations** (`ALTER TABLE ... DELETE`) are slow background jobs; replace partitions
