@@ -239,3 +239,33 @@ def start() -> Optional[SchedulerLease]:
 def may_schedule() -> bool:
     """Whether this scheduler runs passes: always without a lease."""
     return _lease is None or _lease.current()
+
+
+def live_holder(sample_seconds: Optional[float] = None) -> Optional[str]:
+    """
+    The scheduler that holds the project's lease now, or None. A holder on this host is
+    alive while its process is; one elsewhere while it bumps the lease's version within two
+    heartbeats. For commands that must not run beside a server (mage db repoint).
+    """
+    from mage_ai.orchestration.db import db_connection
+    from mage_ai.orchestration.db.models.schedules import SchedulerLease as Row
+
+    if not enabled():
+        return None
+    project = project_key()
+    row = Row.query.filter(Row.project == project).first()
+    if row is None:
+        return None
+    holder, version = row.holder, row.version
+    try:
+        host = holder.rsplit(':', 2)[0]
+    except (AttributeError, ValueError):
+        host = None
+    if host == socket.gethostname():
+        return None if _gone_from_this_host(holder) else holder
+    time.sleep(HEARTBEAT_SECONDS * 2 + 1 if sample_seconds is None else sample_seconds)
+    db_connection.session.expire_all()
+    again = Row.query.filter(Row.project == project).first()
+    if again is not None and (again.holder != holder or again.version != version):
+        return again.holder
+    return None

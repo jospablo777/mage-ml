@@ -789,6 +789,58 @@
    "examples": []
   },
   {
+   "path": "db repoint",
+   "page": "maintenance",
+   "hidden": false,
+   "purpose": "Re-point a project's triggers, secrets and jobs to where the project is now, after a restore or a move to another path. The metadata database keeps them under the path the project had, so at a new path the project sees none of them. A server re-points them at start when the old path no longer holds the project; this command is for the other cases its warning names. Stop the server first: the command refuses while a server holds the scheduler lease. A trigger made again at the new path since (same pipeline and name) is removed when it has no runs, and the old one, which has the run history, is kept; one with runs, or a secret set under both paths, stops the command with a list. Exits 0 when re-pointed, 1 when such a clash stopped it, 2 when a server runs or the project is missing.",
+   "paragraphs": [
+    "Re-point a project's triggers, secrets and jobs to where the project is now, after a restore or a move to another path. The metadata database keeps them under the path the project had, so at a new path the project sees none of them. A server re-points them at start when the old path no longer holds the project; this command is for the other cases its warning names. Stop the server first: the command refuses while a server holds the scheduler lease. A trigger made again at the new path since (same pipeline and name) is removed when it has no runs, and the old one, which has the run history, is kept; one with runs, or a secret set under both paths, stops the command with a list. Exits 0 when re-pointed, 1 when such a clash stopped it, 2 when a server runs or the project is missing."
+   ],
+   "usage": "mage db repoint [OPTIONS] [PROJECT_PATH]",
+   "params": [
+    {
+     "name": "project_path",
+     "kind": "argument",
+     "help": "the MageML project at its new path (the current folder by default).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--from",
+     "kind": "option",
+     "help": "the path the triggers, secrets and jobs are kept under, as the server's warning names it.",
+     "default": null,
+     "required": true
+    },
+    {
+     "name": "--dry-run",
+     "kind": "option",
+     "help": "print what would move, change nothing.",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--json",
+     "kind": "option",
+     "help": "print JSON (triggers, secrets, jobs, duplicates_removed) instead of text.",
+     "default": null,
+     "required": false
+    }
+   ],
+   "examples": [
+    {
+     "title": "A project restored at another path gets its triggers and secrets back",
+     "run": "mage db repoint demo --from /home/me/projects/demo",
+     "output": "Re-pointed 1 trigger(s), 1 secret(s), 0 job(s) from /home/me/projects/demo to /srv/demo.\n"
+    },
+    {
+     "title": "See what would move first",
+     "run": "mage db repoint demo --from /home/me/projects/demo --dry-run",
+     "output": "Would re-point 1 trigger(s), 1 secret(s), 0 job(s) from /home/me/projects/demo to /srv/demo.\n"
+    }
+   ]
+  },
+  {
    "path": "doctor",
    "page": "maintenance",
    "hidden": false,

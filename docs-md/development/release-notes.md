@@ -40,6 +40,17 @@
   first run; when that run failed or was cancelled, as when the instance running it was
   killed, the request starts a new run naming the first in `retry_of`, and the pipeline's
   blocks run again (L-284).
+- A project restored or moved to another path keeps its triggers, secrets and jobs. The
+  metadata database keeps them under the project's path, so at a new path the project saw
+  none of them: the triggers made in the app never ran, its secrets and run history were
+  gone from the CLI and the API, its `triggers.yaml` was made again under new ids, which ran
+  the schedules' last times again, and a run the backup held as running stayed so. The
+  server now records where each `project_uuid` lives and, at start, before the scheduler's
+  first pass, re-points those rows when the old path no longer holds the project, with a log
+  line naming the old path, the new one and the counts. A database from before this version
+  only gets a warning; `mage db repoint <project> --from <old path>` re-points them, and
+  `mage doctor` names rows kept under a path that does not exist. One migration adds the
+  `project_location` table (L-285).
 
 ## MageML 0.9.6 (2026-12-19)
 

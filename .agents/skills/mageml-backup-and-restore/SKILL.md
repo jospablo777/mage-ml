@@ -52,11 +52,34 @@ cp -R "$DATA/secrets" "$BACKUP/secrets-$(date +%F)"
 
 1. Stop the server (and every scheduler replica).
 2. Restore the database (`pg_restore --clean --dbname=...`, or put the SQLite file back) and
-   the `secrets/` folder in the data folder.
+   the `secrets/` folder in the data folder. A SQLite database goes in
+   `<data folder>/<project folder's name>/mage-ai.db`: keep the folder's name.
 3. Check out the project's code at the same commit as the backup's moment.
 4. Start the server; it migrates the database if the backup is from an older release.
 5. `mage doctor`, `mage secrets list <project>`, `mage triggers list <project>`,
    `mage runs list <project>`.
+
+### At another path
+
+The database keeps triggers, secrets and jobs under the project's path. Restored at another
+path (a new server, a container mount), the project would see none of them. The server
+records where each project lives by its `project_uuid` (`metadata.yaml`), and at start
+re-points them when the old path no longer holds the project. Its log says so:
+
+```text
+This project moved from /home/me/projects/shop to /srv/shop (project_uuid 9f2c...):
+re-pointed 4 trigger(s), 2 secret(s), 0 job(s).
+```
+
+Run `mage db repoint <project> --from <old path>` yourself, with the server stopped, when:
+- the database is from a release before 0.9.7: the server only warns ("The metadata
+  database keeps ... under ..., which does not exist") and changes nothing;
+- the old path still holds the project (two copies): the server warns and moves nothing;
+- `mage doctor` reports a **Moved project**.
+
+`--dry-run` prints what would move. A trigger the new path made again since (same pipeline
+and name, no runs) gives way to the old one, which has the run history; one with runs, or a
+secret set under both paths, stops the command with a list.
 
 ## Drill it
 
@@ -73,7 +96,9 @@ production.
 | The database and the key are backed up together | One backup holds the metadata database and `secrets/`, from the same moment |
 | The backup can be read | It was restored once to a scratch server (the drill), not only written |
 | Secrets survive a restore | On the restored server, `mage secrets list <project>` names them and a block that uses one connects |
-| Triggers survive | `mage triggers list <project>` on the restored server shows them |
+| The path is handled | At another path, the server's log says it re-pointed the rows, or `mage doctor` shows no **Moved project** |
+| Triggers survive | `mage triggers list <project>` on the restored server shows them, those made in the app included |
+| Run history survives | `mage runs list <project>` shows the runs from before the backup, and the backup's last minute did not run twice |
 | It runs by itself | The backup is scheduled, and an alert fires when it fails or is older than a day |
 | The code matches | The project is checked out at the commit of the backup's moment |
 

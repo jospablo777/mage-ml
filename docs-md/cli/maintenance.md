@@ -40,6 +40,7 @@ flowchart LR
 | [`mage config`](#mage-config) | Show the settings a project runs with and where each comes from: the folder for outputs and logs, the metadata database (password hidden), the Python the CLI uses. |
 | [`mage create-spark-cluster`](#mage-create-spark-cluster) | Create EMR cluster for MageML project. |
 | [`mage db copy`](#mage-db-copy) | Copy the project's metadata database (runs, triggers, users, roles, secrets) into an empty one, such as PostgreSQL when the project outgrows SQLite. Stop the server and the scheduler first: writes during the copy are not copied. Then set MAGE_DATABASE_CONNECTION_URL to the new database. |
+| [`mage db repoint`](#mage-db-repoint) | Re-point a project's triggers, secrets and jobs to where the project is now, after a restore or a move to another path. The metadata database keeps them under the path the project had, so at a new path the project sees none of them. A server re-points them at start when the old path no longer holds the project; this command is for the other cases its warning names. Stop the server first: the command refuses while a server holds the scheduler lease. A trigger made again at the new path since (same pipeline and name) is removed when it has no runs, and the old one, which has the run history, is kept; one with runs, or a secret set under both paths, stops the command with a list. Exits 0 when re-pointed, 1 when such a clash stopped it, 2 when a server runs or the project is missing. |
 | [`mage doctor`](#mage-doctor) | Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed. |
 | [`mage help`](#mage-help) | Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose. |
 | [`mage status`](#mage-status) | Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine. |
@@ -146,6 +147,35 @@ mage db copy [OPTIONS] [PROJECT_PATH]
 | `PROJECT_PATH` | the MageML project (the current folder by default). |
 | `--to` | the database to copy into, as a SQLAlchemy URL (postgresql+psycopg2://user:pass@host/db); it must be empty. (required) |
 | `--from` | the database to copy from; the project's by default. |
+
+## mage db repoint
+
+Re-point a project's triggers, secrets and jobs to where the project is now, after a restore or a move to another path. The metadata database keeps them under the path the project had, so at a new path the project sees none of them. A server re-points them at start when the old path no longer holds the project; this command is for the other cases its warning names. Stop the server first: the command refuses while a server holds the scheduler lease. A trigger made again at the new path since (same pipeline and name) is removed when it has no runs, and the old one, which has the run history, is kept; one with runs, or a secret set under both paths, stops the command with a list. Exits 0 when re-pointed, 1 when such a clash stopped it, 2 when a server runs or the project is missing.
+
+```text
+mage db repoint [OPTIONS] [PROJECT_PATH]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PROJECT_PATH` | the MageML project at its new path (the current folder by default). |
+| `--from` | the path the triggers, secrets and jobs are kept under, as the server's warning names it. (required) |
+| `--dry-run` | print what would move, change nothing. |
+| `--json` | print JSON (triggers, secrets, jobs, duplicates_removed) instead of text. |
+
+**A project restored at another path gets its triggers and secrets back**
+
+```bash
+$ mage db repoint demo --from /home/me/projects/demo
+Re-pointed 1 trigger(s), 1 secret(s), 0 job(s) from /home/me/projects/demo to /srv/demo.
+```
+
+**See what would move first**
+
+```bash
+$ mage db repoint demo --from /home/me/projects/demo --dry-run
+Would re-point 1 trigger(s), 1 secret(s), 0 job(s) from /home/me/projects/demo to /srv/demo.
+```
 
 ## mage doctor
 

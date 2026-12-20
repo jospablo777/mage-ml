@@ -964,6 +964,18 @@ def open_browser(url: str) -> threading.Thread:
 LOGIN_REFUSED = {'28P01', '28000'}
 
 
+def relocate_project_rows() -> None:
+    """
+    Before the scheduler's first pass: a project restored or moved to another path gets its
+    triggers, secrets and jobs re-pointed, or a warning naming them (L-285). The scheduler
+    syncs triggers.yaml at once, and a project that saw none of its rows made them again
+    under new ids, which ran the schedules' last times again.
+    """
+    from mage_ai.orchestration.db.project_location import relocate_at_start
+
+    relocate_at_start()
+
+
 def migrate_metadata_database() -> None:
     """
     The metadata database's migrations before the server starts. It could not be opened and
@@ -1063,15 +1075,19 @@ def start_server(
             # subprocess migrated them while the server waited a fixed 5 seconds; under the
             # migrations lock its own run is now a no-op.
             migrate_metadata_database()
+            relocate_project_rows()
             # Start a subprocess for scheduler
             scheduler_manager.start_scheduler()
         elif instance_type == InstanceType.SCHEDULER:
+            migrate_metadata_database()
+            relocate_project_rows()
             # Start a subprocess for scheduler
             scheduler_manager.start_scheduler()
             run_web_server_with_status_only = True
         elif instance_type == InstanceType.WEB_SERVER:
             # run migrations to enable user authentication
             migrate_metadata_database()
+            relocate_project_rows()
 
         # SIGTERM ended the server at once and left the scheduler running, which kept
         # running pipelines next to the scheduler of the next server. It now exits the
