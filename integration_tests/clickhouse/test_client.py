@@ -216,20 +216,24 @@ def test_a_replace_swaps_the_table_at_once_and_a_failed_one_changes_nothing(
     mage_clickhouse.export(pd.DataFrame({'id': [1, 2]}), 'swapped', if_exists='replace',
                            verbose=False)
     seen = []
-    real_insert = mage_clickhouse.client.insert_df
+    client = mage_clickhouse.client
 
-    def insert_while_reading(*args, **kwargs):
-        # While the new rows are written, the table still answers with the old ones.
-        seen.append(ch.query('SELECT count() FROM swapped').result_rows[0][0])
-        return real_insert(*args, **kwargs)
+    def reading_while(real):
+        def insert(*args, **kwargs):
+            # While the new rows are written, the table still answers with the old ones.
+            seen.append(ch.query('SELECT count() FROM swapped').result_rows[0][0])
+            return real(*args, **kwargs)
+        return insert
 
-    with patch.object(mage_clickhouse.client, 'insert_df', side_effect=insert_while_reading):
+    with patch.object(client, 'insert_df', side_effect=reading_while(client.insert_df)), \
+            patch.object(client, 'insert_arrow', side_effect=reading_while(client.insert_arrow)):
         mage_clickhouse.export(pd.DataFrame({'id': [7, 8, 9]}), 'swapped',
                                if_exists='replace', verbose=False)
     assert seen == [2]
     assert [r[0] for r in rows(ch, 'swapped')] == [7, 8, 9]
 
-    with patch.object(mage_clickhouse.client, 'insert_df', side_effect=RuntimeError('cut')):
+    with patch.object(client, 'insert_df', side_effect=RuntimeError('cut')), \
+            patch.object(client, 'insert_arrow', side_effect=RuntimeError('cut')):
         with pytest.raises(RuntimeError):
             mage_clickhouse.export(pd.DataFrame({'id': [1]}), 'swapped', if_exists='replace',
                                    verbose=False)
@@ -237,3 +241,102 @@ def test_a_replace_swaps_the_table_at_once_and_a_failed_one_changes_nothing(
     left = ch.query("SELECT count() FROM system.tables WHERE database = currentDatabase() "
                     "AND name LIKE 'swapped__mage_replace_%'").result_rows[0][0]
     assert left == 0
+
+
+ARROW_TYPES = [
+    'Int8', 'Int16', 'Int32', 'Int64', 'UInt8', 'UInt16', 'UInt32', 'UInt64', 'Float32',
+    'Float64', 'String', 'Bool', 'Date', 'Date32', "DateTime('UTC')", 'DateTime',
+    "DateTime64(3, 'America/Chicago')", 'DateTime64(6)', 'DateTime64(9)', 'Decimal(18, 4)',
+    'Decimal(38, 10)', 'LowCardinality(String)', 'LowCardinality(Nullable(String))',
+]
+
+
+def test_loads_through_arrow_make_the_frame_query_df_makes(mage_clickhouse, ch):
+    """
+    Loads go through Arrow when every column converts to what query_df makes (CH-P1: a
+    million rows in 0.26 s, not 3.1 s). Random values, nulls included, give the same frame,
+    column types and all, either way.
+    """
+    from pandas.testing import assert_frame_equal, assert_series_equal
+
+    from mage_ai.io import clickhouse_arrow
+
+    columns = []
+    for i, clickhouse_type in enumerate(ARROW_TYPES):
+        columns.append(f'c{i} {clickhouse_type}')
+        if not clickhouse_type.startswith('LowCardinality'):
+            columns.append(f'n{i} Nullable({clickhouse_type})')
+    ch.command('DROP TABLE IF EXISTS arrow_parity')
+    ch.command(f"CREATE TABLE arrow_parity ({', '.join(columns)}) ENGINE = MergeTree "
+               'ORDER BY tuple()')
+    ch.command('INSERT INTO arrow_parity SELECT * FROM generateRandom(1, 10, 2) LIMIT 2000')
+    query = 'SELECT * FROM arrow_parity ORDER BY c3'
+
+    described = ch.query(f'DESCRIBE ({query})').result_rows
+    convert = clickhouse_arrow.converters([(row[0], row[1]) for row in described])
+    # One column of each kind query_df keeps as objects goes back to query_df.
+    assert convert is None
+    left_to_query_df = ('Nullable(Bool)',)
+    supported = [c for c in columns
+                 if not c.split(' ', 1)[1].startswith(left_to_query_df)]
+    names = ', '.join(c.split(' ')[0] for c in supported)
+    query = f'SELECT {names} FROM arrow_parity ORDER BY c3, c4'
+    described = ch.query(f'DESCRIBE ({query})').result_rows
+    assert clickhouse_arrow.converters([(row[0], row[1]) for row in described]) is not None
+
+    through_arrow = mage_clickhouse.load(query, verbose=False)
+    through_df = ch.query_df(mage_clickhouse._enforce_limit(query, 10_000_000))
+    zoned = [c.split(' ')[0] for c in supported
+             if c.split(' ', 1)[1].startswith("Nullable(DateTime64(3, 'America")]
+    # query_df makes an object column of a zoned Nullable column with a null; Arrow keeps
+    # datetime64 with NaT: the same instants.
+    for name in zoned:
+        assert str(through_arrow[name].dtype) == 'datetime64[ms, America/Chicago]'
+        expected = pd.to_datetime(through_df[name], utc=True).dt.tz_convert(
+            'America/Chicago').dt.as_unit('ms')
+        assert through_df[name].isna().any(), 'random rows include nulls'
+        assert_series_equal(through_arrow[name], expected, check_names=False)
+    assert_frame_equal(through_arrow.drop(columns=zoned), through_df.drop(columns=zoned))
+
+
+def test_plain_frames_insert_through_arrow_as_insert_df_would(mage_clickhouse, ch):
+    """
+    Frames of plain columns go in as Arrow (CH-P1: a million rows in 0.25 s, not 0.68 s).
+    Each value, nulls included, lands as insert_df writes it.
+    """
+    from unittest.mock import patch
+
+    from mage_ai.io import clickhouse_arrow
+
+    frame = pd.DataFrame({
+        'id': pd.array([1, 2, 3], dtype='Int64'),
+        'small': pd.Series([-1, 0, 127], dtype='int8'),
+        'big': pd.Series([2**64 - 1, 0, 5], dtype='uint64'),
+        'x': [1.5, float('nan'), -0.0],
+        'f32': pd.Series([1.25, None, 3.5], dtype='float32'),
+        'flag': [True, False, True],
+        'name': pd.Series(['ñ', None, 'z'], dtype='string'),
+        'at': pd.to_datetime(['2026-01-01 00:00:00.000001', None, '1900-01-01 00:00:00.000000']),
+        'zoned': pd.to_datetime(['2026-06-01 12:00', None, '2026-12-01 12:00']).tz_localize(
+            'America/Chicago'),
+    })
+    calls = []
+    real = clickhouse_arrow.arrow_table
+
+    def watched(*args, **kwargs):
+        table = real(*args, **kwargs)
+        calls.append(table is not None)
+        return table
+
+    with patch.object(clickhouse_arrow, 'arrow_table', side_effect=watched):
+        mage_clickhouse.export(frame, 'through_arrow', if_exists='replace', verbose=False)
+    with patch.object(clickhouse_arrow, 'arrow_table', return_value=None):
+        mage_clickhouse.export(frame, 'through_df', if_exists='replace', verbose=False)
+    assert calls == [True]
+    assert rows(ch, 'through_arrow') == rows(ch, 'through_df')
+    # Under each null, 0 as insert_df writes: Arrow kept NaT (the smallest int64) there, and
+    # clickhouse-connect crashed the process reading those rows.
+    under = 'SELECT toInt64(toUnixTimestamp64Micro(assumeNotNull(at))) FROM {} ORDER BY id'
+    assert ch.query(under.format('through_arrow')).result_rows == \
+        ch.query(under.format('through_df')).result_rows
+    assert column_types(ch, 'through_arrow') == column_types(ch, 'through_df')

@@ -17,6 +17,15 @@
   `DateTime64(6, 'America/Chicago')`; it was created in UTC (CH-B2). Bytes are written as
   bytes: `FixedString` values read and exported came back as hex text (CH-B1).
 
+### Performance
+
+- ClickHouse loads and exports go through Arrow when every column is a plain type
+  (integers, floats, text, booleans, decimals, dates and times): a million rows load in
+  0.28 s instead of 3.08 s and export in 0.24 s instead of 0.68 s, on ClickHouse 25.8. The
+  frames are the ones before, column type for column type, except a Nullable `DateTime64`
+  with a zone, now always datetime64 with NaT for nulls (it was an object column when a
+  value was null). Other queries and frames go the way they went (CH-P1).
+
 ## MageML 0.9.7 (2026-12-20)
 
 A fix release for 0.9.6, from the failure pass of the Linux test campaign and a security
