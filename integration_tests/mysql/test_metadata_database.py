@@ -172,7 +172,8 @@ def test_an_upgrade_gives_every_time_microseconds_and_keeps_the_rest(mariadb_url
     migrate(mariadb_url)
     new = time_columns(mariadb_url)
     assert {precision for precision, _, _ in new.values()} == {6}
-    assert {key: rest for key, (_, *rest) in new.items()} == \
+    # Tables later migrations add (project_location, L-285) have times of their own.
+    assert {key: rest for key, (_, *rest) in new.items() if key in old} == \
         {key: rest for key, (_, *rest) in old.items()}
     with create_engine(mariadb_url).begin() as connection:
         assert connection.execute(text("SELECT id, created_at FROM tag")).all() == before
