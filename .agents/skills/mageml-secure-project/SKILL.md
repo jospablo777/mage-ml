@@ -36,8 +36,8 @@ than they need, credentials in files, and personal data in outputs. Check each.
 
 | Role | Can |
 | --- | --- |
-| Viewer | Read |
-| Editor | Create, change and delete pipelines, triggers, runs |
+| Viewer | Read the project's pipelines, files and runs; never run code |
+| Editor | Create, change and delete pipelines, triggers, runs; run code in the editor and terminal |
 | Admin | Also manage viewers and editors; approve promotions |
 | Owner | Also manage admins and owners |
 

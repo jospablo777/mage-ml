@@ -27,10 +27,15 @@ class ApiPathChecksTest(AsyncHTTPTestCase, DBTestCase):
         return Application([
             (r'/api/(?P<resource>file_contents)/(?P<pk>.+)', ApiResourceDetailHandler),
             (r'/api/(?P<resource>\w+)', ApiResourceListHandler),
+            (r'/api/(?P<resource>\w+)/(?P<pk>.+)', ApiResourceDetailHandler),
         ])
 
     def test_a_path_or_query_value_that_climbs_out_is_refused(self):
         for path in ('/api/file_contents/..%2F..%2F..%2Fetc%2Fpasswd',
+                     # Encoded twice: the resources decode their ids again (L-289).
+                     '/api/file_contents/..%252F..%252F..%252Fetc%252Fpasswd',
+                     '/api/pipeline_interactions/..%252F..%252Foutside',
+                     '/api/pipelines?name=..%25252F..%25252Fetc',
                      '/api/pipelines?name=..%2F..%2Fetc%2Fpasswd',
                      '/api/pipelines?name=..%5C..%5Cwindows'):
             with self.subTest(path=path):

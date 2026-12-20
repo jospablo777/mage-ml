@@ -190,6 +190,21 @@ def downstream_chart_messages(block, message: Dict, pipeline_uuid: str) -> List[
     return messages
 
 
+def _runs_code(message: Dict) -> bool:
+    """A message that runs code in the kernel or starts or stops a pipeline run."""
+    return 'code' in message or bool(message.get('execute_pipeline')) or \
+        bool(message.get('cancel_pipeline'))
+
+
+def _may_run_code(user) -> bool:
+    """Running code takes the editor role on the project, as the terminal asks."""
+    from mage_ai.api.utils import has_at_least_editor_role
+    from mage_ai.data_preparation.repo_manager import get_project_uuid
+    from mage_ai.orchestration.constants import Entity
+
+    return has_at_least_editor_role(user, Entity.PROJECT, get_project_uuid())
+
+
 class WebSocketServer(tornado.websocket.WebSocketHandler):
     """Simple WebSocket handler to serve clients."""
 
@@ -369,6 +384,12 @@ class WebSocketServer(tornado.websocket.WebSocketHandler):
                     except ApiError as err:
                         print(f'[WARNING] WebSocketServer.on_message: {err}.')
                         valid = False
+
+            if valid and _runs_code(message) and not _may_run_code(user):
+                # The policies asked above let a viewer update the project (its settings),
+                # and that let a viewer run any code on the server through this socket
+                # (L-288). Running code takes the editor role, as the terminal does.
+                valid = False
 
             if not valid or DISABLE_NOTEBOOK_EDIT_ACCESS == 1:
                 # To this client only: it may not be signed in, and the others need not know.

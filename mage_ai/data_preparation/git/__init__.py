@@ -780,6 +780,9 @@ class Git:
         self.repo.git.reset(filename)
 
     def show_file_from_branch(self, branch: str, filename: str) -> str:
+        if str(branch).startswith('-'):
+            # git would read it as an option: --output=PATH writes a file (L-287).
+            raise ValueError(f'{branch} is not a branch name.')
         return self.repo.git.show(f'{branch}:{filename}')
 
     def commit(self, message, files: List[str] = None) -> None:

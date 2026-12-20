@@ -68,6 +68,22 @@
   `MAGE_DATABASE_WAIT_SECONDS` as it does for PostgreSQL, and a refused login or an unknown
   database stops the start at once. Queries that meet a dropped connection on these
   databases are tried again as on the others (L-286).
+- Security: a viewer can no longer run code. The editor's code socket asked whether the
+  user may update the project, which viewers may (some of its settings), so a signed-in
+  viewer could run any code on the server by sending a block's code without a pipeline.
+  Running code, and starting or cancelling a pipeline run, now takes the editor role, as the
+  terminal does (L-288).
+- Security: the version control file view reads only files of the git repository. It
+  compared path prefixes without resolving symlinks, took absolute paths, and with no
+  repository set up used the server's working directory, so any signed-in user, viewers
+  included, could read files outside the project, the server's session key among them. It
+  now refuses files outside the repository once symlinks are resolved, files under `.git`,
+  files git ignores, and any file when git is not set up. A branch name that starts with
+  `-` is refused: git read `--output=PATH` as an option and wrote a file (L-287).
+- Security: a path encoded twice (`..%252F`) no longer passes the API's check. The check
+  decoded once and the resources decoded again, so pipeline interactions read a folder
+  outside the project. The check now decodes until nothing is left to decode, and a
+  pipeline name that leaves the project's `pipelines/` folder is not a pipeline (L-289).
 
 ## MageML 0.9.6 (2026-12-19)
 

@@ -137,6 +137,20 @@ class BaseHandler(tornado.web.RequestHandler):
         return payload
 
 
+def fully_unquoted(value: str, rounds: int = 8) -> str:
+    """
+    value with URL encoding taken off until none is left. The resources decode their ids
+    again (file_contents, pipeline_interactions), so ..%252F passed this check once decoded
+    and reached the files as ../ (L-289).
+    """
+    for _ in range(rounds):
+        decoded = urllib.parse.unquote(value)
+        if decoded == value:
+            break
+        value = decoded
+    return value
+
+
 class BaseApiHandler(BaseHandler, OAuthMiddleware):
     def initialize(self, **kwargs) -> None:
         super().initialize(**kwargs)
@@ -159,7 +173,7 @@ class BaseApiHandler(BaseHandler, OAuthMiddleware):
         if isinstance(decoded_path, bytes):
             decoded_path = decoded_path.decode('utf-8')  # Decode only if it's a bytes object
 
-        decoded_path = urllib.parse.unquote(decoded_path)  # Decode URL-encoded characters
+        decoded_path = fully_unquoted(decoded_path)
         if not self.is_safe_path(decoded_path):
             self.set_status(400)  # Bad Request
             self.write("Error: Invalid path (path traversal detected)")
@@ -177,7 +191,7 @@ class BaseApiHandler(BaseHandler, OAuthMiddleware):
             if isinstance(decoded_value, bytes):
                 decoded_value = decoded_value.decode('utf-8')
 
-            decoded_value = urllib.parse.unquote(decoded_value)  # Decode URL-encoded characters
+            decoded_value = fully_unquoted(decoded_value)
             if not self.is_safe_path(decoded_value):
                 self.set_status(400)
                 self.write(

@@ -125,6 +125,15 @@ def _warn_unreadable(folder: str, name: str, block_uuid: str, error: Exception) 
               f'{error}), so a change to block {block_uuid} leaves it as it was.')
 
 
+
+def _uuid_stays_in_folder(uuid) -> bool:
+    """A pipeline uuid names a folder under pipelines/: not absolute, no .. and no \\."""
+    text = str(uuid or '')
+    if os.path.isabs(text) or '\\' in text:
+        return False
+    return '..' not in text.split('/')
+
+
 class Pipeline:
     def __init__(
         self,
@@ -660,6 +669,10 @@ class Pipeline:
             )
         else:
             repo_path = repo_path or get_repo_path()
+            if not _uuid_stays_in_folder(uuid):
+                # A uuid decoded once more than the API checked (..%252F) reached a folder
+                # outside the project's pipelines (L-289).
+                raise PipelineNotFoundError(f'Pipeline {uuid} does not exist.')
             config_path = os.path.join(
                 repo_path,
                 PIPELINES_FOLDER,
