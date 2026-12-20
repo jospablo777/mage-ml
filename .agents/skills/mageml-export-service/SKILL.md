@@ -115,5 +115,8 @@ service: `mageml-stream-pipeline`.
   the `mageml-engine` that comes with the MageML you export from.
 - **`env_var()` values are read from the container's environment**, not from your shell at
   export time: give the container every variable `service check` lists.
+- **A trigger database that can't be read stops the export** (an older schema, a connection
+  refused): start the MageML server once to bring it up to date, fix the connection, or move
+  the app's triggers into `triggers.yaml`. A project whose server never started has none.
 - **A block that reads a file by a path computed at run time** isn't found by the import scan:
   `mage export service ... --include <path>` adds it.

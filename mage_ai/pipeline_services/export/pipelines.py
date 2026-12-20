@@ -521,9 +521,14 @@ def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
                 )
             by_name[schedule.name] = stored
     except Exception as error:
-        notes.append(
+        # A problem, not a note: the export went on with triggers.yaml alone, and the
+        # service shipped without the app's triggers, whose schedules then did not run.
+        problems.append(
             f'Pipeline {pipeline.uuid}: the trigger database could not be read '
-            f'({str(error).splitlines()[0][:300]}); only triggers.yaml is exported.'
+            f'({str(error).splitlines()[0][:300]}), so the triggers made in the app would be '
+            'left out of the service. Start the MageML server once to bring its database up '
+            "to date, fix the database connection, or move the app's triggers into the "
+            "pipeline's triggers.yaml."
         )
 
     triggers = []

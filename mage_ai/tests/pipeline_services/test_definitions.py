@@ -374,6 +374,38 @@ class DefinitionsTest(ExportTestCase):
                          '\n'.join(captured.notes))
         self.assertNotIn('could not be read', '\n'.join(captured.notes))
 
+    def test_a_trigger_database_that_cannot_be_read_stops_the_export(self):
+        """
+        A trigger database that could not be read became a note, and the export shipped a
+        service with triggers.yaml alone: the app's schedules did not run, as with L-283.
+        Any read error now stops the export with what to do; a database without the
+        table (a server that never started) still means no triggers from the app.
+        """
+        import sqlalchemy
+
+        from mage_ai.orchestration.db import db_connection
+
+        self.chain()
+
+        def refused(conn, cursor, statement, parameters, context, executemany):
+            if 'pipeline_schedule' in statement:
+                raise sqlalchemy.exc.OperationalError(
+                    statement, parameters, Exception('connection refused'),
+                )
+
+        bind = db_connection.session.get_bind()
+        sqlalchemy.event.listen(bind, 'before_cursor_execute', refused)
+        try:
+            with self.assertRaises(export.ExportError) as raised:
+                export.capture(self.repo_path, [self.pipeline.uuid])
+        finally:
+            sqlalchemy.event.remove(bind, 'before_cursor_execute', refused)
+            db_connection.session.rollback()
+
+        problems = '\n'.join(raised.exception.problems)
+        self.assertIn('connection refused', problems)
+        self.assertIn('triggers.yaml', problems)
+
     def test_a_triggers_yaml_entry_that_cannot_be_read_is_named_in_the_notes(self):
         self.chain()
         with open(Path(self.pipeline.dir_path) / 'triggers.yaml', 'w') as file:

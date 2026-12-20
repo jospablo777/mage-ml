@@ -39,7 +39,9 @@
   older than this version, as after an upgrade before the server first starts. It read them
   with every column MageML now has, the read failed on the newer columns, and the service
   was exported without those triggers, with only a note; their schedules did not run. It
-  now reads only the columns it exports (L-283).
+  now reads only the columns it exports, and a trigger database it cannot read (a refused
+  connection, a permission error) stops the export with what to do in place of a note
+  (L-283).
 
 ## MageML 0.9.6 (2026-12-19)
 
