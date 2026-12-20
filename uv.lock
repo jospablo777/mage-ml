@@ -4500,7 +4500,7 @@ wheels = [
 
 [[package]]
 name = "mage-integrations"
-version = "0.2.5"
+version = "0.2.6"
 source = { editable = "mage_integrations" }
 dependencies = [
     { name = "backoff" },
@@ -5293,7 +5293,7 @@ source = { editable = "rust/mageml_cli" }
 
 [[package]]
 name = "mageml-engine"
-version = "0.2.9"
+version = "0.2.10"
 source = { editable = "packages/mageml-engine" }
 
 [[package]]

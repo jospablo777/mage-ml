@@ -22,6 +22,7 @@
 
 mod mirror;
 pub mod singer_destination;
+pub mod singer_source;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

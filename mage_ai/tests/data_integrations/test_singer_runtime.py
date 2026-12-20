@@ -377,13 +377,24 @@ class PythonFallbackTest(TestCase):
                             'mage_integrations', 'mage_integrations')
         for role, uuids in singer_runtime.ENGINE_ONLY.items():
             for uuid in uuids:
-                self.assertTrue(
-                    os.path.isfile(os.path.join(root, f'{role}s', uuid, '__init__.py')),
-                    f'{role} {uuid}')
+                # Its README and templates, which the editor shows.
+                folder = os.path.join(root, f'{role}s', uuid)
+                self.assertTrue(os.path.isdir(os.path.join(folder, 'templates')),
+                                f'{role} {uuid}')
+                if (role, uuid) in singer_runtime.ENGINE_NATIVE:
+                    continue
+                self.assertTrue(os.path.isfile(os.path.join(folder, '__init__.py')),
+                                f'{role} {uuid}')
                 self.assertIn((role, uuid), singer_runtime.FALLBACK_MODULES)
         self.assertEqual(
-            set(singer_runtime.FALLBACK_MODULES),
+            set(singer_runtime.FALLBACK_MODULES) | singer_runtime.ENGINE_NATIVE,
             {(r, u) for r, uuids in singer_runtime.ENGINE_ONLY.items() for u in uuids})
+
+    def test_an_engine_native_connector_says_it_has_no_python_program(self):
+        with self.assertRaises(singer_runtime.SingerRuntimeError) as raised:
+            singer_runtime.program('source', 'clickhouse', '/x/sources/clickhouse/__init__.py',
+                                   config={singer_runtime.RUNTIME_KEY: 'python'})
+        self.assertIn('runs on the engine only', str(raised.exception))
 
 
 class InterpreterTest(TestCase):

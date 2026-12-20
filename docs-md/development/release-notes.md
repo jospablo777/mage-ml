@@ -2,6 +2,16 @@
 
 ## MageML 0.9.8 (unreleased)
 
+### New
+
+- ClickHouse is a data integration source: a database's tables sync into any destination,
+  `FULL_TABLE` or `INCREMENTAL` on a replication key, over the HTTP interface, on the engine
+  (`mageml-engine` 0.2.10). Rows stream in as ClickHouse sends them, so a table of any size
+  reads in bounded memory (300,000 rows of 200 bytes stayed under 60 MB). Integers of any width
+  keep every digit, decimals their scale, times are UTC ISO 8601, arrays and maps are JSON
+  values. ClickHouse has no change log, so `LOG_BASED` is refused with the methods it takes
+  (CH-G2). Its page has a tutorial, ClickHouse into PostgreSQL, incrementally.
+
 ### Fixes
 
 - A secret that is stored but cannot be read says why. Restored without the data folder's

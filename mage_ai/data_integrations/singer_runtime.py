@@ -56,8 +56,8 @@ ENGINE_ONLY = {
     'destination': ('amazon_s3', 'amplitude', 'clickhouse', 'delta_lake_azure', 'delta_lake_s3',
                     'elasticsearch', 'google_cloud_storage', 'kafka', 'mongodb', 'mssql',
                     'mysql', 'opensearch', 'postgresql', 'trino'),
-    'source': ('amazon_s3', 'api', 'azure_blob_storage', 'dynamodb', 'google_cloud_storage',
-               'mongodb', 'mssql', 'mysql', 'postgresql', 'sftp'),
+    'source': ('amazon_s3', 'api', 'azure_blob_storage', 'clickhouse', 'dynamodb',
+               'google_cloud_storage', 'mongodb', 'mssql', 'mysql', 'postgresql', 'sftp'),
 }
 
 
@@ -94,6 +94,9 @@ CONNECTOR_EXTRAS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ('source', 'zendesk'): ('zendesk', 'zenpy'),
 }
 
+
+# Engine connectors written for the engine, with no Python program to fall back to.
+ENGINE_NATIVE = {('source', 'clickhouse')}
 
 # The Python fallback of each engine connector: a module of its libraries to look for.
 FALLBACK_MODULES: Dict[Tuple[str, str], str] = {
@@ -184,6 +187,12 @@ def run_failed(returncode: int, cmd_text, args: List[str], role: str,
 
 def _python_fallback(role: str, uuid: str, module_file_path: str) -> List[str]:
     """The Python program of an engine connector, or why it cannot run."""
+    if (role, uuid) in ENGINE_NATIVE:
+        raise SingerRuntimeError(
+            f'The {uuid} {role} runs on the engine only: it has no Python program. Remove '
+            f'{RUNTIME_KEY}: python from its config (and {RUNTIME_ENV}=python from the '
+            'environment).'
+        )
     module = FALLBACK_MODULES.get((role, uuid))
     if not os.path.exists(module_file_path) or (module and not _installed(module)):
         raise SingerRuntimeError(

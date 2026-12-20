@@ -95,7 +95,7 @@ install <project>` puts them in a user's project.
 | `mageml-duckdb` | Uses DuckDB in SQL, Python, R and Rust blocks, over its files and Parquet, CSV or S3. |
 | `mageml-mysql` | Uses MySQL and MariaDB in every block language, with TLS, exact loads, upserts and binlog change capture. |
 | `mageml-snowflake` | Uses Snowflake from SQL and Python blocks, with key-pair sign-in, upstream tables, exports and upserts. |
-| `mageml-clickhouse` | Uses ClickHouse from SQL, Python and Rust blocks, as a sync destination and change-capture mirror. |
+| `mageml-clickhouse` | Uses ClickHouse from SQL, Python, R and Rust blocks, as a sync source and destination and a change-capture mirror. |
 | `mageml-kafka` | Connects MageML to Kafka (Confluent, Event Hubs, Event Streams, Redpanda) to read and write topics. |
 | `mageml-spark` | Uses a Spark cluster from MageML over Spark Connect, for batch blocks and for streams on Structured Streaming. |
 | `mageml-amplitude` | Reads Amplitude events, metrics and cohorts into MageML and sends events and user properties back. |

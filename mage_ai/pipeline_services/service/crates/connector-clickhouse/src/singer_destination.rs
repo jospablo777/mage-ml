@@ -28,6 +28,8 @@ use std::time::Duration;
 use mage_singer::clickhouse::{column_type, write_value};
 use mage_singer::datelike::written;
 use mage_singer::sdk::{SdkColumn, SdkSink, SdkWriter, VERSION_COLUMN};
+use std::fmt::Write as _;
+
 use mage_singer::{PyValue, SingerError};
 
 pub struct SingerClickHouse {
@@ -91,7 +93,7 @@ enum Verify {
 
 /// What a `clickhouse+http://user:password@host:port/database?options` URL names.
 #[derive(Debug, Clone, PartialEq)]
-struct Url {
+pub(crate) struct Url {
     base: String,
     user: String,
     password: Option<String>,
@@ -516,6 +518,111 @@ fn agent(url: &Url) -> Result<ureq::Agent, SingerError> {
     Ok(config.build().into())
 }
 
+/// A request to the URL's server: its user, database, headers and settings, and `extra`
+/// settings of this query. The answer is the server's, whatever its status.
+pub(crate) fn send(
+    agent: &ureq::Agent,
+    url: &Url,
+    query: &str,
+    body: Option<&[u8]>,
+    extra: &[(&str, &str)],
+) -> Result<ureq::http::Response<ureq::Body>, SingerError> {
+    let mut request = agent
+        .post(&url.base)
+        .header("X-ClickHouse-User", &url.user)
+        .header("X-ClickHouse-Database", &url.database)
+        .query("query", query);
+    for (name, value) in extra {
+        request = request.query(*name, *value);
+    }
+    if let Some(password) = &url.password {
+        request = request.header("X-ClickHouse-Key", password);
+    }
+    for (name, value) in &url.headers {
+        request = request.header(name, value);
+    }
+    for (name, value) in &url.settings {
+        request = request.query(name, value);
+    }
+    match body {
+        Some(body) => request.send(body),
+        None => request.send_empty(),
+    }
+    .map_err(|e| SingerError::Retryable(format!("ClickHouse at {}: {e}", url.base)))
+}
+
+/// The error of an answer other than 200: retryable when the server was busy or away.
+pub(crate) fn answer_error(status: u16, text: &str) -> SingerError {
+    if (500..=599).contains(&status) && !text.contains("Code: ") {
+        return SingerError::Retryable(format!("ClickHouse answered {status}: {}", text.trim()));
+    }
+    let message = format!("ClickHouse: {}", text.trim());
+    if crate::retryable_answer(text) {
+        SingerError::Retryable(message)
+    } else {
+        SingerError::Invalid(message)
+    }
+}
+
+/// A source's connection settings as the destination's: `sqlalchemy_url`, or `host`,
+/// `port` (8123), `username`, `password`, `database` and `secure` built into one.
+pub(crate) fn source_client(config: &PyValue) -> Result<(ureq::Agent, Url), SingerError> {
+    let text = |key: &str| {
+        config.get(key).and_then(|v| match v {
+            PyValue::Str(s) if !s.is_empty() => Some(s.clone()),
+            PyValue::Int(n) => Some(n.clone()),
+            _ => None,
+        })
+    };
+    let url = if let Some(url) = text("sqlalchemy_url") {
+        url
+    } else {
+        let host = text("host")
+            .ok_or_else(|| invalid("The ClickHouse source needs host, or sqlalchemy_url."))?;
+        let secure = matches!(config.get("secure"), Some(PyValue::Bool(true)))
+            || text("interface").is_some_and(|i| i.eq_ignore_ascii_case("https"));
+        let scheme = if secure {
+            "clickhouse+https"
+        } else {
+            "clickhouse+http"
+        };
+        let port = text("port").unwrap_or_else(|| (if secure { "8443" } else { "8123" }).into());
+        let user = text("username")
+            .or_else(|| text("user"))
+            .unwrap_or_else(|| "default".into());
+        let password = text("password")
+            .map(|p| format!(":{}", percent_encode(&p)))
+            .unwrap_or_default();
+        let database = text("database").unwrap_or_else(|| "default".into());
+        format!(
+            "{scheme}://{}{password}@{host}:{port}/{}",
+            percent_encode(&user),
+            percent_encode(&database)
+        )
+    };
+    let url = parse_url(&url)?;
+    Ok((agent(&url)?, url))
+}
+
+/// Text in a URL: unreserved characters as they are, others as `%XX`.
+fn percent_encode(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+impl Url {
+    pub(crate) fn database(&self) -> &str {
+        &self.database
+    }
+}
+
 impl SingerClickHouse {
     pub fn connect(config: &PyValue) -> Result<SingerClickHouse, SingerError> {
         if let Some(reason) = refused(config) {
@@ -574,47 +681,12 @@ impl SingerClickHouse {
         body: Option<&[u8]>,
         extra: &[(&str, &str)],
     ) -> Result<String, SingerError> {
-        let url = &self.url;
-        let mut request = self
-            .agent
-            .post(&url.base)
-            .header("X-ClickHouse-User", &url.user)
-            .header("X-ClickHouse-Database", &url.database)
-            .query("query", query);
-        for (name, value) in extra {
-            request = request.query(*name, *value);
-        }
-        if let Some(password) = &url.password {
-            request = request.header("X-ClickHouse-Key", password);
-        }
-        for (name, value) in &url.headers {
-            request = request.header(name, value);
-        }
-        for (name, value) in &url.settings {
-            request = request.query(name, value);
-        }
-        let response = match body {
-            Some(body) => request.send(body),
-            None => request.send_empty(),
-        }
-        .map_err(|e| SingerError::Retryable(format!("ClickHouse at {}: {e}", url.base)))?;
+        let response = send(&self.agent, &self.url, query, body, extra)?;
         let status = response.status().as_u16();
         let text = response.into_body().read_to_string().unwrap_or_default();
         match status {
             200 => Ok(text),
-            500..=599 if !text.contains("Code: ") => Err(SingerError::Retryable(format!(
-                "ClickHouse answered {status}: {}",
-                text.trim()
-            ))),
-            _ => {
-                let busy = crate::retryable_answer(&text);
-                let message = format!("ClickHouse: {}", text.trim());
-                Err(if busy {
-                    SingerError::Retryable(message)
-                } else {
-                    SingerError::Invalid(message)
-                })
-            }
+            _ => Err(answer_error(status, &text)),
         }
     }
 

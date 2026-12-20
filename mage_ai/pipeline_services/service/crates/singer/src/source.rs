@@ -272,6 +272,15 @@ pub enum SqlDialect {
     /// comparisons SQL Server accepts, `OFFSET ... FETCH` paging (the Python source's casts
     /// to BOOL, TEXT, DECIMAL and VARCHAR failed or cut values there).
     MsSql { schema: String },
+    /// ClickHouse: the tables of a database. Names in backticks (backslash escapes), typed
+    /// comparisons ClickHouse accepts, times parsed with `parseDateTime64BestEffort` (CAST
+    /// refuses an ISO time with an offset), nulls ordered last as PostgreSQL orders them.
+    ClickHouse { database: String },
+}
+
+/// A ClickHouse name in backticks, its backslashes and backticks escaped.
+fn backticked(name: &str) -> String {
+    format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
 }
 
 /// A SQL Server name in brackets, its closing brackets doubled.
@@ -287,6 +296,9 @@ impl SqlDialect {
             SqlDialect::Postgres { schema } => format!("\"{schema}\".\"{table}\""),
             SqlDialect::MySql => format!("`{}`", table.replace('`', "``")),
             SqlDialect::MsSql { schema } => format!("{}.{}", bracketed(schema), bracketed(table)),
+            SqlDialect::ClickHouse { database } => {
+                format!("{}.{}", backticked(database), backticked(table))
+            }
         }
     }
 
@@ -296,6 +308,7 @@ impl SqlDialect {
             SqlDialect::Postgres { .. } => format!("\"{column}\""),
             SqlDialect::MySql => self.compared_column(column),
             SqlDialect::MsSql { .. } => bracketed(column),
+            SqlDialect::ClickHouse { .. } => backticked(column),
         }
     }
 
@@ -310,6 +323,7 @@ impl SqlDialect {
             SqlDialect::MySql if column.contains('`') => column.to_string(),
             SqlDialect::MySql => format!("`{column}`"),
             SqlDialect::MsSql { .. } => bracketed(column),
+            SqlDialect::ClickHouse { .. } => backticked(column),
         }
     }
 
@@ -358,6 +372,22 @@ impl SqlDialect {
                     _ => "NVARCHAR(MAX)",
                 })
             }
+            SqlDialect::ClickHouse { .. } => {
+                if format == Some("date-time") {
+                    // Compared through parseDateTime64BestEffort (comparison()).
+                    return None;
+                }
+                if format == Some("uuid") {
+                    return Some("UUID");
+                }
+                Some(match first.as_deref() {
+                    Some("boolean") => "Bool",
+                    // UInt64 and Int128 keys compare exactly.
+                    Some("integer") => "Int256",
+                    Some("number") => "Decimal(76, 30)",
+                    _ => "String",
+                })
+            }
         }
     }
 
@@ -368,7 +398,10 @@ impl SqlDialect {
             (SqlDialect::MySql | SqlDialect::MsSql { .. }, PyValue::Bool(b)) => {
                 i32::from(*b).to_string()
             }
-            (SqlDialect::MySql, PyValue::Str(s)) => s.replace('\\', "\\\\"),
+            (SqlDialect::ClickHouse { .. }, PyValue::Bool(b)) => i32::from(*b).to_string(),
+            (SqlDialect::MySql | SqlDialect::ClickHouse { .. }, PyValue::Str(s)) => {
+                s.replace('\\', "\\\\")
+            }
             _ => value.py_str()?,
         };
         Some(text.replace('\'', "''"))
@@ -399,6 +432,13 @@ fn comparison(
     } else {
         "'"
     };
+    if matches!(dialect, SqlDialect::ClickHouse { .. })
+        && property.get("format").and_then(PyValue::as_str) == Some("date-time")
+    {
+        return Ok(format!(
+            "{column} {operator} parseDateTime64BestEffort('{text}', 6, 'UTC')"
+        ));
+    }
     Ok(match dialect.cast(property) {
         Some(kind) => format!("{column} {operator} CAST({quote}{text}' AS {kind})"),
         None => format!("{column} {operator} {quote}{text}'"),
@@ -702,7 +742,7 @@ fn plan_stream(
         // A batch that continues after a row starts there, not at an offset.
         offset: if after.is_some() { 0 } else { fetch.offset },
         total_order: !key_columns.is_empty() || unique.as_ref().is_some_and(|u| !u.is_empty()),
-        offset_needs_limit: matches!(dialect, SqlDialect::MySql),
+        offset_needs_limit: matches!(dialect, SqlDialect::MySql | SqlDialect::ClickHouse { .. }),
         offset_fetch: matches!(dialect, SqlDialect::MsSql { .. }),
         log,
         key_columns,
@@ -763,9 +803,10 @@ fn keyset_after(
         terms.push(comparison(dialect, column, values[at], properties, ">")?);
         alternatives.push(format!("({})", terms.join(" AND ")));
     }
-    // PostgreSQL orders nulls last: rows without a replication key value come after the row,
-    // whose value is not null. MySQL and SQL Server order them first, before it.
-    if let (SqlDialect::Postgres { .. }, Some(first)) = (dialect, bookmark_properties.first())
+    // PostgreSQL and ClickHouse order nulls last: rows without a replication key value come
+    // after the row, whose value is not null. MySQL and SQL Server order them first.
+    if let (SqlDialect::Postgres { .. } | SqlDialect::ClickHouse { .. }, Some(first)) =
+        (dialect, bookmark_properties.first())
         && !key_columns.contains(first)
     {
         alternatives.push(format!("{} IS NULL", dialect.compared_column(first)));
@@ -783,6 +824,12 @@ fn log_mode(
 ) -> Result<Option<LogMode>, SingerError> {
     if method != "LOG_BASED" {
         return Ok(None);
+    }
+    if matches!(dialect, SqlDialect::ClickHouse { .. }) {
+        return Err(invalid(format!(
+            "Stream {tap_stream_id}: ClickHouse has no change log to read; use INCREMENTAL \
+             with a replication key, or FULL_TABLE."
+        )));
     }
     if matches!(dialect, SqlDialect::MsSql { .. }) {
         // The SQL Server source reads LOG_BASED streams from change data capture itself
@@ -1378,7 +1425,9 @@ mod tests {
                         let table = &plan.tap_stream_id;
                         python.replacen(&format!("FROM {table}\n"), &format!("FROM `{table}`\n"), 1)
                     }
-                    SqlDialect::Postgres { .. } | SqlDialect::MsSql { .. } => python.to_string(),
+                    SqlDialect::Postgres { .. }
+                    | SqlDialect::MsSql { .. }
+                    | SqlDialect::ClickHouse { .. } => python.to_string(),
                 };
                 // Python's first page: the query, then its LIMIT line.
                 let (body, limit) = python.rsplit_once('\n').unwrap();
@@ -1485,6 +1534,57 @@ mod tests {
             assert_eq!(stream.offset, 3, "{line}");
             assert!(!stream.query.contains("\"id\" >"), "{line}");
         }
+    }
+
+    #[test]
+    fn clickhouse_queries_quote_compare_and_page_as_it_accepts() {
+        let catalog = PyValue::parse(
+            r#"{"streams": [{"tap_stream_id": "or`ders", "replication_method": "INCREMENTAL",
+            "replication_key": "at", "key_properties": ["id"], "schema": {"properties": {"id": {"type": ["integer"]},
+            "at": {"type": ["null", "string"], "format": "date-time"},
+            "name": {"type": ["null", "string"]}, "paid": {"type": ["null", "boolean"]}}},
+            "metadata": [{"breadcrumb": [], "metadata": {"selected": true}},
+            {"breadcrumb": ["properties", "id"], "metadata": {"selected": true}},
+            {"breadcrumb": ["properties", "at"], "metadata": {"selected": true}},
+            {"breadcrumb": ["properties", "name"], "metadata": {"selected": true}},
+            {"breadcrumb": ["properties", "paid"], "metadata": {"selected": true}}]}]}"#,
+        )
+        .unwrap();
+        let state =
+            PyValue::parse(r#"{"bookmarks": {"or`ders": {"at": "2026-01-02T03:04:05.5+00:00"}}}"#)
+                .unwrap();
+        let dialect = SqlDialect::ClickHouse {
+            database: "sales".into(),
+        };
+        let query = PyValue::parse(r#"{"name": "it's \\ ñ", "paid": true}"#).unwrap();
+        let plans = plan(
+            &catalog,
+            Some(&state),
+            &query,
+            None,
+            &dialect,
+            Batch {
+                limit: Some(10),
+                offset: 0,
+            },
+        )
+        .unwrap();
+        let stream = &plans[0];
+        // CAST refuses an ISO time with an offset; parseDateTime64BestEffort reads it.
+        assert_eq!(
+            stream.query,
+            "SELECT\n`id`\n, `at`\n, `name`\n, `paid`\nFROM `sales`.`or\\`ders`\nWHERE \
+             `at` >= parseDateTime64BestEffort('2026-01-02T03:04:05.5+00:00', 6, 'UTC') AND \
+             `name` = CAST('it''s \\\\ ñ' AS String) AND `paid` = CAST('1' AS Bool)\nORDER BY \
+             `at`, `id`"
+        );
+        assert!(stream.batch_query_after(4).ends_with("\nLIMIT 6 OFFSET 4"));
+        let mut all = stream.clone();
+        all.limit = None;
+        assert!(
+            all.batch_query_after(4)
+                .ends_with("\nLIMIT 18446744073709551615 OFFSET 4")
+        );
     }
 
     #[test]

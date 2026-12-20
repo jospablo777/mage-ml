@@ -67,6 +67,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
     - [BigQuery](data-integrations/sources/bigquery.md)
     - [Chargebee](data-integrations/sources/chargebee.md)
     - [Commercetools](data-integrations/sources/commercetools.md)
+    - [ClickHouse](data-integrations/sources/clickhouse.md)
     - [Couchbase](data-integrations/sources/couchbase.md)
     - [Datadog](data-integrations/sources/datadog.md)
     - [Doris](data-integrations/sources/doris.md)

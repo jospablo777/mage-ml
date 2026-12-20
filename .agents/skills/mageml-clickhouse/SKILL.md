@@ -1,6 +1,6 @@
 ---
 name: mageml-clickhouse
-description: Uses ClickHouse from SQL, Python and Rust blocks, as a sync destination and change-capture mirror. Use when a pipeline reads or writes ClickHouse, a table needs the right engine, or a mirror must follow a database.
+description: Uses ClickHouse from SQL, Python, R and Rust blocks, as a sync source and destination and a change-capture mirror. Use when a pipeline reads or writes ClickHouse, a table needs the right engine, or a mirror must follow a database.
 ---
 
 # ClickHouse in MageML
@@ -65,6 +65,14 @@ and upserts then converge (query with `FINAL` when you need the merged view now)
 
 Rust reads integers (UInt64 included), decimals up to 38 digits, `DateTime64` with its zone,
 arrays, maps and tuples as they are; UUIDs, IPs, enums and wider integers as exact text.
+
+## Sync ClickHouse out
+
+The **ClickHouse** source of a data integration pipeline reads a database's tables into any
+destination, on the engine (`mageml-engine` 0.2.10+): `FULL_TABLE`, or `INCREMENTAL` on a
+replication key such as `updated_at`; no `LOG_BASED` (ClickHouse has no change log). Integers
+keep every digit, decimals their scale, times come in UTC. Its page:
+`docs/data-integrations/sources/clickhouse.mdx`.
 
 ## Mirrors from PostgreSQL or MySQL
 

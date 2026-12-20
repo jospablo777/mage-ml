@@ -54,6 +54,8 @@ pub(crate) const SOURCES: &[&str] = &[
     "api",
     #[cfg(feature = "object-store")]
     "azure_blob_storage",
+    #[cfg(feature = "clickhouse")]
+    "clickhouse",
     #[cfg(feature = "dynamodb")]
     "dynamodb",
     #[cfg(feature = "object-store")]
@@ -370,6 +372,7 @@ pub(crate) fn run(args: &SingerArgs, handle: tokio::runtime::Handle) -> ExitCode
         (Role::Destination, "mysql") if DESTINATIONS.contains(&"mysql") => "MySQL",
         (Role::Destination, "kafka") if DESTINATIONS.contains(&"kafka") => "Kafka",
         (Role::Destination, "clickhouse") if DESTINATIONS.contains(&"clickhouse") => "Clickhouse",
+        (Role::Source, "clickhouse") if SOURCES.contains(&"clickhouse") => "Clickhouse",
         (Role::Destination, "mongodb") if DESTINATIONS.contains(&"mongodb") => "MongoDb",
         (Role::Destination, "elasticsearch") if DESTINATIONS.contains(&"elasticsearch") => {
             "Elasticsearch"
@@ -1234,6 +1237,13 @@ type TestConnection = fn(&tokio::runtime::Handle, &PyValue) -> Result<(), Singer
 /// A source's discovery and connection test.
 fn source_programs(name: &str) -> (Discover, TestConnection) {
     match name {
+        #[cfg(feature = "clickhouse")]
+        "clickhouse" => (
+            |_, config, streams| {
+                mage_connector_clickhouse::singer_source::discover_rows(config, streams)
+            },
+            |_, config| mage_connector_clickhouse::singer_source::test_connection(config),
+        ),
         #[cfg(feature = "mysql")]
         "mysql" => (
             mage_connector_mysql::singer_source::discover_rows,
@@ -1330,6 +1340,10 @@ fn sample_source(
     log: mage_singer::source::Log<'_>,
 ) -> Result<Vec<(String, Vec<PyValue>)>, SingerError> {
     match name {
+        #[cfg(feature = "clickhouse")]
+        "clickhouse" => {
+            mage_connector_clickhouse::singer_source::sample(config, catalog, streams, log)
+        }
         #[cfg(feature = "mysql")]
         "mysql" => {
             mage_connector_mysql::singer_source::sample(handle, config, catalog, streams, log)
@@ -1348,6 +1362,17 @@ fn count_source(
     r: &Request<'_>,
 ) -> Result<Vec<(String, u64)>, SingerError> {
     match name {
+        #[cfg(feature = "clickhouse")]
+        "clickhouse" => {
+            use mage_connector_clickhouse::singer_source::{SourceRequest, count_records};
+            count_records(&SourceRequest {
+                config: r.config,
+                catalog: r.catalog,
+                state: r.state,
+                query: r.query,
+                selected_streams: r.selected_streams,
+            })
+        }
         #[cfg(feature = "mysql")]
         "mysql" => {
             use mage_connector_mysql::singer_source::{SourceRequest, count_records};
@@ -1400,6 +1425,18 @@ fn sync_source(
     log: mage_singer::source::Log<'_>,
 ) -> Result<mage_singer::source::Counts, SingerError> {
     match name {
+        #[cfg(feature = "clickhouse")]
+        "clickhouse" => {
+            use mage_connector_clickhouse::singer_source::{SourceRequest, sync};
+            let request = SourceRequest {
+                config: r.config,
+                catalog: r.catalog,
+                state: r.state,
+                query: r.query,
+                selected_streams: r.selected_streams,
+            };
+            sync(&request, out, log)
+        }
         #[cfg(feature = "mysql")]
         "mysql" => {
             use mage_connector_mysql::singer_source::{SourceRequest, sync};
