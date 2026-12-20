@@ -47,6 +47,7 @@ WorkingDirectory=/srv/mageml/analytics
 EnvironmentFile=/etc/mageml/env          # MAGE_DATABASE_CONNECTION_URL, JWT_SECRET, ...
 ExecStart=/srv/mageml/analytics/.venv/bin/mage start /srv/mageml/analytics --host 0.0.0.0
 Restart=on-failure
+TimeoutStopSec=40                        # MAGE_SHUTDOWN_TIMEOUT_SECONDS (30) + 10
 MemoryMax=16G                            # the kernel's limit; MageML's declared memory is accounting
 LimitNOFILE=65536
 
@@ -59,6 +60,10 @@ WantedBy=multi-user.target
 - **PATH is short under systemd**: MageML finds uv in `~/.local/bin` for pipeline
   environments; give full paths for anything else blocks call.
 - **Secrets in `EnvironmentFile`** readable only by root and the service user.
+- **A stop that hangs**: after `MAGE_SHUTDOWN_TIMEOUT_SECONDS` (30) the server prints its
+  threads' stacks to the journal, kills its processes and exits with 1. Keep
+  `TimeoutStopSec` at least 10 s above it, or systemd kills the server first and the stacks
+  are lost.
 - Behind a reverse proxy with TLS: `mageml-run-server`.
 
 ## Resources

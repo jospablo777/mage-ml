@@ -127,3 +127,8 @@ Running Docker and Kubernetes deployments: the deployment docs (`using-helm`,
   every trigger twice.
 - **Settings from environment variables win** over the UI's for Git; restart after changing
   environment variables.
+- **The stop grace period**: a server whose stop hangs prints its threads' stacks after
+  `MAGE_SHUTDOWN_TIMEOUT_SECONDS` (30) and exits. Docker kills it after 10 s and Kubernetes
+  after 30 s unless told otherwise: set `--stop-timeout` or compose's `stop_grace_period`,
+  the pod's `terminationGracePeriodSeconds` or systemd's `TimeoutStopSec` to at least that
+  plus 10.

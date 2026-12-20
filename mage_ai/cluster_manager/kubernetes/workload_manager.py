@@ -36,6 +36,7 @@ from mage_ai.orchestration.constants import (
     PG_DB_PASS,
     PG_DB_USER,
 )
+from mage_ai.server import shutdown_watchdog
 from mage_ai.services.k8s import safe_diagnostics
 from mage_ai.services.k8s.constants import (
     DEFAULT_NAMESPACE,
@@ -417,7 +418,9 @@ class WorkloadManager:
         stateful_set_template_spec = dict(
             imagePullSecrets=pod_spec.get('image_pull_secrets'),
             initContainers=init_containers,
-            terminationGracePeriodSeconds=10,
+            # A workspace is a MageML server: killed before its shutdown watchdog fires, a
+            # stuck stop leaves no stacks (L-277).
+            terminationGracePeriodSeconds=_grace_period(env_vars),
             containers=containers,
             volumes=volumes,
         )
@@ -987,3 +990,12 @@ class WorkloadManager:
             if volume.metadata.name == f'{name}-pv':
                 return
         self.core_client.create_persistent_volume(pv)
+
+
+def _grace_period(env_vars: List) -> int:
+    """The workspace container's MAGE_SHUTDOWN_TIMEOUT_SECONDS plus 10 s (40 without it)."""
+    value = None
+    for item in env_vars or []:
+        if isinstance(item, dict) and item.get('name') == shutdown_watchdog.TIMEOUT_ENV:
+            value = item.get('value')
+    return shutdown_watchdog.grace_period_seconds('' if value is None else value)

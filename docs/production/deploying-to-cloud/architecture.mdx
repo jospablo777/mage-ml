@@ -20,6 +20,28 @@ The MageML server runs in an instance or container. It is responsible for the fo
 The MageML server creates the scheduler process once the server starts. The scheduler process is responsible for
 scheduling pipeline runs for active pipeline triggers.
 
+## Stopping the server
+
+On SIGTERM or Ctrl-C the server stops its scheduler, which stops its block runs (up to 15 s),
+then exits. Runs it interrupts stay running in the metadata database, and the next server
+that starts on that database completes them.
+
+A server still running `MAGE_SHUTDOWN_TIMEOUT_SECONDS` (30 by default) after the signal, or
+sent the signal a second time, prints the names and stacks of its threads to stderr, kills
+the processes it started and exits with 1. Give your process manager at least that time plus
+10 s before it kills the server, so the stacks reach the logs:
+
+| Where the server runs | Setting | Its default |
+| --- | --- | --- |
+| `docker run` | `--stop-timeout 40` | 10 s |
+| Docker Compose | `stop_grace_period: 40s` | 10 s |
+| Kubernetes | the pod's `terminationGracePeriodSeconds: 40` | 30 s |
+| systemd | `TimeoutStopSec=40` in the unit | 90 s |
+
+Workspaces that MageML creates on Kubernetes get this grace period from their container's
+`MAGE_SHUTDOWN_TIMEOUT_SECONDS` (40 s without it), and the repository's `docker-compose.yml`
+gives its server services 40 s.
+
 
 ## Storage
 

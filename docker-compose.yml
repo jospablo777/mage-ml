@@ -64,6 +64,9 @@ x-server_settings: &server_settings
     - ~/.aws:/root/.aws
     - ~/.mage_data:/root/.mage_data
   restart: on-failure:5
+  # The shutdown watchdog prints a stuck stop's stacks after MAGE_SHUTDOWN_TIMEOUT_SECONDS
+  # (30); Docker kills a container 10 s after SIGTERM by default.
+  stop_grace_period: 40s
   stdin_open: true # used for interactive debugging
   tty: true # used for interactive debugging
 x-app_settings: &app_settings

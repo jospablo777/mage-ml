@@ -54,6 +54,7 @@ from mage_ai.orchestration.db import db_connection, safe_db_query, set_db_schema
 from mage_ai.orchestration.db.database_manager import database_manager
 from mage_ai.orchestration.db.models.oauth import Oauth2Application, Role, User
 from mage_ai.orchestration.utils.distributed_lock import DistributedLock
+from mage_ai.server import shutdown_watchdog
 from mage_ai.server.api.apps import AppProxyHandler
 from mage_ai.server.api.base import BaseHandler
 from mage_ai.server.api.blocks import ApiPipelineBlockAnalysisHandler
@@ -1093,13 +1094,20 @@ def start_server(
                 raise
             raise SystemExit(128 + signal.SIGTERM)
         finally:
-            scheduler_manager.stop_scheduler()
+            _shut_down()
 
 
 _terminated = False
 
 
+def _shut_down() -> None:
+    """The server's last steps, on every way out of start_server."""
+    shutdown_watchdog.arm('the shutdown began')
+    scheduler_manager.stop_scheduler()
+
+
 def _exit_on_terminate(signum, _frame):
+    shutdown_watchdog.arm(signal.Signals(signum).name)
     raise SystemExit(128 + signum)
 
 
@@ -1117,6 +1125,7 @@ def stop_main_task_on_terminate() -> None:
     def terminate():
         global _terminated
         _terminated = True
+        shutdown_watchdog.arm('SIGTERM')
         task.cancel()
 
     try:

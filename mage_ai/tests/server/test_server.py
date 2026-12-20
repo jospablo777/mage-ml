@@ -275,7 +275,9 @@ class StartServerTest(unittest.TestCase):
                              calls.run_migrations), \
                 patch.object(server_module.scheduler_manager, 'start_scheduler',
                              calls.start_scheduler), \
-                patch.object(server_module.scheduler_manager, 'stop_scheduler'):
+                patch.object(server_module.scheduler_manager, 'stop_scheduler'), \
+                patch.object(server_module.shutdown_watchdog, 'arm'):
+            # The shutdown watchdog would end this test process 30 s later (L-277).
             server_module.start_server(
                 project=project, instance_type=InstanceType.SERVER_AND_SCHEDULER,
             )
