@@ -168,7 +168,11 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/jso
 
 The response holds the run's status and each block's status, attempts, duration, error and
 outputs. With an `idempotency_key`, sending the same request again returns the first run
-instead of starting another, so a client can retry safely.
+instead of starting another, so a client can retry safely. When the first run failed or
+was cancelled, the same request starts a new run, which names the first in `retry_of`:
+retrying is how a failed run is run again. A run fails when the instance running it stops
+or is killed, so a block can run again after it had written part of its output: make its
+writes idempotent (replace a partition, upsert by key) when a client retries.
 
 With `&output=<block>`, the response also carries that block's output once the run
 completes: a list or dict as it is, and a DataFrame of up to 8 MB as JSON rows, whether a

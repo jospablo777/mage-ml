@@ -42,6 +42,11 @@
   now reads only the columns it exports, and a trigger database it cannot read (a refused
   connection, a permission error) stops the export with what to do in place of a note
   (L-283).
+- The pipeline services page and the export skill say what a retried request does after its
+  first run failed. They said a request sent again with its `idempotency_key` returns the
+  first run; when that run failed or was cancelled, as when the instance running it was
+  killed, the request starts a new run naming the first in `retry_of`, and the pipeline's
+  blocks run again (L-284).
 
 ## MageML 0.9.6 (2026-12-19)
 
