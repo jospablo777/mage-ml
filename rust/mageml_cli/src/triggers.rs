@@ -102,7 +102,9 @@ fn landing_time(settings: Option<&str>) -> bool {
 
 /// The texts `mage_ai.shared.flags.flag` reads as true and as false.
 const FLAG_TEXTS: [&str; 8] = ["true", "yes", "on", "1", "false", "no", "off", "0"];
-/// `SettingsConfig`'s settings, by kind.
+/// `SettingsConfig`'s settings, by kind. `test_health.py` (`SettingNamesTest`) holds these
+/// lists to `dataclasses.fields(SettingsConfig)` and to `FLAG_SETTINGS` in
+/// `mage_ai/data_preparation/models/triggers`: a setting added there fails it until added here.
 const FLAG_SETTINGS: [&str; 4] = [
     "skip_if_previous_running",
     "allow_blocks_to_fail",
@@ -116,6 +118,9 @@ const OTHER_SETTINGS: [&str; 5] = [
     "after_pipeline",
     "after_status",
 ];
+/// Keys `SettingsConfig.parse_config` drops before loading: the editor's mark of an invalid
+/// cron.
+const IGNORED_SETTINGS: [&str; 1] = ["invalid_schedule_interval"];
 
 /// A JSON value as Python's `repr` writes it, as the scheduler's messages quote values.
 fn python_repr(value: &serde_json::Value) -> String {
@@ -225,7 +230,7 @@ pub fn settings_problem(settings: Option<&str>) -> Option<String> {
     }
     map.keys()
         .find(|key| {
-            *key != "invalid_schedule_interval"
+            !IGNORED_SETTINGS.contains(&key.as_str())
                 && !FLAG_SETTINGS.contains(&key.as_str())
                 && !OTHER_SETTINGS.contains(&key.as_str())
         })

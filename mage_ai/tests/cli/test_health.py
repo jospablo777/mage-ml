@@ -5,8 +5,10 @@ a pipeline's runs, the failing blocks with their last error from the logs, the t
 a terminal, quits on q and leaves the terminal as it was. Without the Rust CLI the Python
 command says what to install.
 """
+import dataclasses
 import json
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -20,6 +22,7 @@ from unittest.mock import patch
 from typer.testing import CliRunner
 
 from mage_ai.cli.main import app
+from mage_ai.data_preparation.models.triggers import SettingsConfig
 from mage_ai.orchestration.db import db_connection_url
 from mage_ai.orchestration.db.models.schedules import (
     BlockRun,
@@ -29,6 +32,34 @@ from mage_ai.orchestration.db.models.schedules import (
 from mage_ai.tests.base_test import DBTestCase
 from mage_ai.tests.cli.test_rust_cli import binary
 from mage_ai.tests.factory import create_pipeline_with_blocks
+
+TRIGGERS_RS = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'rust', 'mageml_cli',
+                           'src', 'triggers.rs')
+
+
+def rust_names(source: str, name: str) -> set:
+    found = re.search(rf'const {name}: \[&str; \d+\] = \[(.*?)\];', source, re.S)
+    if found is None:
+        raise AssertionError(f'{name} is not in triggers.rs')
+    return set(re.findall(r'"([^"]+)"', found.group(1)))
+
+
+class SettingNamesTest(unittest.TestCase):
+    def test_the_rust_setting_names_are_those_of_settings_config(self):
+        # mage health checks settings in Rust (triggers.rs settings_problem). A setting added
+        # to SettingsConfig and not there would make every trigger using it "degraded:
+        # unknown setting"; one removed would go unnoticed.
+        with open(TRIGGERS_RS, encoding='utf-8') as file:
+            source = file.read()
+        rust = (rust_names(source, 'FLAG_SETTINGS') | rust_names(source, 'OTHER_SETTINGS')
+                | rust_names(source, 'IGNORED_SETTINGS'))
+        python = {field.name for field in dataclasses.fields(SettingsConfig)}
+        # parse_config drops the editor's mark of an invalid cron before loading.
+        python.add('invalid_schedule_interval')
+        self.assertEqual(rust, python)
+
+        from mage_ai.data_preparation.models.triggers import FLAG_SETTINGS
+        self.assertEqual(rust_names(source, 'FLAG_SETTINGS'), set(FLAG_SETTINGS))
 
 
 class HealthTest(DBTestCase):
