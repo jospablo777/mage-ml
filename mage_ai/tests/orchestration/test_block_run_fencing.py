@@ -334,3 +334,125 @@ class StaleOutputsTest(DBTestCase):
             with attempt_fence.holding(self.block_run.id, None):
                 attempt_fence.check()
         current.assert_not_called()
+
+
+class DatabaseOutageTest(DBTestCase):
+    """
+    L-278: the metadata database stopped while a block ran. The block's function finished,
+    then the fence check before its output write (I-277) raised OperationalError: the block
+    counted as failed, the failure could not be recorded either, the block run stayed
+    RUNNING, and once the database was back the crash check ran the block again in full.
+    The worker now waits for the database before it records anything.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.pipeline = create_pipeline_with_blocks(
+            self.faker.unique.name(), self.repo_path,
+        )
+        self.pipeline_run = create_pipeline_run_with_schedule(
+            pipeline_uuid=self.pipeline.uuid,
+            status=PipelineRun.PipelineRunStatus.RUNNING,
+        )
+        self.pipeline_run.create_block_runs()
+        self.block_run = BlockRun.get(
+            pipeline_run_id=self.pipeline_run.id, block_uuid='block1',
+        )
+        sleeper = patch('time.sleep')
+        self.sleeps = sleeper.start()
+        self.addCleanup(sleeper.stop)
+
+    @staticmethod
+    def unreachable():
+        import sqlalchemy
+
+        return sqlalchemy.exc.OperationalError(
+            'SELECT', {}, Exception('connection to server failed: Connection refused'),
+        )
+
+    def down_for(self, times: int, when):
+        """The session's queries that match when() fail `times` times."""
+        from mage_ai.orchestration.db import db_connection
+
+        real = db_connection.session.query
+        left = dict(times=times)
+
+        def query(*entities, **kwargs):
+            if left['times'] and when(entities):
+                left['times'] -= 1
+                raise self.unreachable()
+            return real(*entities, **kwargs)
+
+        return patch.object(db_connection.session, 'query', side_effect=query)
+
+    def test_the_check_before_the_output_write_waits_for_the_database(self):
+        block = self.pipeline.get_block('block1')
+        with open(block.file_path, 'w') as file:
+            file.write(
+                '@data_loader\n'
+                'def load(*args, **kwargs):\n'
+                "    return {'value': [1, 2, 3]}\n"
+            )
+        with self.down_for(12, lambda entities: any(e is BlockRun.attempt for e in entities)):
+            run_block(self.pipeline_run.id, self.block_run.id, {}, {}, claim=True)
+
+        self.block_run.refresh()
+        self.assertEqual(self.block_run.status, BlockRun.BlockRunStatus.COMPLETED)
+        self.assertEqual(
+            block.output_variables(execution_partition=self.pipeline_run.execution_partition),
+            ['output_0'],
+        )
+
+    def test_a_completion_waits_for_the_database(self):
+        attempt = fusion.claim_block_run(self.block_run.id, self.pipeline_run.id)
+        worker = PipelineScheduler(self.pipeline_run)
+        worker.attempts[self.block_run.id] = attempt
+
+        with patch.object(
+            BlockRun, 'update_if_attempt', side_effect=[self.unreachable()] * 12 + [True],
+        ):
+            worker.on_block_complete_without_schedule('block1', metrics=dict(rows=1))
+
+    def test_a_completion_whose_write_landed_before_the_connection_dropped_is_recorded(self):
+        attempt = fusion.claim_block_run(self.block_run.id, self.pipeline_run.id)
+        worker = PipelineScheduler(self.pipeline_run)
+        worker.attempts[self.block_run.id] = attempt
+        real = BlockRun.update_if_attempt.__func__
+        calls = dict(n=0)
+
+        def lands_then_drops(cls, *args, **kwargs):
+            calls['n'] += 1
+            if calls['n'] == 1:
+                real(cls, *args, **kwargs)
+                raise self.unreachable()
+            return real(cls, *args, **kwargs)
+
+        with patch.object(BlockRun, 'update_if_attempt', classmethod(lands_then_drops)), \
+                patch.object(worker.logger, 'warning') as warning, \
+                patch.object(worker.logger, 'info') as info:
+            worker.on_block_complete_without_schedule('block1')
+        self.assertEqual(self.current_status(), BlockRun.BlockRunStatus.COMPLETED)
+        self.assertFalse(
+            [c for c in warning.call_args_list if 'superseded' in str(c)],
+            'A completion the database already holds is not a superseded attempt.',
+        )
+        self.assertTrue([c for c in info.call_args_list if 'completes' in str(c)])
+
+    def test_the_wait_ends_and_other_errors_are_raised_at_once(self):
+        from mage_ai.orchestration.db import patience
+
+        with self.assertRaises(ValueError):
+            patience.patiently(lambda: (_ for _ in ()).throw(ValueError('no')), 'a test')
+        self.assertEqual(self.sleeps.call_count, 0)
+
+        clock = iter(range(0, 100_000, 60))
+        with patch.object(patience.time, 'monotonic', side_effect=lambda: next(clock)):
+            with self.assertRaises(Exception) as raised:
+                patience.patiently(
+                    lambda: (_ for _ in ()).throw(self.unreachable()), 'a test',
+                )
+        self.assertIn('Connection refused', str(raised.exception))
+
+    def current_status(self):
+        self.block_run.refresh()
+        return self.block_run.status

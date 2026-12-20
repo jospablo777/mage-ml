@@ -57,6 +57,7 @@ from mage_ai.orchestration.db.models.schedules import (
     PipelineRun,
     PipelineSchedule,
 )
+from mage_ai.orchestration.db.patience import patient
 from mage_ai.orchestration.fusion import (
     fusion_enabled,
     stage_block_runs,
@@ -567,6 +568,9 @@ class PipelineScheduler:
         if BlockRun.update_if_attempt(block_run.id, attempt, **values):
             return True
         block_run.refresh()
+        if block_run.attempt == attempt and block_run.status == values.get('status'):
+            # A try whose write landed before the connection dropped (L-278).
+            return True
         self.logger.warning(
             f'BlockRun {block_run.id} (block_uuid: {block_run.block_uuid}) attempt {attempt} '
             f'was superseded (now {block_run.status}, attempt {block_run.attempt}); its '
@@ -590,7 +594,7 @@ class PipelineScheduler:
 
         return update_status()
 
-    @safe_db_query
+    @patient('Recording the completion')
     def on_block_complete(
         self,
         block_uuid: str,
@@ -614,7 +618,7 @@ class PipelineScheduler:
         else:
             self.schedule()
 
-    @safe_db_query
+    @patient('Recording the completion')
     def on_block_complete_without_schedule(
         self,
         block_uuid: str,
@@ -632,7 +636,7 @@ class PipelineScheduler:
             ),
         )
 
-    @safe_db_query
+    @patient('Recording the failure')
     def on_block_failure(self, block_uuid: str, **kwargs) -> None:
         job_manager = get_job_manager()
         block_run = BlockRun.get(pipeline_run_id=self.pipeline_run.id, block_uuid=block_uuid)

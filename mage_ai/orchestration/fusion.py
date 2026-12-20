@@ -26,6 +26,7 @@ from mage_ai.data_preparation.models.constants import (
 )
 from mage_ai.orchestration.db import db_connection
 from mage_ai.orchestration.db.models.schedules import BlockRun, PipelineRun
+from mage_ai.orchestration.db.patience import DATABASE_PATIENCE_SECONDS
 from mage_ai.orchestration.trigger_rules import (
     Decision,
     block_trigger_rule,
@@ -326,7 +327,7 @@ claim_first = claim_block_run
 
 # How long a stage keeps trying to record a block run's completion when the database is
 # locked or the connection drops: after its side effects, giving up runs the block again.
-COMPLETION_PATIENCE_SECONDS = 120
+COMPLETION_PATIENCE_SECONDS = DATABASE_PATIENCE_SECONDS
 
 
 def complete_and_claim(

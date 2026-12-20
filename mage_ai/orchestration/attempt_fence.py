@@ -37,11 +37,18 @@ def holding(block_run_id: Optional[int], attempt: Optional[int]):
 def current_attempt(block_run_id: int, attempt: int) -> bool:
     from mage_ai.orchestration.db import db_connection
     from mage_ai.orchestration.db.models.schedules import BlockRun
+    from mage_ai.orchestration.db.patience import patiently
 
-    row = db_connection.session.query(BlockRun.attempt, BlockRun.status).filter(
-        BlockRun.id == block_run_id,
-    ).first()
-    db_connection.session.commit()
+    def read():
+        row = db_connection.session.query(BlockRun.attempt, BlockRun.status).filter(
+            BlockRun.id == block_run_id,
+        ).first()
+        db_connection.session.commit()
+        return row
+
+    # The block's function has run: failing here on a database that is away for a moment
+    # ran the block again in full once it was back (L-278).
+    row = patiently(read, f'BlockRun {block_run_id}: the check before its output write')
     return row is not None and row[0] == attempt and row[1] == BlockRun.BlockRunStatus.RUNNING
 
 

@@ -17,6 +17,15 @@
   `stop_grace_period`, `terminationGracePeriodSeconds`, systemd's `TimeoutStopSec`), as the
   architecture page shows. Workspaces MageML creates on Kubernetes now get the timeout plus
   10 s from their container's environment, where they had 10 s (L-277).
+- A block no longer runs twice when the metadata database is away while it runs. With
+  PostgreSQL stopped for 5 s or 2 minutes while blocks ran, each block's function finished,
+  then the check before its output write failed on the database: the block counted as
+  failed, that could not be recorded either, its block run stayed running, and once the
+  database was back the scheduler ran the block again in full, repeating what it wrote.
+  The check and the writes of a block run's completion or failure now try again while the
+  database is unreachable, for up to 10 minutes, and the scheduler leaves a block run alone
+  while its worker waits. A completion that reached the database before the connection
+  dropped counts as recorded. Fused stages wait as long, up from 2 minutes (L-278).
 
 ## MageML 0.9.6 (2026-12-19)
 
