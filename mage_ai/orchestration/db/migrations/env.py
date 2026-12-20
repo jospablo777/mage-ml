@@ -108,6 +108,12 @@ def run_migrations_online() -> None:
             render_as_batch=True,
             transactional_ddl=True if sqlite else None,
         )
+        if connection.dialect.name == 'mysql':
+            # MariaDB commits each schema change at once: an upgrade stopped partway resumes,
+            # skipping the changes already made (L-292).
+            from mage_ai.orchestration.db.resumable_ddl import make_resumable
+
+            make_resumable(context.get_impl(), connection)
 
         with context.begin_transaction():
             context.run_migrations()

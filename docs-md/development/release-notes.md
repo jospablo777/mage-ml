@@ -77,6 +77,16 @@
   When L-278 ran every block twice, every run still ended completed and nothing showed the
   repeats. The worker marks the end of a block's code in a small file beside its outputs,
   without the metadata database; a retry a person asks for clears the mark.
+- An upgrade of a MariaDB metadata database stopped partway (Ctrl+C, the OOM killer, a
+  container stop) resumes at the next start. MariaDB commits each schema change at once, so
+  the changes made before the stop stayed under the old revision and every later start
+  failed with "Duplicate column name". Upgrades on MariaDB now skip the changes already
+  made; killed after each of its 83 schema changes in turn, the next start reached the same
+  schema as a clean upgrade (L-292).
+- On PostgreSQL, an upgrade stopped right after one of the migrations that add an enum value
+  (they commit outside the upgrade's transaction) failed every later start with "enum label
+  ... already exists". Those values are now added only when missing; killed after each of
+  its 62 schema changes, the next start completed the upgrade (L-293).
 - Security: a viewer can no longer run code. The editor's code socket asked whether the
   user may update the project, which viewers may (some of its settings), so a signed-in
   viewer could run any code on the server by sending a block's code without a pipeline.

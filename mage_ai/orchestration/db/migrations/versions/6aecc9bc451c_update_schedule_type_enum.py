@@ -20,8 +20,8 @@ def upgrade() -> None:
     bind = op.get_bind()
     if bind.engine.name == 'postgresql':
         with op.get_context().autocommit_block():
-            op.execute("ALTER TYPE scheduletype ADD VALUE 'API'")
-            op.execute("ALTER TYPE scheduletype ADD VALUE 'EVENT'")
+            op.execute("ALTER TYPE scheduletype ADD VALUE IF NOT EXISTS 'API'")
+            op.execute("ALTER TYPE scheduletype ADD VALUE IF NOT EXISTS 'EVENT'")
 
 
 def downgrade() -> None:

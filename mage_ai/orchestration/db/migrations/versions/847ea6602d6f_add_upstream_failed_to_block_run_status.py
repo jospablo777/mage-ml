@@ -21,7 +21,7 @@ def upgrade() -> None:
     bind = op.get_bind()
     if bind.engine.name == 'postgresql':
         with op.get_context().autocommit_block():
-            op.execute("ALTER TYPE blockrunstatus ADD VALUE 'UPSTREAM_FAILED'")
+            op.execute("ALTER TYPE blockrunstatus ADD VALUE IF NOT EXISTS 'UPSTREAM_FAILED'")
     # ### end Alembic commands ###
 
 
