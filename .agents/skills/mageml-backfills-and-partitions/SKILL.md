@@ -100,6 +100,9 @@ runs them.
 - **Hourly partitions are UTC hours**, whatever the time zone.
 - **Backfill runs need the server running**; created runs stay `initial` until its scheduler
   takes them.
+- **A stopped scheduler skips due times**: after a stop, a restart or an outage of the
+  metadata database longer than a trigger's interval, the trigger gets one run for its
+  latest due time; the times before it get none. Backfill that period to run them.
 - **`on_pipeline_run_limit_reached: skip` cancels a backfill's waiting runs** once the limit
   is reached: most of the range never runs. Keep `wait` (the default) on pipelines you
   backfill.

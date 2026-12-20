@@ -46,6 +46,22 @@ In the storage layer, MageML stores the following data:
 - **Pipeline Trigger, Pipeline Run, User data, etc**.: Orchestration related objects and authentication related objects are stored in a database. By default, MageML uses a local SQLite database. In a production environment, you can configure MageML to use a [Postgres database](../configuring-production-settings/overview.md#databases).
 - **Secrets**: MageML supports storing [secrets](../../development/variables/secrets.md) in the database. It's also recommended to use an external [Secret Manager](secrets/AWS.md) to store secrets.
 
+## When the metadata database is away
+
+The server and its scheduler keep running while the metadata database is unreachable and
+pick up again when it answers.
+
+- **Block runs in progress**: a block's worker that cannot record the block's result waits
+  for the database, up to `MAGE_DATABASE_OUTAGE_SECONDS` (600 by default), and logs when it
+  starts waiting and when the database answers. While it waits, the block does not run
+  again. A worker that waits longer gives up; once the database is back the block run fails
+  with a message naming the outage, without running again, because its side effects may be
+  done. Retry it to run it again.
+- **Schedules**: times that fall due while the database is away get no run. Each trigger
+  gets one run for its latest due time when the database answers again, as after a stopped
+  scheduler. To run the times in between, start a
+  [backfill](../../orchestration/backfills/overview.md) for that period.
+
 ## Executors
 
 MageML supports different types of executors to execute jobs:

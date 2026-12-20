@@ -284,9 +284,9 @@ By default, @daily triggers run at midnight UTC. If you want your pipeline to ru
 
 ### What happens to runs that were due while the scheduler was down?
 
-When the scheduler comes back, a schedule trigger gets one run for its latest execution date
-that has no run yet, even if that date is in the past. Earlier dates missed while the scheduler
-was down are not run: to run them, start a [backfill](../backfills/overview.md) for
+When the scheduler comes back, or reaches its metadata database again after losing it, a
+schedule trigger gets one run for its latest execution date that has no run yet, even if
+that date is in the past. Earlier dates missed in between are not run: to run them, start a [backfill](../backfills/overview.md) for
 that period. Crons are read in UTC: a run keeps its UTC time when daylight saving time
 starts or ends, so its local time moves by an hour.
 

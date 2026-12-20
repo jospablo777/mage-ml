@@ -17,6 +17,20 @@
   `stop_grace_period`, `terminationGracePeriodSeconds`, systemd's `TimeoutStopSec`), as the
   architecture page shows. Workspaces MageML creates on Kubernetes now get the timeout plus
   10 s from their container's environment, where they had 10 s (L-277).
+- A block no longer runs twice when the metadata database is away while it runs. With
+  PostgreSQL stopped for 5 s or 2 minutes while blocks ran, each block's function finished,
+  then the check before its output write failed on the database: the block counted as
+  failed, that could not be recorded either, its block run stayed running, and once the
+  database was back the scheduler ran the block again in full, repeating what it wrote.
+  The check and the writes of a block run's completion or failure now try again while the
+  database is unreachable, for up to `MAGE_DATABASE_OUTAGE_SECONDS` (600 by default), and
+  the scheduler leaves a block run alone while its worker waits. The worker logs when it
+  starts waiting and when the database answers. A worker that waits longer gives up: once
+  the database is back the block run fails with a message naming the outage, without
+  running again. A completion that reached the database before the connection dropped
+  counts as recorded. Errors that waiting cannot fix, such as SQLite's "no such table" or
+  MySQL's unknown column, are raised at once. Fused stages wait as long, up from 2 minutes,
+  and through every kind of dropped connection (L-278).
 - A Kubernetes workspace can be created from a server that does not run in a pod. Such a
   server takes the workspace image from `MAGE_CONTAINER_IMAGE`, but creating the workspace
   then read the labels of the server's own pod, which it does not have, and failed with
