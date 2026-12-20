@@ -8,25 +8,49 @@ could not be recorded either, the block run stayed RUNNING, and once the databas
 the crash check ran the block again in full, repeating its side effects. The check and the
 writes of the block run's result now try again, with a growing wait, while the database is
 unreachable (a stopped server, a dropped connection, a lock), for up to
-DATABASE_PATIENCE_SECONDS. While the worker waits its job is alive, so the crash check does
-not run the block again.
+MAGE_DATABASE_OUTAGE_SECONDS (600 by default). While the worker waits its job is alive, so
+the crash check does not run the block again.
+
+A worker that waited that long gives up and leaves a note in the variables folder. The crash
+check reads it once the database is back and fails the block run with a message naming the
+outage, in place of running the block again: its side effects may be done.
 """
+import json
 import logging
+import math
+import os
 import time
+from datetime import datetime
 from functools import wraps
-from typing import Callable, TypeVar
+from typing import Callable, Dict, Optional, TypeVar
 
 import sqlalchemy
 
 logger = logging.getLogger(__name__)
 
-# Long enough for a database restart or a failover; giving up runs the block again.
-DATABASE_PATIENCE_SECONDS = 600
-
+OUTAGE_ENV = 'MAGE_DATABASE_OUTAGE_SECONDS'
+# Long enough for a database restart or a failover.
+DEFAULT_OUTAGE_SECONDS = 600.0
 FIRST_WAIT_SECONDS = 0.5
 LONGEST_WAIT_SECONDS = 10.0
+OUTAGES_FOLDER = '.block_run_outages'
 
 T = TypeVar('T')
+
+_given_up = set()
+_notes_folder: Optional[str] = None
+
+
+def outage_seconds() -> float:
+    """How long a worker waits for the database; 0 does not wait."""
+    value = os.getenv(OUTAGE_ENV, '').strip()
+    if not value:
+        return DEFAULT_OUTAGE_SECONDS
+    try:
+        seconds = float(value)
+    except ValueError:
+        return DEFAULT_OUTAGE_SECONDS
+    return max(seconds, 0.0) if math.isfinite(seconds) else DEFAULT_OUTAGE_SECONDS
 
 
 def unreachable(error: BaseException) -> bool:
@@ -43,17 +67,28 @@ def unreachable(error: BaseException) -> bool:
     )
 
 
-def patiently(func: Callable[[], T], what: str) -> T:
-    """func(), tried again while the database is unreachable, for DATABASE_PATIENCE_SECONDS."""
+def patiently(
+    func: Callable[[], T],
+    what: str,
+    block_run_id: Optional[int] = None,
+) -> T:
+    """
+    func(), tried again while the database is unreachable, for up to outage_seconds(). With
+    a block run, giving up leaves the note the crash check reads, and a later call for that
+    block run in this process does not wait again.
+    """
     from mage_ai.orchestration.db import db_connection
 
+    patience = outage_seconds()
+    if block_run_id is not None and block_run_id in _given_up:
+        patience = 0.0
     started = time.monotonic()
     wait = FIRST_WAIT_SECONDS
     tries = 0
     while True:
         tries += 1
         try:
-            return func()
+            result = func()
         except Exception as error:
             if not unreachable(error):
                 raise
@@ -62,20 +97,34 @@ def patiently(func: Callable[[], T], what: str) -> T:
             except Exception:
                 pass
             waited = time.monotonic() - started
-            if waited >= DATABASE_PATIENCE_SECONDS:
-                logger.error(
-                    '%s could not reach the metadata database in %d s (%d tries): %s. If the '
-                    'block runs again, it may repeat its side effects.',
-                    what, waited, tries, _first_line(error),
-                )
+            if waited >= patience:
+                if patience > 0:
+                    logger.error(
+                        '%s could not reach the metadata database in %d s (%d tries): %s. '
+                        'The block run fails once the database is back; it does not run '
+                        'again, because its side effects may be done.',
+                        what, waited, tries, _first_line(error),
+                    )
+                if block_run_id is not None:
+                    give_up(block_run_id, what, waited, error)
                 raise
-            if tries == 1 or tries % 10 == 0:
+            if tries == 1:
+                deadline = datetime.now().timestamp() + patience
                 logger.warning(
-                    '%s: the metadata database is unreachable (%s). Trying again for up to '
-                    '%d s.', what, _first_line(error), DATABASE_PATIENCE_SECONDS,
+                    '%s: the metadata database is unreachable (%s). Waiting for it until '
+                    '%s (%s %d s).', what, _first_line(error),
+                    datetime.fromtimestamp(deadline).isoformat(timespec='seconds'),
+                    OUTAGE_ENV, patience,
                 )
-            time.sleep(wait)
+            time.sleep(min(wait, max(patience - waited, 0.0)))
             wait = min(wait * 2, LONGEST_WAIT_SECONDS)
+        else:
+            if tries > 1:
+                logger.warning(
+                    '%s: the metadata database answers again after %d s (%d tries).',
+                    what, time.monotonic() - started, tries,
+                )
+            return result
 
 
 def patient(what: str):
@@ -87,11 +136,80 @@ def patient(what: str):
             return patiently(
                 lambda: func(self, block_uuid, *args, **kwargs),
                 f'{what} of block {block_uuid}',
+                block_run_id=_block_run_id(self, block_uuid),
             )
 
         return wrapper
 
     return decorator
+
+
+def outage_note(block_run_id: int) -> Optional[Dict]:
+    """What a worker that gave up waiting wrote for this block run, if one did."""
+    try:
+        with open(_note_path(block_run_id), encoding='utf-8') as file:
+            return json.load(file)
+    except Exception:
+        return None
+
+
+def clear_outage_note(block_run_id: int) -> None:
+    try:
+        os.remove(_note_path(block_run_id))
+    except Exception:
+        pass
+
+
+def give_up(block_run_id: int, what: str, waited: float, error: BaseException) -> None:
+    """Leaves the note the crash check reads; this process does not wait for it again."""
+    _given_up.add(block_run_id)
+    try:
+        path = _note_path(block_run_id)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as file:
+            json.dump(dict(what=what, waited=round(waited), error=_first_line(error)), file)
+    except Exception as note_error:
+        logger.error(
+            'The outage note of BlockRun %s was not written: %s', block_run_id, note_error,
+        )
+
+
+def notes_folder() -> str:
+    """
+    The folder of the outage notes. Finding the variables folder can read the database, so
+    the last folder found is used while it is away; a worker finds it when its attempt
+    starts.
+    """
+    global _notes_folder
+    try:
+        from mage_ai.settings.repo import get_variables_dir
+
+        _notes_folder = os.path.join(get_variables_dir(), OUTAGES_FOLDER)
+    except Exception:
+        if _notes_folder is None:
+            raise
+    return _notes_folder
+
+
+def _note_path(block_run_id: int) -> str:
+    return os.path.join(notes_folder(), f'{int(block_run_id)}.json')
+
+
+def _block_run_id(scheduler, block_uuid: str) -> Optional[int]:
+    """The block run of block_uuid in the scheduler's pipeline run, without a query."""
+    try:
+        state = sqlalchemy.inspect(scheduler.pipeline_run)
+        loaded = state.attrs.block_runs.loaded_value
+    except Exception:
+        loaded = None
+    if isinstance(loaded, list):
+        for block_run in loaded:
+            if getattr(block_run, 'block_uuid', None) == block_uuid:
+                return block_run.id
+    attempts = getattr(scheduler, 'attempts', None) or {}
+    if len(attempts) == 1:
+        return next(iter(attempts))
+    return None
 
 
 def _first_line(error: BaseException) -> str:

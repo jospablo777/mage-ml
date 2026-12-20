@@ -23,9 +23,12 @@
   failed, that could not be recorded either, its block run stayed running, and once the
   database was back the scheduler ran the block again in full, repeating what it wrote.
   The check and the writes of a block run's completion or failure now try again while the
-  database is unreachable, for up to 10 minutes, and the scheduler leaves a block run alone
-  while its worker waits. A completion that reached the database before the connection
-  dropped counts as recorded. Fused stages wait as long, up from 2 minutes (L-278).
+  database is unreachable, for up to `MAGE_DATABASE_OUTAGE_SECONDS` (600 by default), and
+  the scheduler leaves a block run alone while its worker waits. The worker logs when it
+  starts waiting and when the database answers. A worker that waits longer gives up: once
+  the database is back the block run fails with a message naming the outage, without
+  running again. A completion that reached the database before the connection dropped
+  counts as recorded. Fused stages wait as long, up from 2 minutes (L-278).
 
 ## MageML 0.9.6 (2026-12-19)
 

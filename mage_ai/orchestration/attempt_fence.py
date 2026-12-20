@@ -27,6 +27,14 @@ def holding(block_run_id: Optional[int], attempt: Optional[int]):
     if block_run_id is None or attempt is None:
         yield
         return
+    from mage_ai.orchestration.db import patience
+
+    try:
+        # Found while the database answers: a worker that gives up waiting for it writes
+        # its note there (L-278).
+        patience.notes_folder()
+    except Exception:
+        pass
     token = _held.set((block_run_id, attempt))
     try:
         yield
@@ -48,7 +56,10 @@ def current_attempt(block_run_id: int, attempt: int) -> bool:
 
     # The block's function has run: failing here on a database that is away for a moment
     # ran the block again in full once it was back (L-278).
-    row = patiently(read, f'BlockRun {block_run_id}: the check before its output write')
+    row = patiently(
+        read, f'BlockRun {block_run_id}: the check before its output write',
+        block_run_id=block_run_id,
+    )
     return row is not None and row[0] == attempt and row[1] == BlockRun.BlockRunStatus.RUNNING
 
 

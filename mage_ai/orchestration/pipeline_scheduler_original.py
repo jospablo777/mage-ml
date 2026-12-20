@@ -57,7 +57,11 @@ from mage_ai.orchestration.db.models.schedules import (
     PipelineRun,
     PipelineSchedule,
 )
-from mage_ai.orchestration.db.patience import patient
+from mage_ai.orchestration.db.patience import (
+    clear_outage_note,
+    outage_note,
+    patient,
+)
 from mage_ai.orchestration.fusion import (
     fusion_enabled,
     stage_block_runs,
@@ -1279,7 +1283,17 @@ class PipelineScheduler:
                 continue
             metrics = dict(br.metrics or {})
             message = None
-            if metrics.get('controller'):
+            note = outage_note(br.id) if br.status == BlockRun.BlockRunStatus.RUNNING else None
+            if note:
+                # Its worker ran the block, then could not reach the database to record the
+                # result: running it again could repeat its side effects (L-278).
+                message = (
+                    f'The metadata database could not be reached for {note.get("waited")} s '
+                    f'after this block ran ({note.get("what")}: {note.get("error")}). It is '
+                    'not run again, because its side effects may be done; retry the block run '
+                    'to run it again.'
+                )
+            elif metrics.get('controller'):
                 # A data integration controller's job ends while the block runs it created
                 # still run; it runs again on each pass until they finish. Counted as a
                 # crash, a sync longer than three passes failed.
@@ -1330,6 +1344,8 @@ class PipelineScheduler:
                         f'BlockRun {br.id} (block_uuid: {br.block_uuid}) failed: {message}',
                         **self.build_tags(block_run_id=br.id, block_uuid=br.block_uuid),
                     )
+                    if note:
+                        clear_outage_note(br.id)
                 continue
             if self.__update_while(
                 br, expected, metrics=metrics, status=BlockRun.BlockRunStatus.INITIAL,

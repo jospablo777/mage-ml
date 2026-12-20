@@ -24,9 +24,8 @@ from mage_ai.data_preparation.models.constants import (
     ExecutorType,
     PipelineType,
 )
-from mage_ai.orchestration.db import db_connection
+from mage_ai.orchestration.db import db_connection, patience
 from mage_ai.orchestration.db.models.schedules import BlockRun, PipelineRun
-from mage_ai.orchestration.db.patience import DATABASE_PATIENCE_SECONDS
 from mage_ai.orchestration.trigger_rules import (
     Decision,
     block_trigger_rule,
@@ -325,9 +324,6 @@ def claim_block_run(block_run_id: int, pipeline_run_id: int) -> Optional[int]:
 claim_first = claim_block_run
 
 
-# How long a stage keeps trying to record a block run's completion when the database is
-# locked or the connection drops: after its side effects, giving up runs the block again.
-COMPLETION_PATIENCE_SECONDS = DATABASE_PATIENCE_SECONDS
 
 
 def complete_and_claim(
@@ -339,12 +335,15 @@ def complete_and_claim(
 ) -> Tuple[bool, Optional[int]]:
     """
     _complete_and_claim, tried again while the database is locked (SQLite) or the connection
-    drops, for up to COMPLETION_PATIENCE_SECONDS. On SQLite the completion met "database is
-    locked" after the busy timeout and raised; the block run stayed RUNNING, the crash check
-    found no job, and a block that had exported ran again, writing its rows twice (L-224).
+    drops, for up to MAGE_DATABASE_OUTAGE_SECONDS (patience.outage_seconds). On SQLite the
+    completion met "database is locked" after the busy timeout and raised; the block run
+    stayed RUNNING, the crash check found no job, and a block that had exported ran again,
+    writing its rows twice (L-224).
     A retry after a write that did land records nothing: the block run is no longer RUNNING
-    in this attempt.
+    in this attempt. Giving up leaves the note that makes the crash check fail the block run
+    in place of running it again (L-278).
     """
+    patience_seconds = patience.outage_seconds()
     started = time.monotonic()
     wait = 0.5
     tries = 0
@@ -354,11 +353,16 @@ def complete_and_claim(
             return _complete_and_claim(completed_id, next_id, pipeline_run_id, metrics, attempt)
         except OperationalError as error:
             waited = time.monotonic() - started
-            if waited >= COMPLETION_PATIENCE_SECONDS:
+            if waited >= patience_seconds:
                 logger.error(
                     'BlockRun %s ran and its side effects are done, but its completion could '
-                    'not be recorded in %d s (%d tries): %s. If it runs again, it may repeat '
-                    'them (rows written twice).', completed_id, waited, tries, error,
+                    'not be recorded in %d s (%d tries): %s. It fails once the database is '
+                    'back; it does not run again, which could repeat them (rows written '
+                    'twice).', completed_id, waited, tries, error,
+                )
+                patience.give_up(
+                    completed_id, f'Recording the completion of BlockRun {completed_id}',
+                    waited, error,
                 )
                 raise
             logger.warning(

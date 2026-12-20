@@ -198,7 +198,7 @@ class CompletionThroughLocksTest(DBTestCase):
                 )
         errors = [line for line in logs.output if line.startswith('ERROR')]
         self.assertEqual(len(errors), 1)
-        self.assertIn('may repeat', errors[0])
+        self.assertIn('does not run again', errors[0])
 
     def test_another_error_is_raised_at_once(self):
         with self.failing(times=1, error=ValueError('not a lock')):
@@ -456,3 +456,84 @@ class DatabaseOutageTest(DBTestCase):
     def current_status(self):
         self.block_run.refresh()
         return self.block_run.status
+
+    def test_the_wait_is_logged_when_it_starts_and_when_the_database_answers(self):
+        from mage_ai.orchestration.db import patience
+
+        results = iter([self.unreachable(), self.unreachable(), self.unreachable(), 'done'])
+
+        def statement():
+            result = next(results)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        with self.assertLogs(patience.logger, level='WARNING') as logs:
+            self.assertEqual(patience.patiently(statement, 'BlockRun 7: a test'), 'done')
+        self.assertEqual(len(logs.output), 2, logs.output)
+        self.assertIn('BlockRun 7: a test', logs.output[0])
+        self.assertIn('Waiting for it until', logs.output[0])
+        self.assertIn('MAGE_DATABASE_OUTAGE_SECONDS', logs.output[0])
+        self.assertIn('answers again', logs.output[1])
+
+    def test_a_worker_that_waited_too_long_fails_its_block_run_which_runs_once(self):
+        """
+        The database stays away past MAGE_DATABASE_OUTAGE_SECONDS: the worker gives up, and
+        once the database is back the crash check fails the block run with the outage,
+        in place of running the block again.
+        """
+        import builtins
+
+        import sqlalchemy
+
+        from mage_ai.orchestration.db import db_connection, patience
+        from mage_ai.orchestration.job_manager import get_job_manager
+
+        count_path = f'{self.repo_path}/block1_executions.txt'
+        block = self.pipeline.get_block('block1')
+        with open(block.file_path, 'w') as file:
+            file.write(
+                'import builtins\n\n\n'
+                '@data_loader\n'
+                'def load(*args, **kwargs):\n'
+                f"    with open('{count_path}', 'a') as file:\n"
+                "        file.write('ran\\n')\n"
+                "    builtins._mage_test_database['down'] = True\n"
+                "    return {'value': [1, 2, 3]}\n"
+            )
+        builtins._mage_test_database = dict(down=False)
+        self.addCleanup(delattr, builtins, '_mage_test_database')
+
+        def refuse(*args, **kwargs):
+            if builtins._mage_test_database['down']:
+                raise self.unreachable()
+
+        block_run_id = self.block_run.id
+        bind = db_connection.session.get_bind()
+        sqlalchemy.event.listen(bind, 'before_cursor_execute', refuse)
+        self.addCleanup(sqlalchemy.event.remove, bind, 'before_cursor_execute', refuse)
+        self.addCleanup(patience.clear_outage_note, self.block_run.id)
+        self.addCleanup(patience._given_up.discard, self.block_run.id)
+
+        with patch.dict('os.environ', {patience.OUTAGE_ENV: '1'}):
+            try:
+                run_block(self.pipeline_run.id, self.block_run.id, {}, {}, claim=True)
+            except Exception:
+                pass
+        self.assertIsNotNone(patience.outage_note(block_run_id))
+
+        # The database is back; the worker is gone.
+        builtins._mage_test_database['down'] = False
+        db_connection.session.rollback()
+        self.assertEqual(self.current_status(), BlockRun.BlockRunStatus.RUNNING)
+        with patch.object(get_job_manager(), 'has_block_run_job', return_value=False):
+            scheduler = PipelineScheduler(self.pipeline_run)
+            crashed = scheduler._PipelineScheduler__fetch_crashed_block_runs()
+
+        self.assertEqual(crashed, [])
+        self.block_run.refresh()
+        self.assertEqual(self.block_run.status, BlockRun.BlockRunStatus.FAILED)
+        self.assertIn('metadata database could not be reached', str(self.block_run.metrics))
+        self.assertIsNone(patience.outage_note(self.block_run.id))
+        with open(count_path) as file:
+            self.assertEqual(file.read().count('ran'), 1)
