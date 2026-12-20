@@ -42,6 +42,8 @@ class RunLogFileHandler(logging.handlers.RotatingFileHandler):
     block run redirects to its logger: the report came back to this handler, failed again,
     and the loop ended in RecursionError, which failed the block run in place of the full
     disk; 10,794 "No space left" tracebacks filled the server's output in 3 minutes (L-280).
+    Flushing and closing report the same way: closing a log on a full disk raised twice, and
+    the logger's finalizer printed both, a pair for each log closed (L-282).
     """
 
     REPORT_EVERY_SECONDS = 60.0
@@ -53,7 +55,22 @@ class RunLogFileHandler(logging.handlers.RotatingFileHandler):
         self._lost = 0
 
     def handleError(self, record):
-        error = sys.exc_info()[1]
+        self._report(sys.exc_info()[1])
+
+    def flush(self):
+        try:
+            super().flush()
+        except OSError as error:
+            self._report(error)
+
+    def close(self):
+        # The stream's close still releases its file when the flush inside it fails.
+        try:
+            super().close()
+        except OSError as error:
+            self._report(error)
+
+    def _report(self, error) -> None:
         with self._report_lock:
             self._lost += 1
             now = time.monotonic()

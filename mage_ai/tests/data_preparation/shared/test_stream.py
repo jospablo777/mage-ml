@@ -141,3 +141,39 @@ class FullDiskTest(TestCase):
         handler.flush()
         with open(path, encoding='utf-8') as file:
             self.assertIn('after the disk was freed', file.read())
+
+    def test_closing_a_run_log_on_a_full_disk_reports_once_and_raises_nothing(self):
+        """
+        L-282: closing a block run's log handler flushed it; on a full disk the flush and then
+        the close raised, and the logger's finalizer printed both: 60 tracebacks in 3
+        minutes, one pair for each log closed while the disk stayed full.
+        """
+        import tempfile
+
+        from mage_ai.data_preparation.logging.logger_manager import RunLogFileHandler
+
+        class FullDiskFile:
+            closed = False
+
+            def write(self, text):
+                raise OSError(errno.ENOSPC, 'No space left on device')
+
+            def flush(self):
+                raise OSError(errno.ENOSPC, 'No space left on device')
+
+            def close(self):
+                self.closed = True
+                raise OSError(errno.ENOSPC, 'No space left on device')
+
+        real_stderr = io.StringIO()
+        with patch.object(sys, '__stderr__', real_stderr):
+            for _ in range(5):
+                handler = RunLogFileHandler(f'{tempfile.mkdtemp()}/run.log', encoding='utf-8')
+                handler.stream.close()
+                full = FullDiskFile()
+                handler.stream = full
+                handler.close()
+                self.assertTrue(full.closed)
+
+        self.assertNotIn('Traceback', real_stderr.getvalue())
+        self.assertLessEqual(real_stderr.getvalue().count('MageML could not'), 5)

@@ -42,6 +42,9 @@
   left" tracebacks in 3 minutes. A log line a run cannot write is now reported on the
   server's stderr, with the log file and the error, once and then at most once a minute
   with the count of lines lost, and the run goes on (L-280).
+- Closing a block run's log on a full disk no longer prints two tracebacks. The flush and
+  then the close of the log file failed, and both were printed each time a log was closed,
+  60 tracebacks in 3 minutes; they now go to the same report (L-282).
 - The full disk message names the folder. A write that fails on a full disk carries no file
   name, so the note under such a block run's error said only that outputs are stored under
   `MAGE_DATA_DIR`. It now names the data folder of the project and the space left on its
