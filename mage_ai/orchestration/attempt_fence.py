@@ -37,6 +37,13 @@ def holding(block_run_id: Optional[int], attempt: Optional[int]):
         return
     token = _held.set((block_run_id, attempt))
     try:
+        from mage_ai.orchestration import repeats
+
+        # An earlier attempt that had finished the block's code: say so (repeats.py).
+        repeats.note_a_repeat(block_run_id, attempt)
+    except Exception:
+        pass
+    try:
         yield
     finally:
         _held.reset(token)
@@ -60,7 +67,11 @@ def current_attempt(block_run_id: int, attempt: int) -> bool:
         return row
 
     # The block's function has run: failing here on a database that is away for a moment
-    # ran the block again in full once it was back (L-278).
+    # ran the block again in full once it was back (L-278). Marked first, without the
+    # database, so a later attempt knows this one finished the code (repeats.py).
+    from mage_ai.orchestration import repeats
+
+    repeats.mark_finished(block_run_id, attempt)
     row = patiently(
         read, f'BlockRun {block_run_id}: the check before its output write',
         block_run_id=block_run_id,

@@ -72,6 +72,11 @@
   failing. With `mage-ml[mysql]`'s driver the error was of another kind than PostgreSQL's
   and SQLite's, and the run was failed without running, as on those databases before
   L-225 (L-291).
+- A block run whose code ran again after an earlier attempt had finished it is named: its
+  log says so, its metrics hold `ran_again_after_attempt`, and `mage runs show` prints it.
+  When L-278 ran every block twice, every run still ended completed and nothing showed the
+  repeats. The worker marks the end of a block's code in a small file beside its outputs,
+  without the metadata database; a retry a person asks for clears the mark.
 - Security: a viewer can no longer run code. The editor's code socket asked whether the
   user may update the project, which viewers may (some of its settings), so a signed-in
   viewer could run any code on the server by sending a block's code without a pipeline.

@@ -121,6 +121,10 @@ block waited, queued and ran.
 
 ## Gotchas
 
+- **A block that ran twice says so.** `mage runs show <id>` prints "ran again after attempt N
+  had finished its code" (JSON: `ran_again_after_attempt`) when a worker stopped or the
+  metadata database went away after the block's code finished: what it wrote outside
+  MageML may be there twice. A retry you asked for is not reported.
 - **Fix the first failed block.** Downstream blocks marked `upstream_failed` never ran; their
   code is not the problem.
 - **`--block-uuid` uses the stored upstream outputs** of the last run. If an upstream block

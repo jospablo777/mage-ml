@@ -2128,6 +2128,10 @@ class BlockRun(BlockRunProjectPlatformMixin, BaseModel):
             block_run.completed_at = None
             block_run.metrics = metrics or None
         db_connection.session.commit()
+        from mage_ai.orchestration import repeats
+
+        # Asked for: a later attempt that runs the code again is no repeat to report.
+        repeats.clear(block_run_ids)
 
     @classmethod
     @safe_db_query

@@ -206,6 +206,9 @@ def describe_block_runs(block_runs: List) -> List[Dict]:
         attempt=b.attempt or 0,
         # What a failed block raised, kept for runs of mage run (I-1055).
         error=(b.metrics or {}).get('error') if isinstance(b.metrics, dict) else None,
+        # Its code ran again after this earlier attempt had finished it (repeats.py).
+        ran_again_after_attempt=(b.metrics or {}).get('ran_again_after_attempt')
+        if isinstance(b.metrics, dict) else None,
     ) for b in sorted(block_runs, key=lambda b: b.id)]
 
 
@@ -233,6 +236,10 @@ def show_text(row: Dict, blocks: List[Dict]) -> str:
     table += ['  '.join(c.ljust(w) for c, w in zip(line, widths)).rstrip() for line in lines]
     out += '\n' + '\n'.join(table) + '\n'
     for b in blocks:
+        if b.get('ran_again_after_attempt') is not None:
+            out += (f'\n{b["block"]} ran again after attempt {b["ran_again_after_attempt"]} '
+                    'had finished its code: what it writes or sends outside MageML may be '
+                    'repeated.\n')
         if b.get('error'):
             indented = ''.join(f'  {line}\n' for line in b['error'].splitlines())
             out += f'\nError of {b["block"]}:\n{indented}'
