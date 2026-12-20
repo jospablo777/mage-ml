@@ -1,5 +1,15 @@
 # Release notes
 
+## MageML 0.9.8 (unreleased)
+
+### Fixes
+
+- A secret that is stored but cannot be read says why. Restored without the data folder's
+  `secrets/` folder, or with another one, every secret read as missing ("Could not find
+  secret value") and the block failed later on a refused login or an empty value. The
+  warning now says the secret is stored and that its key file is missing or is another key,
+  and to restore the secrets folder from the same backup as the database (L-294).
+
 ## MageML 0.9.7 (2026-12-20)
 
 A fix release for 0.9.6, from the failure pass of the Linux test campaign and a security

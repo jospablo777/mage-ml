@@ -204,7 +204,35 @@ def get_secret_value(
                 except InvalidToken:
                     pass
     if not kwargs.get('suppress_warning', False):
-        print(f'WARNING: Could not find secret value for secret {name}.')
+        print(f'WARNING: Could not find secret value for secret {name}.'
+              f'{_why_unreadable(name, entity, project_uuid, pipeline_uuid, key, key_uuid)}')
+
+
+def _why_unreadable(name, entity, project_uuid, pipeline_uuid, key, key_uuid) -> str:
+    """
+    Why a secret that is stored cannot be read, or ''. Restored without the data folder's
+    secrets/ (or with another one), every secret read as missing and the block failed later,
+    on a refused login or an empty value (L-294).
+    """
+    from mage_ai.orchestration.db.models.secrets import Secret
+
+    try:
+        stored = Secret.query.filter(Secret.name == name).all()
+    except Exception:
+        return ''
+    if not stored:
+        return ''
+    folder = get_secrets_dir(entity, project_uuid=project_uuid, pipeline_uuid=pipeline_uuid)
+    restore = (' Restore the secrets folder of the data folder from the backup the database '
+               'came from, or set the secret again.')
+    if not key:
+        return (f' It is stored, but the key it was encrypted with is missing: no key file in '
+                f'{folder}.{restore}')
+    uuids = {secret.key_uuid for secret in stored if secret.key_uuid}
+    if uuids and key_uuid not in uuids:
+        return (f' It is stored, but encrypted with another key ({", ".join(sorted(uuids))}) '
+                f'than the one in {folder} ({key_uuid}).{restore}')
+    return f' It is stored, but the key in {folder} does not decrypt it.{restore}'
 
 
 def get_secret_value_db_safe(name: str, **kwargs) -> Optional[str]:
