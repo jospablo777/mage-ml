@@ -35,6 +35,11 @@
   server takes the workspace image from `MAGE_CONTAINER_IMAGE`, but creating the workspace
   then read the labels of the server's own pod, which it does not have, and failed with
   `'NoneType' object has no attribute 'metadata'` (L-279).
+- `mage export service` keeps the triggers made in the app when the project's database is
+  older than this version, as after an upgrade before the server first starts. It read them
+  with every column MageML now has, the read failed on the newer columns, and the service
+  was exported without those triggers, with only a note; their schedules did not run. It
+  now reads only the columns it exports (L-283).
 
 ## MageML 0.9.6 (2026-12-19)
 

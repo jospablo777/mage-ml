@@ -485,7 +485,19 @@ def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
         has_table = sqlalchemy_inspect(db_connection.session.get_bind()).has_table(
             PipelineSchedule.__tablename__,
         )
-        schedules = PipelineSchedule.query.filter(
+        # Only the columns the export uses, which every schema since triggers has: the
+        # model's other columns made a database from before their migration (an upgrade,
+        # before the server first starts) fail the read, and the app's triggers were left
+        # out of the service (L-283).
+        schedules = db_connection.session.query(
+            PipelineSchedule.name,
+            PipelineSchedule.schedule_type,
+            PipelineSchedule.schedule_interval,
+            PipelineSchedule.start_time,
+            PipelineSchedule.status,
+            PipelineSchedule.variables,
+            PipelineSchedule.settings,
+        ).filter(
             PipelineSchedule.pipeline_uuid == pipeline.uuid,
         ).all() if has_table else []
         for schedule in schedules:
