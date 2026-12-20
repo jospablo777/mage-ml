@@ -49,6 +49,11 @@
   name, so the note under such a block run's error said only that outputs are stored under
   `MAGE_DATA_DIR`. It now names the data folder of the project and the space left on its
   disk (L-281).
+- The pipeline services page and the export skill say what a retried request does after its
+  first run failed. They said a request sent again with its `idempotency_key` returns the
+  first run; when that run failed or was cancelled, as when the instance running it was
+  killed, the request starts a new run naming the first in `retry_of`, and the pipeline's
+  blocks run again (L-284).
 
 ## MageML 0.9.6 (2026-12-19)
 

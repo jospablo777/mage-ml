@@ -90,7 +90,8 @@ pipeline's declared variable types are checked first: a wrong value answers `400
 problem (`Variable region (choice): 'asia' is not one of eu, us.`) and starts no run. Other
 calls: `GET /v1/runs`, `GET /v1/runs/{id}/logs`, `POST /v1/runs/{id}/cancel`, `GET
 /v1/streams`, `/metrics`, `/healthz`. `idempotency_key` in the body makes a retried request
-run once.
+return the first run, unless that run failed or was cancelled (an instance stopped while it
+ran): then it runs again, naming the first in `retry_of`.
 
 Deploying, watching, scaling and rolling back: `mageml-operate-service`. Streams in a
 service: `mageml-stream-pipeline`.
