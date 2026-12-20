@@ -35,7 +35,8 @@ properties.
 
 | ClickHouse | Record |
 | --- | --- |
-| Integers of any width (`UInt64`, `Int128`) | Integers, every digit kept |
+| `Int8` to `Int64`, `UInt8` to `UInt32` | Integers |
+| `UInt64`, `Int128`, `UInt128`, `Int256`, `UInt256` | Exact whole numbers, every digit kept (`NUMERIC` in PostgreSQL, whose `BIGINT` stops at 2^63) |
 | `Decimal(p, s)` | Exact numbers, with their scale |
 | `Float32`, `Float64` | Numbers (`NaN` as null) |
 | `DateTime`, `DateTime64` | Times in UTC, ISO 8601 (`2026-12-20T16:00:00.123456+00:00`) |

@@ -61,10 +61,21 @@ enum Kind {
     Time,
 }
 
+/// Integers past `Int64`'s range, as exact whole numbers of their digits: a destination's
+/// integer column (PostgreSQL's BIGINT) could not hold a `UInt64` of 18446744073709551615.
+fn wide_integer_digits(inner: &str) -> Option<u32> {
+    match inner {
+        "UInt64" => Some(20),
+        "Int128" | "UInt128" => Some(39),
+        "Int256" | "UInt256" => Some(78),
+        _ => None,
+    }
+}
+
 /// The kind of a ClickHouse type, its `Nullable` and `LowCardinality` taken off.
 fn kind(clickhouse_type: &str) -> Kind {
     let inner = unwrap_type(clickhouse_type);
-    if inner.starts_with("Decimal") {
+    if inner.starts_with("Decimal") || wide_integer_digits(inner).is_some() {
         Kind::Decimal
     } else if inner.starts_with("Float") {
         Kind::Float
@@ -107,6 +118,9 @@ pub fn discovery_type(clickhouse_type: &str) -> String {
     if inner.starts_with("Bool") {
         return "bool".into();
     }
+    if let Some(digits) = wide_integer_digits(inner) {
+        return format!("decimal({digits}, 0)");
+    }
     if inner.starts_with("Date") && !inner.starts_with("DateTime") {
         return "date".into();
     }
@@ -116,7 +130,7 @@ pub fn discovery_type(clickhouse_type: &str) -> String {
 /// A record's value from the JSON value ClickHouse wrote for a column of this kind.
 fn value(kind: Kind, value: PyValue) -> PyValue {
     match (kind, value) {
-        (Kind::Decimal, PyValue::Str(text)) => PyValue::Decimal(text),
+        (Kind::Decimal, PyValue::Str(text) | PyValue::Int(text)) => PyValue::Decimal(text),
         (Kind::Float, PyValue::Str(text)) => match text.as_str() {
             "nan" | "-nan" => PyValue::Float(f64::NAN),
             "inf" | "+inf" => PyValue::Float(f64::INFINITY),
@@ -434,12 +448,17 @@ mod tests {
         );
         assert_eq!(discovery_type("Decimal(38, 10)"), "decimal(38, 10)");
         assert_eq!(discovery_type("Bool"), "bool");
+        // Past Int64's range: exact whole numbers, which a destination holds.
+        assert_eq!(discovery_type("UInt64"), "decimal(20, 0)");
+        assert_eq!(discovery_type("Nullable(Int128)"), "decimal(39, 0)");
+        assert_eq!(discovery_type("UInt32"), "uint32");
     }
 
     #[test]
     fn values_keep_their_digits_and_times_their_zone() {
+        // A UInt64 is an exact whole number (wide_integer_digits).
         let kinds = [
-            Kind::Plain,
+            Kind::Decimal,
             Kind::Decimal,
             Kind::Time,
             Kind::Float,
@@ -449,7 +468,7 @@ mod tests {
         assert_eq!(
             decode_line(line, &kinds).unwrap()[..3],
             [
-                PyValue::Int("18446744073709551615".into()),
+                PyValue::Decimal("18446744073709551615".into()),
                 PyValue::Decimal("12345678901234567890.0123456789".into()),
                 PyValue::Str("2026-12-20T10:00:00.123456+00:00".into()),
             ]

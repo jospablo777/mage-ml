@@ -74,7 +74,10 @@ def test_discovery_names_types_and_the_key(config, orders, tmp_path):
     stream, _ = catalog(config, tmp_path, 'FULL_TABLE')
     properties = stream['schema']['properties']
     assert stream['key_properties'] == ['id']
-    assert properties['id']['type'] == ['integer']
+    # A UInt64 can pass Int64's range: an exact whole number, which PostgreSQL holds as
+    # NUMERIC where its BIGINT could not.
+    assert properties['id']['type'] == ['number'] and properties['id']['format'] == 'decimal'
+    assert properties['id']['multipleOf'] == 1
     assert properties['amount']['type'] == ['number'] and properties['amount']['multipleOf'] == 0.01
     assert properties['at']['format'] == 'date-time'
     assert properties['name']['type'] == ['null', 'string']
