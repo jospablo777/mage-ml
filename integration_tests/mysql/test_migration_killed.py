@@ -87,14 +87,14 @@ def clean_schema(mariadb_settings, tmp_path_factory):
     return schema(url)
 
 
-@pytest.mark.parametrize('killed_after', [1, 2, 7, 25, 60, 120])
+@pytest.mark.parametrize('killed_after', [1, 2, 7, 25, 60, 80])
 def test_an_upgrade_killed_after_a_schema_change_resumes_on_mariadb(
     mariadb_settings, clean_schema, tmp_path, killed_after,
 ):
     url = database(mariadb_settings, f'mage_killed_upgrade_{killed_after}')
     killed = run_python(KILLED_AT, url, tmp_path, str(killed_after))
-    if killed.returncode == 0:
-        pytest.skip(f'The upgrade has fewer than {killed_after} schema changes.')
+    # CI allows no skipped test: a kill point past the upgrade's last change fails here.
+    assert killed.returncode != 0, f'The upgrade has fewer than {killed_after} schema changes.'
     assert killed.returncode == 9, killed.stderr[-2000:]
 
     upgrade = run_python(UPGRADE, url, tmp_path)
