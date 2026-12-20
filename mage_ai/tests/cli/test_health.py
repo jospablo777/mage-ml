@@ -181,6 +181,7 @@ class HealthTest(DBTestCase):
             dict(skip_if_previous_running='maybe'), dict(allow_blocks_to_fail=2),
             dict(landing_time_enabled=[]), dict(create_initial_pipeline_run=1.0),
             dict(timeout_status='done'), dict(timeout_status=5), dict(earth=1),
+            dict(timeout="it's"), dict(timeout='a\\b\nc'),
             dict(earth=None), dict(timeout='600', timeout_status='Cancelled '),
             dict(timeout=' '), dict(timeout=600.0), dict(pipeline_run_limit='2'),
             dict(skip_if_previous_running=' Yes'), dict(allow_blocks_to_fail=0),

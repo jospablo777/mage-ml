@@ -314,7 +314,7 @@ fn unreadable_settings(triggers: &[Trigger]) -> Vec<String> {
             triggers::settings_problem(t.settings.as_deref()).map(|problem| {
                 format!(
                     "Trigger {} (id {}) has settings the scheduler cannot read: {problem}",
-                    t.name.clone().unwrap_or_default(),
+                    t.name.as_deref().unwrap_or(""),
                     t.id
                 )
             })
@@ -599,7 +599,7 @@ pub fn next_steps(health: &Health, project: &str) -> Vec<String> {
             for trigger in health.triggers.iter().filter(|t| {
                 t.status == "active" && triggers::settings_problem(t.settings.as_deref()).is_some()
             }) {
-                let name = trigger.name.clone().unwrap_or_default();
+                let name = trigger.name.as_deref().unwrap_or("");
                 let id = trigger.id;
                 steps.push(if trigger.in_code {
                     format!(

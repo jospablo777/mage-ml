@@ -132,9 +132,7 @@ fn python_repr(value: &serde_json::Value) -> String {
             Some(float) if number.is_f64() && float.fract() == 0.0 => format!("{float:.1}"),
             _ => number.to_string(),
         },
-        serde_json::Value::String(text) => {
-            format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
-        }
+        serde_json::Value::String(text) => python_str_repr(text),
         serde_json::Value::Array(items) => format!(
             "[{}]",
             items.iter().map(python_repr).collect::<Vec<_>>().join(", ")
@@ -147,6 +145,33 @@ fn python_repr(value: &serde_json::Value) -> String {
                 .join(", ")
         ),
     }
+}
+
+/// A text as Python's `repr` writes it: in single quotes, or in double quotes when it has a
+/// single quote and no double one; backslashes, the quote, newlines, returns and tabs
+/// escaped. Other control characters, which Python writes as `\x` and `\u` escapes, are kept.
+fn python_str_repr(text: &str) -> String {
+    let quote = if text.contains('\'') && !text.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::from(quote);
+    for ch in text.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ if ch == quote => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out.push(quote);
+    out
 }
 
 /// Whether `whole_number` in `mage_ai/data_preparation/models/triggers` reads the value.
@@ -649,6 +674,18 @@ mod tests {
                 Some("The timeout_status setting must be failed or cancelled, not 'done'."),
             ),
             (r#"{"earth": null}"#, Some("unknown setting 'earth'.")),
+            (
+                r#"{"timeout": "it's"}"#,
+                Some(r#"The timeout setting must be a whole number of seconds, not "it's"."#),
+            ),
+            (
+                r#"{"timeout": "a'b\"c"}"#,
+                Some(r#"The timeout setting must be a whole number of seconds, not 'a\'b"c'."#),
+            ),
+            (
+                r#"{"timeout": "a\\b\nc"}"#,
+                Some(r"The timeout setting must be a whole number of seconds, not 'a\\b\nc'."),
+            ),
             (r"[1]", Some("the settings must be a mapping, not [1].")),
             (
                 r#"{"timeout": " 600 ", "timeout_status": " Failed", "landing_time_enabled": "off"}"#,
