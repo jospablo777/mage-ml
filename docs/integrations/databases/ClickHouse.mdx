@@ -151,3 +151,9 @@ def export_data_to_clickhouse(df: DataFrame, **kwargs) -> None:
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
 | if_exists               | Specify resolution policy if table name already exists                                                                                                 | "fail"/"replace"/"append" (default: "append") |
 | overwrite_types         | Overwrite the column types                                                                                                                             | `{'column1': 'VARCHAR(255)', 'column2': 'INTEGER'}` |
+| unique_constraints      | The columns of a key: rows are written by key. A table created for it is a `ReplacingMergeTree` ordered by the key, its key columns not Nullable. | `['id']` |
+| unique_conflict_method  | With `unique_constraints`: `UPDATE` replaces the rows of the frame's keys, `IGNORE` keeps them and adds the others. Within the frame the last row of a key wins (`UPDATE`) or the first (`IGNORE`). A key cannot be null. | `'UPDATE'` |
+
+A write by key goes through a staging table: `UPDATE` deletes the table's rows of the
+frame's keys (a lightweight delete), then inserts the frame's rows; reads see one row per key
+without `FINAL`. Rerunning the block leaves the table as it was.

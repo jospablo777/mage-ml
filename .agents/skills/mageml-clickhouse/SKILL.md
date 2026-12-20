@@ -83,7 +83,9 @@ every change, a `ReplacingMergeTree` per table, deletes applied, decimals exact
 
 ## Gotchas
 
-- **No upserts through `export()`**: use a `ReplacingMergeTree` and append.
+- **Upserts**: `export(df, 'orders', unique_constraints=['id'], unique_conflict_method='UPDATE')`
+  replaces the rows of the frame's keys (IGNORE keeps them); a rerun changes nothing. A
+  table it creates is a `ReplacingMergeTree` ordered by the key.
 - **`if_exists='replace'` swaps the table at once**: the rows go to a staging table that
   `EXCHANGE TABLES` puts in place, so readers never find the table missing or half filled,
   and a failed replace leaves the table as it was.

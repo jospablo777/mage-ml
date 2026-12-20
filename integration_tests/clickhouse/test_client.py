@@ -370,3 +370,44 @@ def test_lists_and_dicts_become_arrays_and_maps(mage_clickhouse, ch):
     mage_clickhouse.export(pd.DataFrame({'id': [3], 'tags': [None]}), 'composite',
                            verbose=False)
     assert ch.query('SELECT tags FROM composite WHERE id = 3').result_rows == [([],)]
+
+
+def test_rows_written_by_key(mage_clickhouse, ch):
+    """
+    export() had no upsert; a rerun wrote every row again (CH-G3). With unique_constraints,
+    UPDATE replaces the rows of the frame's keys and IGNORE keeps them, without FINAL.
+    """
+    def by_key(frame, method, table='keyed'):
+        mage_clickhouse.export(frame, table, unique_constraints=['id'],
+                               unique_conflict_method=method, verbose=False)
+
+    by_key(pd.DataFrame({'id': [1, 2], 'v': ['a', 'b']}), 'UPDATE')
+    engine = ch.query("SELECT engine_full FROM system.tables WHERE database = "
+                      "currentDatabase() AND name = 'keyed'").result_rows[0][0]
+    assert engine.startswith('ReplacingMergeTree') and 'ORDER BY id' in engine
+    assert column_types(ch, 'keyed')['id'] == 'Int64'
+
+    # The last row of a key in the frame wins; key 2 is replaced, 3 added, 1 kept.
+    by_key(pd.DataFrame({'id': [2, 3, 2], 'v': ['old', 'c', 'B']}), 'UPDATE')
+    assert rows(ch, 'keyed') == [(1, 'a'), (2, 'B'), (3, 'c')]
+    # A rerun changes nothing.
+    by_key(pd.DataFrame({'id': [2, 3, 2], 'v': ['old', 'c', 'B']}), 'UPDATE')
+    assert rows(ch, 'keyed') == [(1, 'a'), (2, 'B'), (3, 'c')]
+
+    by_key(pd.DataFrame({'id': [1, 4], 'v': ['x', 'd']}), 'IGNORE')
+    assert rows(ch, 'keyed') == [(1, 'a'), (2, 'B'), (3, 'c'), (4, 'd')]
+
+    # A table made without a key (MergeTree) is written by key too.
+    mage_clickhouse.export(pd.DataFrame({'id': [1], 'v': ['a']}), 'plain', if_exists='replace',
+                           verbose=False)
+    by_key(pd.DataFrame({'id': [1, 2], 'v': ['A', 'b']}), 'UPDATE', table='plain')
+    assert rows(ch, 'plain') == [(1, 'A'), (2, 'b')]
+
+    with pytest.raises(ValueError, match='cannot be null'):
+        by_key(pd.DataFrame({'id': [None], 'v': ['z']}), 'UPDATE')
+    with pytest.raises(ValueError, match='needs unique_constraints'):
+        mage_clickhouse.export(pd.DataFrame({'id': [1]}), 'keyed',
+                               unique_conflict_method='UPDATE', verbose=False)
+    left = ch.query("SELECT count() FROM system.tables WHERE database = currentDatabase() "
+                    "AND name LIKE '%__mage_upsert_%'").result_rows[0][0]
+    assert left == 0

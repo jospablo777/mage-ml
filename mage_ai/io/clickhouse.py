@@ -13,6 +13,10 @@ from mage_ai.io.base import (
     shown_query,
 )
 from mage_ai.io.config import BaseConfigLoader, ConfigKey
+from mage_ai.io.constants import (
+    UNIQUE_CONFLICT_METHOD_IGNORE,
+    UNIQUE_CONFLICT_METHOD_UPDATE,
+)
 from mage_ai.io.export_utils import to_pandas_frame
 
 # Tables keep their data on disk. Memory, used before, lost it when ClickHouse restarted.
@@ -215,7 +219,13 @@ class ClickHouse(BaseSQLDatabase):
         exports that found no table at once each ran CREATE TABLE, and every one but the
         first failed with TABLE_ALREADY_EXISTS (L-222); the others append to its table.
         """
-        db_dtypes = {column: self.get_type(df[column]) for column in df.columns}
+        keys = list(kwargs.get('unique_constraints') or [])
+        db_dtypes = {
+            # Sort key columns cannot be Nullable.
+            column: (clickhouse_types.column_type(df[column]) if column in keys
+                     else self.get_type(df[column]))
+            for column in df.columns
+        }
         for column, column_type in (overwrite_types or {}).items():
             if column in db_dtypes:
                 db_dtypes[column] = column_type
@@ -227,10 +237,15 @@ class ClickHouse(BaseSQLDatabase):
         # exports at once fails instead of writing too (I-1110).
         create = ('CREATE TABLE IF NOT EXISTS' if kwargs.get('if_not_exists', True)
                   else 'CREATE TABLE')
+        engine = TABLE_ENGINE
+        if keys:
+            # A table written by key keeps one row per key (CH-G3).
+            engine = 'ReplacingMergeTree ORDER BY (' + ', '.join(
+                clickhouse_types.quote(key) for key in keys) + ')'
         return (
             f'{create} {self._full_name(database, table_name)} ('
             + ', '.join(fields)
-            + f') ENGINE = {TABLE_ENGINE}'
+            + f') ENGINE = {engine}'
         )
 
     def _full_name(self, database: str, table_name: str) -> str:
@@ -272,6 +287,75 @@ class ClickHouse(BaseSQLDatabase):
         if self._engine_and_comment(database, name) == ('View', CHAIN_VIEW_COMMENT):
             self.client.command(f'DROP VIEW {self._full_name(database, name)}')
 
+    def _insert(self, df: DataFrame, database: str, table_name: str) -> None:
+        """The frame's rows into the table: plain columns as Arrow (CH-P1), else insert_df."""
+        from mage_ai.io import clickhouse_arrow
+
+        column_types = self._column_types(database, table_name)
+        table = clickhouse_arrow.arrow_table(df, column_types)
+        if table is not None:
+            self.client.insert_arrow(table_name, table, database=database)
+            return
+        frame = df.copy(deep=False)
+        for column in frame.columns:
+            frame[column] = clickhouse_types.values_for_insert(
+                frame[column], column_types.get(str(column)),
+            )
+        self.client.insert_df(table=table_name, df=frame, database=database)
+
+    @staticmethod
+    def _upsert(unique_conflict_method, unique_constraints, query_string):
+        """(key columns, UPDATE or IGNORE) for a write by key, or ([], None)."""
+        keys = [str(key) for key in (unique_constraints or [])]
+        if unique_conflict_method is None and not keys:
+            return [], None
+        method = str(unique_conflict_method or '').strip().upper()
+        if method not in (UNIQUE_CONFLICT_METHOD_UPDATE, UNIQUE_CONFLICT_METHOD_IGNORE):
+            raise ValueError(
+                'unique_conflict_method must be UPDATE or IGNORE, '
+                f'got {unique_conflict_method!r}.')
+        if not keys:
+            raise ValueError(f'unique_conflict_method {method} needs unique_constraints, '
+                             'the columns of the key.')
+        if query_string:
+            raise ValueError('A write by key (unique_constraints) takes a frame, not a query.')
+        return keys, method
+
+    def _write_by_key(self, df: DataFrame, database: str, table_name: str,
+                      keys: List[str], method: str) -> None:
+        """
+        UPDATE: the table's rows of the frame's keys are deleted, then the frame's rows go in.
+        IGNORE: the frame's rows of keys the table does not have go in. Through a staging
+        table of the table's columns, dropped after.
+        """
+        missing = [key for key in keys if key not in df.columns]
+        if missing:
+            raise ValueError(f'The frame has no column {", ".join(missing)} of the key.')
+        if df[keys].isna().any().any():
+            raise ValueError(f'A key ({", ".join(keys)}) cannot be null.')
+        df = df.drop_duplicates(
+            subset=keys, keep='last' if method == UNIQUE_CONFLICT_METHOD_UPDATE else 'first')
+        target = self._full_name(database, table_name)
+        staging_name = f'{table_name}__mage_upsert_{uuid.uuid4().hex[:12]}'
+        staging = self._full_name(database, staging_name)
+        key_list = ', '.join(clickhouse_types.quote(key) for key in keys)
+        columns = ', '.join(clickhouse_types.quote(column) for column in df.columns)
+        self.client.command(f'CREATE TABLE {staging} AS {target}')
+        try:
+            self._insert(df, database, staging_name)
+            if method == UNIQUE_CONFLICT_METHOD_UPDATE:
+                self.client.command(
+                    f'DELETE FROM {target} WHERE ({key_list}) IN '
+                    f'(SELECT {key_list} FROM {staging})')
+                self.client.command(
+                    f'INSERT INTO {target} ({columns}) SELECT {columns} FROM {staging}')
+            else:
+                self.client.command(
+                    f'INSERT INTO {target} ({columns}) SELECT {columns} FROM {staging} '
+                    f'WHERE ({key_list}) NOT IN (SELECT {key_list} FROM {target})')
+        finally:
+            self.client.command(f'DROP TABLE IF EXISTS {staging}')
+
     def _swap_in(self, staging: str, target: str) -> None:
         """
         Puts the staging table in place of the target at once and drops the old rows.
@@ -305,10 +389,17 @@ class ClickHouse(BaseSQLDatabase):
         create_table_statement: Union[str, None] = None,
         verbose: bool = True,
         overwrite_types: Dict = None,
+        unique_conflict_method: str = None,
+        unique_constraints: List[str] = None,
         **kwargs,
     ) -> None:
         """
         Exports a Pandas data frame to a ClickHouse warehouse based on the table name.
+
+        With unique_constraints and unique_conflict_method, rows are written by key: UPDATE
+        replaces the rows whose key is in the frame, IGNORE keeps them and adds the others;
+        within the frame the last row of a key wins (UPDATE) or the first (IGNORE). A table
+        made for it is a ReplacingMergeTree ordered by the key.
         If table doesn't exist, the table is automatically created.
 
         Args:
@@ -328,6 +419,7 @@ class ClickHouse(BaseSQLDatabase):
         df = to_pandas_frame(df)
         if table_name is None:
             raise Exception('Please provide a table_name argument in the export method.')
+        keys, method = self._upsert(unique_conflict_method, unique_constraints, query_string)
         if database is None:
             database = self.default_database()
 
@@ -402,25 +494,22 @@ INSERT INTO {full_name} {columns}
                             database=database,
                             overwrite_types=overwrite_types,
                             if_not_exists=ExportWritePolicy.FAIL != if_exists,
+                            unique_constraints=keys,
                         )
                     with self.printer.print_msg(
                            f'Creating a new table: {create_table_stmt}'):
                         self.client.command(create_table_stmt)
 
-                from mage_ai.io import clickhouse_arrow
-
-                column_types = self._column_types(database, table_name)
-                table = clickhouse_arrow.arrow_table(df, column_types)
-                if table is not None:
-                    # Plain columns go as Arrow, 2.7 times faster (CH-P1).
-                    self.client.insert_arrow(table_name, table, database=database)
+                if keys and not should_create_table:
+                    # Rows by key into a table that has rows (CH-G3).
+                    self._write_by_key(df, database, table_name, keys, method)
                 else:
-                    frame = df.copy(deep=False)
-                    for column in frame.columns:
-                        frame[column] = clickhouse_types.values_for_insert(
-                            frame[column], column_types.get(str(column)),
+                    if keys:
+                        df_unique = df.drop_duplicates(
+                            subset=keys,
+                            keep='last' if method == UNIQUE_CONFLICT_METHOD_UPDATE else 'first',
                         )
-                    self.client.insert_df(table=table_name, df=frame, database=database)
+                    self._insert(df_unique if keys else df, database, table_name)
 
             if replacing:
                 self._swap_in(full_name, replacing)

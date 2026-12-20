@@ -16,6 +16,10 @@
 - ClickHouse: a table created from a frame keeps a time zone column's zone, such as
   `DateTime64(6, 'America/Chicago')`; it was created in UTC (CH-B2). Bytes are written as
   bytes: `FixedString` values read and exported came back as hex text (CH-B1).
+- ClickHouse: `export()` writes rows by key with `unique_constraints` and
+  `unique_conflict_method` (`UPDATE` or `IGNORE`), as the PostgreSQL and MySQL exporters
+  do: a rerun leaves the table as it was. A table it creates is a `ReplacingMergeTree`
+  ordered by the key. It had no upsert, so a rerun wrote every row again (CH-G3).
 - ClickHouse: columns of lists and dicts become `Array` and `Map` columns when none of their
   values is null, read back as lists and dicts; they were stored as JSON text. A column with
   a null stays text, since ClickHouse arrays and maps cannot be Nullable (CH-B3).
