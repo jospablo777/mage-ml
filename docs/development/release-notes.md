@@ -15,7 +15,8 @@
   interpreter. `0` turns it off. Docker kills a container 10 s after SIGTERM and Kubernetes
   a pod after 30 s: give them at least the timeout plus 10 s (`--stop-timeout`,
   `stop_grace_period`, `terminationGracePeriodSeconds`, systemd's `TimeoutStopSec`), as the
-  architecture page shows (L-277).
+  architecture page shows. Workspaces MageML creates on Kubernetes now get the timeout plus
+  10 s from their container's environment, where they had 10 s (L-277).
 
 ## MageML 0.9.6 (2026-12-19)
 

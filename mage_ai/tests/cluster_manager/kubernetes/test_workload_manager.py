@@ -218,3 +218,40 @@ def wrong_function_name(config):
         with patch.dict(os.environ, {MAGE_CONTAINER_IMAGE_ENV_VAR: ''}):
             with self.assertRaises(ConfigurationError):
                 self.workload_manager.get_container_image()
+
+    def stateful_set(self, container_config: str = None):
+        from mage_ai.cluster_manager.config import KubernetesWorkspaceConfig
+
+        pod_config = MagicMock()
+        pod_config.spec.to_dict.return_value = {}
+        pod_config.metadata.labels = {}
+        self.workload_manager.pod_config = pod_config
+        with patch.object(
+            self.workload_manager, 'get_container_image', return_value='registry/mage:1',
+        ):
+            self.workload_manager.create_workload(
+                'ws', KubernetesWorkspaceConfig(container_config=container_config),
+            )
+        return self.mock_apps_client.create_namespaced_stateful_set.call_args[0][1]
+
+    def test_a_workspace_pod_waits_for_the_shutdown_watchdog(self):
+        """
+        L-277: a workspace is a MageML server. Killed 10 s after SIGTERM, a stuck shutdown
+        never reached the watchdog (30 s) that prints its threads' stacks.
+        """
+        for env, seconds in (
+            (None, 40),
+            ('60', 70),
+            ('0', 10),
+            ('not a number', 40),
+        ):
+            with self.subTest(env=env):
+                self.mock_apps_client.reset_mock()
+                config = None
+                if env is not None:
+                    config = (
+                        'env:\n- name: MAGE_SHUTDOWN_TIMEOUT_SECONDS\n'
+                        f"  value: '{env}'\n"
+                    )
+                spec = self.stateful_set(config)['spec']['template']['spec']
+                self.assertEqual(spec['terminationGracePeriodSeconds'], seconds)

@@ -33,6 +33,7 @@ TIMEOUT_ENV = 'MAGE_SHUTDOWN_TIMEOUT_SECONDS'
 DEFAULT_TIMEOUT_SECONDS = 30.0
 BACKSTOP_SECONDS = 5.0
 CHILDREN_WAIT_SECONDS = 2.0
+GRACE_AFTER_TIMEOUT_SECONDS = 10.0
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 
 _lock = threading.Lock()
@@ -41,9 +42,14 @@ _watchdog: Optional[threading.Thread] = None
 _wakeup: Optional[tuple] = None  # (read end, write end) of the signal wakeup pipe
 
 
-def timeout_seconds() -> float:
-    """The wait from the start of the shutdown; 0 or less turns the watchdog off."""
-    value = os.getenv(TIMEOUT_ENV, '').strip()
+def timeout_seconds(value: Optional[str] = None) -> float:
+    """
+    The wait from the start of the shutdown, from value or else MAGE_SHUTDOWN_TIMEOUT_SECONDS;
+    0 or less turns the watchdog off.
+    """
+    if value is None:
+        value = os.getenv(TIMEOUT_ENV, '')
+    value = str(value).strip()
     if not value:
         return DEFAULT_TIMEOUT_SECONDS
     try:
@@ -51,6 +57,17 @@ def timeout_seconds() -> float:
     except ValueError:
         return DEFAULT_TIMEOUT_SECONDS
     return seconds if math.isfinite(seconds) else DEFAULT_TIMEOUT_SECONDS
+
+
+def grace_period_seconds(value: Optional[str] = None) -> int:
+    """
+    The time a process manager should give a stopping server before it kills it: the
+    watchdog's timeout plus 10 s, so the stacks reach the logs. 10 with the watchdog off.
+    """
+    seconds = timeout_seconds(value)
+    if seconds <= 0:
+        return int(GRACE_AFTER_TIMEOUT_SECONDS)
+    return int(math.ceil(seconds + GRACE_AFTER_TIMEOUT_SECONDS))
 
 
 def arm(reason: str) -> Optional[threading.Thread]:
