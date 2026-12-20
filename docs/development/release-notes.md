@@ -31,6 +31,10 @@
   counts as recorded. Errors that waiting cannot fix, such as SQLite's "no such table" or
   MySQL's unknown column, are raised at once. Fused stages wait as long, up from 2 minutes,
   and through every kind of dropped connection (L-278).
+- A Kubernetes workspace can be created from a server that does not run in a pod. Such a
+  server takes the workspace image from `MAGE_CONTAINER_IMAGE`, but creating the workspace
+  then read the labels of the server's own pod, which it does not have, and failed with
+  `'NoneType' object has no attribute 'metadata'` (L-279).
 
 ## MageML 0.9.6 (2026-12-19)
 
