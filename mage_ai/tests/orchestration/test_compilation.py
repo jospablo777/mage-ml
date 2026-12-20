@@ -242,6 +242,42 @@ class CompilationTest(DBTestCase):
         self.assertEqual(current['units'][0]['state'], 'pending')
         self.assertFalse(current['last_compiled']['up_to_date'])
 
+    def test_a_compilation_that_ends_while_status_reads_is_never_completed_unrecorded(self):
+        # The job saves its record, then turns completed. status() read the record before
+        # the job's state: a job that ended between the two showed completed with no
+        # last_compiled, and the editor read last_compiled['up_to_date'] from None.
+        pipeline = self.pipeline([('load', 'data_loader', 'rust', LOAD)])
+        gate = threading.Event()
+
+        def waits(pipeline, unit):
+            gate.wait(10)
+            unit.state = 'compiled'
+
+        from mage_ai.orchestration.compilation import records
+
+        real_read = records._read_record
+
+        def job_ends_meanwhile(pipeline):
+            record = real_read(pipeline)
+            gate.set()
+            deadline = time.monotonic() + 10
+            while compilation.latest(pipeline).state == 'running':
+                if time.monotonic() > deadline:
+                    raise AssertionError('the compilation did not end')
+                time.sleep(0.01)
+            return record
+
+        with patch.object(compilation.jobs, '_compile_unit', waits):
+            compilation.start(pipeline)
+            # The last read before status() looks at the job's state: the one last_compiled()
+            # makes when status() found no record. If status() ever passes its record on,
+            # patch that read instead, or this test no longer reaches the race.
+            with patch.object(records, '_read_record', job_ends_meanwhile):
+                shown = compilation.status(pipeline)
+        self.assertEqual(compilation.latest(pipeline).state, 'completed')
+        self.assertNotEqual((shown['state'], shown['last_compiled']), ('completed', None))
+        self.assertTrue(compilation.status(pipeline)['last_compiled']['up_to_date'])
+
     def test_a_failed_compilation_keeps_its_error_while_the_code_is_the_same(self):
         pipeline = self.pipeline([('load', 'data_loader', 'rust', LOAD)])
 

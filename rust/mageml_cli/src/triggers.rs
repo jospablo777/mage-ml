@@ -37,6 +37,9 @@ pub struct Trigger {
     pub last_run: Option<LastRun>,
     pub in_code: bool,
     pub description: Option<String>,
+    /// The settings as stored (JSON text), for `mage health` to check.
+    #[serde(skip)]
+    pub settings: Option<String>,
 }
 
 fn iso(time: Option<DateTime<Utc>>) -> Option<String> {
@@ -95,6 +98,168 @@ fn landing_time(settings: Option<&str>) -> bool {
             }
             _ => false,
         })
+}
+
+/// The texts `mage_ai.shared.flags.flag` reads as true and as false.
+const FLAG_TEXTS: [&str; 8] = ["true", "yes", "on", "1", "false", "no", "off", "0"];
+/// `SettingsConfig`'s settings, by kind. `test_health.py` (`SettingNamesTest`) holds these
+/// lists to `dataclasses.fields(SettingsConfig)` and to `FLAG_SETTINGS` in
+/// `mage_ai/data_preparation/models/triggers`: a setting added there fails it until added here.
+const FLAG_SETTINGS: [&str; 4] = [
+    "skip_if_previous_running",
+    "allow_blocks_to_fail",
+    "create_initial_pipeline_run",
+    "landing_time_enabled",
+];
+const OTHER_SETTINGS: [&str; 5] = [
+    "pipeline_run_limit",
+    "timeout",
+    "timeout_status",
+    "after_pipeline",
+    "after_status",
+];
+/// Keys `SettingsConfig.parse_config` drops before loading: the editor's mark of an invalid
+/// cron.
+const IGNORED_SETTINGS: [&str; 1] = ["invalid_schedule_interval"];
+
+/// A JSON value as Python's `repr` writes it, as the scheduler's messages quote values.
+fn python_repr(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Null => "None".into(),
+        serde_json::Value::Bool(true) => "True".into(),
+        serde_json::Value::Bool(false) => "False".into(),
+        serde_json::Value::Number(number) => match number.as_f64() {
+            Some(float) if number.is_f64() && float.fract() == 0.0 => format!("{float:.1}"),
+            _ => number.to_string(),
+        },
+        serde_json::Value::String(text) => python_str_repr(text),
+        serde_json::Value::Array(items) => format!(
+            "[{}]",
+            items.iter().map(python_repr).collect::<Vec<_>>().join(", ")
+        ),
+        serde_json::Value::Object(map) => format!(
+            "{{{}}}",
+            map.iter()
+                .map(|(key, item)| format!("'{key}': {}", python_repr(item)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+/// A text as Python's `repr` writes it: in single quotes, or in double quotes when it has a
+/// single quote and no double one; backslashes, the quote, newlines, returns and tabs
+/// escaped. Other control characters, which Python writes as `\x` and `\u` escapes, are kept.
+fn python_str_repr(text: &str) -> String {
+    let quote = if text.contains('\'') && !text.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::from(quote);
+    for ch in text.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ if ch == quote => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// Whether `whole_number` in `mage_ai/data_preparation/models/triggers` reads the value.
+fn whole_number(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Null => true,
+        serde_json::Value::String(text) => {
+            let text = text.trim();
+            text.is_empty() || text.chars().all(|ch| ch.is_ascii_digit())
+        }
+        serde_json::Value::Number(number) => {
+            number.as_u64().is_some()
+                || number
+                    .as_f64()
+                    .is_some_and(|f| number.is_f64() && f.fract() == 0.0 && f >= 0.0)
+        }
+        _ => false,
+    }
+}
+
+/// Why the scheduler cannot read a trigger's settings (JSON text), in the words of
+/// `SettingsConfig.load`, which fails the trigger on every pass; None when it reads them.
+/// The checks run in its order, and the first that fails is the answer.
+pub fn settings_problem(settings: Option<&str>) -> Option<String> {
+    let text = settings.map(str::trim).filter(|t| !t.is_empty())?;
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Some("the settings are not JSON.".into());
+    };
+    let map = match value {
+        // `self.settings if self.settings else dict()`: Python's empty values are no settings.
+        serde_json::Value::Null | serde_json::Value::Bool(false) => return None,
+        serde_json::Value::Number(number) if number.as_f64() == Some(0.0) => return None,
+        serde_json::Value::String(text) if text.is_empty() => return None,
+        serde_json::Value::Array(items) if items.is_empty() => return None,
+        serde_json::Value::Object(map) if map.is_empty() => return None,
+        serde_json::Value::Object(map) => map,
+        other => {
+            return Some(format!(
+                "the settings must be a mapping, not {}.",
+                python_repr(&other)
+            ));
+        }
+    };
+    for name in FLAG_SETTINGS {
+        let Some(value) = map.get(name) else { continue };
+        let readable = match value {
+            serde_json::Value::Null | serde_json::Value::Bool(_) => true,
+            serde_json::Value::Number(number) => matches!(number.as_u64(), Some(0 | 1)),
+            serde_json::Value::String(text) => {
+                FLAG_TEXTS.contains(&text.trim().to_lowercase().as_str())
+            }
+            _ => false,
+        };
+        if !readable {
+            return Some(format!(
+                "The {name} setting must be true or false, not {}.",
+                python_repr(value)
+            ));
+        }
+    }
+    for (name, unit) in [("timeout", " of seconds"), ("pipeline_run_limit", "")] {
+        if let Some(value) = map.get(name).filter(|v| !whole_number(v)) {
+            return Some(format!(
+                "The {name} setting must be a whole number{unit}, not {}.",
+                python_repr(value)
+            ));
+        }
+    }
+    if let Some(status) = map.get("timeout_status") {
+        let text = match status {
+            serde_json::Value::Null => None,
+            serde_json::Value::String(text) => Some(text.trim().to_lowercase()),
+            other => Some(python_repr(other).to_lowercase()),
+        };
+        if text.is_some_and(|t| !t.is_empty() && t != "failed" && t != "cancelled") {
+            return Some(format!(
+                "The timeout_status setting must be failed or cancelled, not {}.",
+                python_repr(status)
+            ));
+        }
+    }
+    map.keys()
+        .find(|key| {
+            !IGNORED_SETTINGS.contains(&key.as_str())
+                && !FLAG_SETTINGS.contains(&key.as_str())
+                && !OTHER_SETTINGS.contains(&key.as_str())
+        })
+        .map(|key| format!("unknown setting '{key}'."))
 }
 
 pub struct Filters {
@@ -204,6 +369,7 @@ pub fn select(
                 completed_at: iso(get(12).as_deref().and_then(parse_time)),
             }),
             description: get(8),
+            settings: get(7),
         });
     }
     Ok(found)
@@ -482,7 +648,64 @@ pub fn show(args: &Args) -> Result<String, Outcome> {
 
 #[cfg(test)]
 mod tests {
-    use super::landing_time;
+    use super::{landing_time, settings_problem};
+
+    #[test]
+    fn settings_problems_in_the_scheduler_words() {
+        for (settings, expected) in [
+            (
+                r#"{"timeout": "10m"}"#,
+                Some("The timeout setting must be a whole number of seconds, not '10m'."),
+            ),
+            (
+                r#"{"timeout": true}"#,
+                Some("The timeout setting must be a whole number of seconds, not True."),
+            ),
+            (
+                r#"{"pipeline_run_limit": -2.0}"#,
+                Some("The pipeline_run_limit setting must be a whole number, not -2.0."),
+            ),
+            (
+                r#"{"create_initial_pipeline_run": 1.0}"#,
+                Some("The create_initial_pipeline_run setting must be true or false, not 1.0."),
+            ),
+            (
+                r#"{"timeout_status": "done"}"#,
+                Some("The timeout_status setting must be failed or cancelled, not 'done'."),
+            ),
+            (r#"{"earth": null}"#, Some("unknown setting 'earth'.")),
+            (
+                r#"{"timeout": "it's"}"#,
+                Some(r#"The timeout setting must be a whole number of seconds, not "it's"."#),
+            ),
+            (
+                r#"{"timeout": "a'b\"c"}"#,
+                Some(r#"The timeout setting must be a whole number of seconds, not 'a\'b"c'."#),
+            ),
+            (
+                r#"{"timeout": "a\\b\nc"}"#,
+                Some(r"The timeout setting must be a whole number of seconds, not 'a\\b\nc'."),
+            ),
+            (r"[1]", Some("the settings must be a mapping, not [1].")),
+            (
+                r#"{"timeout": " 600 ", "timeout_status": " Failed", "landing_time_enabled": "off"}"#,
+                None,
+            ),
+            (
+                r#"{"pipeline_run_limit": 3.0, "invalid_schedule_interval": true, "after_status": 1}"#,
+                None,
+            ),
+            (r"[]", None),
+            (r"{}", None),
+        ] {
+            assert_eq!(
+                settings_problem(Some(settings)).as_deref(),
+                expected,
+                "{settings}"
+            );
+        }
+        assert_eq!(settings_problem(None), None);
+    }
 
     #[test]
     fn landing_time_reads_quoted_text_as_its_boolean() {

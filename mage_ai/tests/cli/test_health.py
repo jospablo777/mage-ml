@@ -5,8 +5,10 @@ a pipeline's runs, the failing blocks with their last error from the logs, the t
 a terminal, quits on q and leaves the terminal as it was. Without the Rust CLI the Python
 command says what to install.
 """
+import dataclasses
 import json
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -20,6 +22,7 @@ from unittest.mock import patch
 from typer.testing import CliRunner
 
 from mage_ai.cli.main import app
+from mage_ai.data_preparation.models.triggers import SettingsConfig
 from mage_ai.orchestration.db import db_connection_url
 from mage_ai.orchestration.db.models.schedules import (
     BlockRun,
@@ -29,6 +32,34 @@ from mage_ai.orchestration.db.models.schedules import (
 from mage_ai.tests.base_test import DBTestCase
 from mage_ai.tests.cli.test_rust_cli import binary
 from mage_ai.tests.factory import create_pipeline_with_blocks
+
+TRIGGERS_RS = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'rust', 'mageml_cli',
+                           'src', 'triggers.rs')
+
+
+def rust_names(source: str, name: str) -> set:
+    found = re.search(rf'const {name}: \[&str; \d+\] = \[(.*?)\];', source, re.S)
+    if found is None:
+        raise AssertionError(f'{name} is not in triggers.rs')
+    return set(re.findall(r'"([^"]+)"', found.group(1)))
+
+
+class SettingNamesTest(unittest.TestCase):
+    def test_the_rust_setting_names_are_those_of_settings_config(self):
+        # mage health checks settings in Rust (triggers.rs settings_problem). A setting added
+        # to SettingsConfig and not there would make every trigger using it "degraded:
+        # unknown setting"; one removed would go unnoticed.
+        with open(TRIGGERS_RS, encoding='utf-8') as file:
+            source = file.read()
+        rust = (rust_names(source, 'FLAG_SETTINGS') | rust_names(source, 'OTHER_SETTINGS')
+                | rust_names(source, 'IGNORED_SETTINGS'))
+        python = {field.name for field in dataclasses.fields(SettingsConfig)}
+        # parse_config drops the editor's mark of an invalid cron before loading.
+        python.add('invalid_schedule_interval')
+        self.assertEqual(rust, python)
+
+        from mage_ai.data_preparation.models.triggers import FLAG_SETTINGS
+        self.assertEqual(rust_names(source, 'FLAG_SETTINGS'), set(FLAG_SETTINGS))
 
 
 class HealthTest(DBTestCase):
@@ -137,6 +168,71 @@ class HealthTest(DBTestCase):
         health = json.loads(self.health('--json').stdout)
         self.assertEqual(health['state'], 'degraded')
         self.assertIn('no successful run in two intervals', health['reasons'][0])
+
+    def test_a_trigger_whose_settings_the_scheduler_cannot_read_is_degraded(self):
+        # The scheduler fails such a trigger on every pass and says so only in its log; health
+        # names it, by the rules SettingsConfig reads settings with.
+        from mage_ai.data_preparation.models.triggers import SettingsConfig
+
+        self.run_of('completed', 0.2)
+        cases = [
+            dict(timeout='10m'), dict(timeout=True), dict(timeout=1.5), dict(timeout=-5),
+            dict(pipeline_run_limit=-1), dict(pipeline_run_limit='two'),
+            dict(skip_if_previous_running='maybe'), dict(allow_blocks_to_fail=2),
+            dict(landing_time_enabled=[]), dict(create_initial_pipeline_run=1.0),
+            dict(timeout_status='done'), dict(timeout_status=5), dict(earth=1),
+            dict(timeout="it's"), dict(timeout='a\\b\nc'),
+            dict(earth=None), dict(timeout='600', timeout_status='Cancelled '),
+            dict(timeout=' '), dict(timeout=600.0), dict(pipeline_run_limit='2'),
+            dict(skip_if_previous_running=' Yes'), dict(allow_blocks_to_fail=0),
+            dict(landing_time_enabled='off'), dict(timeout_status=''),
+            dict(invalid_schedule_interval=True), dict(after_pipeline='p', after_status='x'),
+            dict(skip_if_previous_running=None, timeout=None), {},
+        ]
+        for settings in cases:
+            with self.subTest(settings=settings):
+                self.schedule.update(settings=settings)
+                try:
+                    SettingsConfig.load(config=dict(settings))
+                    problem = None
+                except (TypeError, ValueError) as error:
+                    problem = str(error)
+                answer = self.health('--json')
+                health = json.loads(answer.stdout)
+                if problem is None:
+                    self.assertEqual((answer.returncode, health['state']), (0, 'healthy'))
+                    continue
+                self.assertEqual((answer.returncode, health['state']), (3, 'degraded'))
+                reason = health['reasons'][0]
+                self.assertIn(f'Trigger hourly (id {self.schedule.id})', reason)
+                if 'unexpected keyword' in problem:
+                    self.assertIn("unknown setting 'earth'", reason)
+                else:
+                    self.assertIn(problem, reason)
+                text = self.health('--once').stdout
+                self.assertIn(reason, text)
+                self.assertIn(f'Fix the settings of trigger hourly (id {self.schedule.id}) on '
+                              'its page in the editor', text)
+
+    def test_a_paused_trigger_with_bad_settings_and_no_runs(self):
+        # Paused, it schedules nothing: not a reason. Active, it may be why there are no runs.
+        self.schedule.update(settings=dict(timeout='10m'), status='inactive')
+        self.assertEqual(json.loads(self.health('--json').stdout)['state'], 'no_runs')
+        self.schedule.update(status='active')
+        answer = self.health('--json')
+        health = json.loads(answer.stdout)
+        self.assertEqual((answer.returncode, health['state']), (3, 'degraded'))
+        self.assertIn('no runs in the last 30 days', health['reasons'][0])
+        self.assertIn("timeout setting must be a whole number of seconds, not '10m'",
+                      health['reasons'][1])
+        # From triggers.yaml, it is fixed there.
+        with open(os.path.join(self.repo_path, 'pipelines', self.pipeline.uuid, 'triggers.yaml'),
+                  'w', encoding='utf-8') as file:
+            file.write('triggers:\n- name: hourly\n  schedule_type: time\n'
+                       '  schedule_interval: "@hourly"\n  settings:\n    timeout: 10m\n')
+        self.assertIn(f'Fix the settings of trigger hourly (id {self.schedule.id}) in '
+                      f'{self.repo_path}/pipelines/{self.pipeline.uuid}/triggers.yaml',
+                      self.health('--once').stdout)
 
     def test_healthy_and_never_run(self):
         self.assertEqual(json.loads(self.health('--json').stdout)['state'], 'no_runs')

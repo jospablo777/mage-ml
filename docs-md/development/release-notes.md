@@ -126,6 +126,13 @@
   pipeline created with the same name ran them (L-270).
 - `mage export service` names a `triggers.yaml` entry it cannot read. It was left out of the service
   without a note (L-271).
+- `mage health` names an active trigger whose settings the scheduler cannot read, such as a
+  timeout of `10m` saved by an older version, and the pipeline is degraded (exit 3), with
+  no runs too. The scheduler fails such a trigger on every pass and said so only in its
+  log, so health showed the pipeline as healthy, or as never run (L-275).
+- The editor's compilation status no longer shows a compilation as completed without its
+  result. The status read the saved result before the compilation's state, so one that
+  ended between the two reads came back completed with no last result (L-276).
 
 ### Upgrade notes
 

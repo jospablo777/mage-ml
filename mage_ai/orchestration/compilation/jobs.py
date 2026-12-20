@@ -68,15 +68,19 @@ def status(pipeline) -> Dict:
     matches it, with each unit's result and error; else what compiling would build now.
     """
     current = latest(pipeline)
+    # The job before its record: a job saves its record, then ends, so one seen ended here
+    # is in the record read below. Read after the record, a job that ended in between was
+    # shown completed with no last_compiled.
+    seen = current.to_dict() if current is not None else None
     record = _read_record(pipeline)
     last = last_compiled(pipeline, record)
     # The summary describes the pipeline as it is now, whichever compilation is shown.
     summary = summary_for(pipeline)
-    if current is not None and current.state == 'running':
-        return dict(current.to_dict(), last_compiled=last, summary=summary)
+    if seen is not None and seen['state'] == 'running':
+        return dict(seen, last_compiled=last, summary=summary)
     code = fingerprint(pipeline)
-    if current is not None and current.fingerprint == code:
-        return dict(current.to_dict(), last_compiled=last, summary=summary)
+    if seen is not None and current.fingerprint == code:
+        return dict(seen, last_compiled=last, summary=summary)
     if record is not None and record.get('fingerprint') == code:
         shown = {k: v for k, v in record.items() if k != 'fingerprint'}
         return dict(shown, last_compiled=last, summary=summary)
