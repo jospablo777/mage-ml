@@ -1,6 +1,13 @@
 # Release notes
 
-## MageML 0.9.7 (unreleased)
+## MageML 0.9.7 (2026-12-20)
+
+A fix release for 0.9.6, from the failure pass of the Linux test campaign and a security
+review: viewers could run code and read files outside the project, a reachable server's
+owner signed in with `admin`, a metadata database that went away ran blocks twice,
+upgrades stopped partway left MariaDB and PostgreSQL unable to start, and a restore at
+another path lost a project's triggers and secrets. One schema migration. Upgrading from
+0.9.6: read the upgrade notes.
 
 ### Fixes
 
