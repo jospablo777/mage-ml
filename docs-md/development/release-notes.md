@@ -35,6 +35,13 @@
   server takes the workspace image from `MAGE_CONTAINER_IMAGE`, but creating the workspace
   then read the labels of the server's own pod, which it does not have, and failed with
   `'NoneType' object has no attribute 'metadata'` (L-279).
+- A block run on a full disk fails with the full disk, not "maximum recursion depth
+  exceeded". Its log file could not be written; logging reported that on stderr, which a
+  block run sends to its own log, so the report failed again, and the loop ended in a
+  RecursionError that failed the block run. The server's output took 10,794 "No space
+  left" tracebacks in 3 minutes. A log line a run cannot write is now reported on the
+  server's stderr, with the log file and the error, once and then at most once a minute
+  with the count of lines lost, and the run goes on (L-280).
 
 ## MageML 0.9.6 (2026-12-19)
 
