@@ -1,5 +1,18 @@
 # Release notes
 
+## MageML 0.9.7 (unreleased)
+
+### Fixes
+
+- A server whose shutdown does not end now exits with its threads' stacks. After SIGTERM a
+  server once logged "Stop scheduler." and then kept one thread at 100% CPU for 16 minutes,
+  answering nothing, until it was killed; its cause is still open (L-067). Python waits for
+  every non-daemon thread at exit, so any thread that ignores the stop keeps the process
+  alive. A server still running `MAGE_SHUTDOWN_TIMEOUT_SECONDS` (30 by default) after
+  SIGTERM or Ctrl-C now prints the names and stacks of its threads to stderr and exits with
+  1; faulthandler does the same 5 s later for a thread that holds the interpreter. `0` turns
+  it off (L-277).
+
 ## MageML 0.9.6 (2026-12-19)
 
 A fix release for 0.9.5, mostly for triggers, from the trigger pass of the Linux test
