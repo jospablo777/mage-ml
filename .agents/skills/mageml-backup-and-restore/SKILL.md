@@ -81,6 +81,12 @@ Run `mage db repoint <project> --from <old path>` yourself, with the server stop
 and name, no runs) gives way to the old one, which has the run history; one with runs, or a
 secret set under both paths, stops the command with a list.
 
+Only an instance that runs the scheduler re-points: a web server instance (`--instance-type
+web_server`) warns and leaves it to the scheduler instance. A scheduler moves nothing while
+another live scheduler holds the project's lease, and says so: **every instance that shares
+a database must mount the project at the same path**. With Redis (`REDIS_URL`) the lease is
+off and that check cannot see the other instances, so the same path is a must there.
+
 ## Drill it
 
 A backup never restored is not known to work. On a scratch machine, restore into a temporary

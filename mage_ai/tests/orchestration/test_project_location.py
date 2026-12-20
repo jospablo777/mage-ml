@@ -153,6 +153,66 @@ class ProjectMovedTest(DBTestCase):
         tick = db_connection.session.get(PipelineSchedule, self.tick.id)
         self.assertEqual(tick.repo_path, self.old)
 
+    def test_a_web_server_at_a_new_path_moves_nothing_and_warns(self):
+        with self.assertLogs(project_location.logger, level='WARNING') as logs:
+            self.assertIsNone(project_location.relocate_at_start(
+                repo_path=self.repo_path, project_uuid=self.uuid, move=False))
+
+        self.assertIn('does not run the scheduler', logs.output[0])
+        self.assertIn('mage db repoint', logs.output[0])
+        db_connection.session.expire_all()
+        self.assertEqual(db_connection.session.get(PipelineSchedule, self.tick.id).repo_path,
+                         self.old)
+        location = ProjectLocation.query.filter(ProjectLocation.project_uuid == self.uuid).one()
+        self.assertEqual(location.repo_path, self.old)
+
+    def lease_elsewhere(self, alive: bool):
+        """A lease row of a scheduler on another host; alive bumps it while it is watched."""
+        from mage_ai.orchestration import scheduler_lease
+        from mage_ai.orchestration.db.models.schedules import SchedulerLease
+
+        row = SchedulerLease(project=scheduler_lease.project_key(),
+                             holder='another-host:4242:abcd1234', version=1)
+        db_connection.session.add(row)
+        db_connection.session.commit()
+        self.addCleanup(lambda: (SchedulerLease.query.filter(
+            SchedulerLease.holder == 'another-host:4242:abcd1234').delete(),
+            db_connection.session.commit()))
+
+        def wait(seconds):
+            if alive:
+                SchedulerLease.query.filter(SchedulerLease.id == row.id).update(
+                    {SchedulerLease.version: SchedulerLease.version + 1})
+                db_connection.session.commit()
+
+        return patch.object(scheduler_lease.time, 'sleep', side_effect=wait)
+
+    def test_a_live_scheduler_elsewhere_keeps_the_rows_where_they_are(self):
+        """Two instances at different mount paths re-pointed the rows to each in turn."""
+        with self.lease_elsewhere(alive=True), \
+                self.assertLogs(project_location.logger, level='WARNING') as logs:
+            self.assertIsNone(project_location.relocate_at_start(
+                repo_path=self.repo_path, project_uuid=self.uuid))
+
+        errors = [line for line in logs.output if line.startswith('ERROR')]
+        self.assertTrue(errors, logs.output)
+        self.assertIn('another-host:4242:abcd1234', errors[0])
+        self.assertIn('the same path', errors[0])
+        db_connection.session.expire_all()
+        self.assertEqual(db_connection.session.get(PipelineSchedule, self.tick.id).repo_path,
+                         self.old)
+
+    def test_a_stale_lease_from_the_backup_does_not_stop_the_move(self):
+        with self.lease_elsewhere(alive=False), \
+                self.assertLogs(project_location.logger, level='WARNING') as logs:
+            moved = project_location.relocate_at_start(repo_path=self.repo_path,
+                                                       project_uuid=self.uuid)
+
+        self.assertIsNotNone(moved)
+        self.assertIn('waiting', logs.output[0])
+        self.assertEqual(self.mine(), {('tick', self.tick.id),
+                                       ('made_in_app', self.made_in_app.id)})
+
 
 class RepointClashTest(DBTestCase):
     def setUp(self):

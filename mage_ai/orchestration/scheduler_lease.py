@@ -241,11 +241,13 @@ def may_schedule() -> bool:
     return _lease is None or _lease.current()
 
 
-def live_holder(sample_seconds: Optional[float] = None) -> Optional[str]:
+def live_holder(sample_seconds: Optional[float] = None, say=None) -> Optional[str]:
     """
     The scheduler that holds the project's lease now, or None. A holder on this host is
     alive while its process is; one elsewhere while it bumps the lease's version within two
-    heartbeats. For commands that must not run beside a server (mage db repoint).
+    heartbeats, which this waits out: say(seconds, holder) is told first, so a caller can
+    log the wait. For what must not run beside a scheduler (mage db repoint, re-pointing a
+    moved project's rows at start). None when the lease is off (Redis): peers are not seen.
     """
     from mage_ai.orchestration.db import db_connection
     from mage_ai.orchestration.db.models.schedules import SchedulerLease as Row
@@ -263,7 +265,10 @@ def live_holder(sample_seconds: Optional[float] = None) -> Optional[str]:
         host = None
     if host == socket.gethostname():
         return None if _gone_from_this_host(holder) else holder
-    time.sleep(HEARTBEAT_SECONDS * 2 + 1 if sample_seconds is None else sample_seconds)
+    seconds = HEARTBEAT_SECONDS * 2 + 1 if sample_seconds is None else sample_seconds
+    if say is not None:
+        say(seconds, holder)
+    time.sleep(seconds)
     db_connection.session.expire_all()
     again = Row.query.filter(Row.project == project).first()
     if again is not None and (again.holder != holder or again.version != version):

@@ -49,8 +49,10 @@
   first pass, re-points those rows when the old path no longer holds the project, with a log
   line naming the old path, the new one and the counts. A database from before this version
   only gets a warning; `mage db repoint <project> --from <old path>` re-points them, and
-  `mage doctor` names rows kept under a path that does not exist. One migration adds the
-  `project_location` table (L-285).
+  `mage doctor` names rows kept under a path that does not exist. Only an instance that
+  runs the scheduler re-points, and not while another live scheduler holds the project's
+  lease: instances that share a database must mount the project at the same path. One
+  migration adds the `project_location` table (L-285).
 
 ## MageML 0.9.6 (2026-12-19)
 

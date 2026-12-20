@@ -964,16 +964,17 @@ def open_browser(url: str) -> threading.Thread:
 LOGIN_REFUSED = {'28P01', '28000'}
 
 
-def relocate_project_rows() -> None:
+def relocate_project_rows(move: bool = True) -> None:
     """
     Before the scheduler's first pass: a project restored or moved to another path gets its
     triggers, secrets and jobs re-pointed, or a warning naming them (L-285). The scheduler
     syncs triggers.yaml at once, and a project that saw none of its rows made them again
-    under new ids, which ran the schedules' last times again.
+    under new ids, which ran the schedules' last times again. A web server only warns
+    (move=False): only an instance that runs the scheduler moves rows.
     """
     from mage_ai.orchestration.db.project_location import relocate_at_start
 
-    relocate_at_start()
+    relocate_at_start(move=move)
 
 
 def migrate_metadata_database() -> None:
@@ -1087,7 +1088,7 @@ def start_server(
         elif instance_type == InstanceType.WEB_SERVER:
             # run migrations to enable user authentication
             migrate_metadata_database()
-            relocate_project_rows()
+            relocate_project_rows(move=False)
 
         # SIGTERM ended the server at once and left the scheduler running, which kept
         # running pipelines next to the scheduler of the next server. It now exits the

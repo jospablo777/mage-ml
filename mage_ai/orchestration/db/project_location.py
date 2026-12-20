@@ -217,11 +217,19 @@ def record(project_uuid: str, repo_path: str) -> None:
 
 
 def relocate_at_start(repo_path: Optional[str] = None,
-                      project_uuid: Optional[str] = None) -> Optional[Tuple[str, Repointed]]:
+                      project_uuid: Optional[str] = None,
+                      move: bool = True) -> Optional[Tuple[str, Repointed]]:
     """
     At server start, before the scheduler syncs triggers.yaml: records where the project
     lives and re-points its rows when it moved (see the module). Returns (old path, what
     moved) when it moved them. Never stops the start: a failure is logged.
+
+    Only an instance that runs the scheduler moves rows (move=True). Instances that share
+    one database can mount the project at different paths (a web server pod and a scheduler
+    pod), and each sees the other's path as gone: each start re-pointed every row to its own
+    path, and the other instance's triggers and secrets vanished until it restarted. So a
+    web server only warns and records nothing (move=False), and a scheduler moves nothing
+    while another live scheduler holds the project's lease.
     """
     from mage_ai.orchestration.db import db_connection
 
@@ -249,7 +257,8 @@ def relocate_at_start(repo_path: Optional[str] = None,
                     'stop the server and run: mage db repoint %s --from %s',
                     _describe(counts), path, repo_path, repo_path, path,
                 )
-            record(str(project_uuid), repo_path)
+            if move:
+                record(str(project_uuid), repo_path)
             return None
         old = row.repo_path
         if old == real:
@@ -263,7 +272,33 @@ def relocate_at_start(repo_path: Optional[str] = None,
                 project_uuid, repo_path, old, repo_path, old,
             )
             return None
+        if not move:
+            logger.warning(
+                'This project (uuid %s) is at %s; its triggers, secrets and jobs are kept '
+                'under %s (%s). This instance does not run the scheduler, so it changes '
+                'nothing: the scheduler instance re-points them at its start, or run: '
+                'mage db repoint %s --from %s',
+                project_uuid, repo_path, old, _describe(counts_by_path().get(old, {})),
+                repo_path, old,
+            )
+            return None
+        from mage_ai.orchestration import scheduler_lease
+
+        holder = scheduler_lease.live_holder(say=lambda seconds, holder: logger.warning(
+            'A scheduler lease row of %s exists; waiting %.0f s to see whether it is alive '
+            'before re-pointing the rows of %s.', holder, seconds, old,
+        ))
+        if holder:
+            logger.error(
+                'This project (uuid %s) is at %s here, and a live scheduler (%s) runs it with '
+                'its rows kept under %s: nothing was re-pointed. Instances that share a '
+                'database must mount the project at the same path.',
+                project_uuid, repo_path, holder, old,
+            )
+            return None
         try:
+            # repo_path as get_repo_path() gives it, the form the app writes for new rows;
+            # record() keeps the realpath. repo_path_forms matches either.
             moved = repoint(old, repo_path)
         except RepointError as error:
             logger.error(
