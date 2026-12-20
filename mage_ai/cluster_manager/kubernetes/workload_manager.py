@@ -414,7 +414,8 @@ class WorkloadManager:
             )
 
         pod_spec = self.pod_config.spec.to_dict() if self.pod_config else dict()
-        pod_labels = self.pod_config.metadata.labels or dict()
+        # Outside a pod there is no pod to copy labels from (L-279).
+        pod_labels = (self.pod_config.metadata.labels if self.pod_config else None) or dict()
         stateful_set_template_spec = dict(
             imagePullSecrets=pod_spec.get('image_pull_secrets'),
             initContainers=init_containers,
