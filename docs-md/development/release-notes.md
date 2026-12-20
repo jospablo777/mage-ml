@@ -35,6 +35,11 @@
   server takes the workspace image from `MAGE_CONTAINER_IMAGE`, but creating the workspace
   then read the labels of the server's own pod, which it does not have, and failed with
   `'NoneType' object has no attribute 'metadata'` (L-279).
+- The pipeline services page and the export skill say what a retried request does after its
+  first run failed. They said a request sent again with its `idempotency_key` returns the
+  first run; when that run failed or was cancelled, as when the instance running it was
+  killed, the request starts a new run naming the first in `retry_of`, and the pipeline's
+  blocks run again (L-284).
 
 ## MageML 0.9.6 (2026-12-19)
 
