@@ -16,7 +16,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import pytz
 from sqlalchemy import exists, func, select, update
-from sqlalchemy.exc import OperationalError
 
 from mage_ai.data_preparation.models.constants import (
     BlockLanguage,
@@ -334,8 +333,8 @@ def complete_and_claim(
     attempt: Optional[int] = None,
 ) -> Tuple[bool, Optional[int]]:
     """
-    _complete_and_claim, tried again while the database is locked (SQLite) or the connection
-    drops, for up to MAGE_DATABASE_OUTAGE_SECONDS (patience.outage_seconds). On SQLite the
+    _complete_and_claim, tried again while the database is locked (SQLite) or unreachable,
+    for up to MAGE_DATABASE_OUTAGE_SECONDS (patience.patiently). On SQLite the
     completion met "database is locked" after the busy timeout and raised; the block run
     stayed RUNNING, the crash check found no job, and a block that had exported ran again,
     writing its rows twice (L-224).
@@ -343,34 +342,12 @@ def complete_and_claim(
     in this attempt. Giving up leaves the note that makes the crash check fail the block run
     in place of running it again (L-278).
     """
-    patience_seconds = patience.outage_seconds()
-    started = time.monotonic()
-    wait = 0.5
-    tries = 0
-    while True:
-        tries += 1
-        try:
-            return _complete_and_claim(completed_id, next_id, pipeline_run_id, metrics, attempt)
-        except OperationalError as error:
-            waited = time.monotonic() - started
-            if waited >= patience_seconds:
-                logger.error(
-                    'BlockRun %s ran and its side effects are done, but its completion could '
-                    'not be recorded in %d s (%d tries): %s. It fails once the database is '
-                    'back; it does not run again, which could repeat them (rows written '
-                    'twice).', completed_id, waited, tries, error,
-                )
-                patience.give_up(
-                    completed_id, f'Recording the completion of BlockRun {completed_id}',
-                    waited, error,
-                )
-                raise
-            logger.warning(
-                'Recording the completion of BlockRun %s failed (try %d): %s. Trying again '
-                'in %.1f s.', completed_id, tries, error, wait,
-            )
-            time.sleep(wait)
-            wait = min(wait * 2, 10.0)
+    return patience.patiently(
+        lambda: _complete_and_claim(completed_id, next_id, pipeline_run_id, metrics, attempt),
+        f'Recording the completion of BlockRun {completed_id}',
+        block_run_id=completed_id,
+        attempt=attempt,
+    )
 
 
 def _complete_and_claim(

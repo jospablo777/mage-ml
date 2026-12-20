@@ -22,7 +22,7 @@ import os
 import time
 from datetime import datetime
 from functools import wraps
-from typing import Callable, Dict, Optional, TypeVar
+from typing import Callable, Dict, Optional, Tuple, TypeVar
 
 import sqlalchemy
 
@@ -53,34 +53,66 @@ def outage_seconds() -> float:
     return max(seconds, 0.0) if math.isfinite(seconds) else DEFAULT_OUTAGE_SECONDS
 
 
+# SQLite raises OperationalError for permanent errors too ("no such table", a syntax error):
+# only these pass.
+SQLITE_PASSING = (
+    'database is locked',
+    'database table is locked',
+    'unable to open database file',
+    'disk i/o error',
+)
+# MySQL and MariaDB drivers raise OperationalError for every server error they do not map,
+# such as an unknown column (1054). Client errors (2000 to 2999: the connection) pass, and
+# these server errors: too many connections, shutdown, network errors, a lock wait timeout,
+# a deadlock, a killed connection, read-only during a failover.
+MYSQL_PASSING = frozenset([
+    1040, 1053, 1152, 1158, 1159, 1160, 1161, 1205, 1213, 1290, 1836, 1927, 4031,
+])
+
+
 def unreachable(error: BaseException) -> bool:
     """The database could not be reached or could not take the statement for now."""
     if isinstance(error, (
-        sqlalchemy.exc.OperationalError,
         sqlalchemy.exc.InterfaceError,
         sqlalchemy.exc.DisconnectionError,
         sqlalchemy.exc.PendingRollbackError,
     )):
         return True
-    return isinstance(error, sqlalchemy.exc.DBAPIError) and bool(
-        getattr(error, 'connection_invalidated', False),
-    )
+    if isinstance(error, sqlalchemy.exc.DBAPIError) and getattr(
+        error, 'connection_invalidated', False,
+    ):
+        return True
+    if not isinstance(error, sqlalchemy.exc.OperationalError):
+        return False
+    original = getattr(error, 'orig', None)
+    module = type(original).__module__ if original is not None else ''
+    if module.startswith('sqlite3'):
+        text = str(original).lower()
+        return any(passing in text for passing in SQLITE_PASSING)
+    if module.startswith(('pymysql', 'MySQLdb', 'mysql')):
+        code = original.args[0] if getattr(original, 'args', None) else None
+        if isinstance(code, int):
+            return 2000 <= code < 3000 or code in MYSQL_PASSING
+    # PostgreSQL's operational errors are connections, resources and an administrator's
+    # actions: all pass.
+    return True
 
 
 def patiently(
     func: Callable[[], T],
     what: str,
     block_run_id: Optional[int] = None,
+    attempt: Optional[int] = None,
 ) -> T:
     """
     func(), tried again while the database is unreachable, for up to outage_seconds(). With
-    a block run, giving up leaves the note the crash check reads, and a later call for that
-    block run in this process does not wait again.
+    a block run, giving up leaves the note the crash check reads for that attempt, and a
+    later call for that attempt in this process does not wait again.
     """
     from mage_ai.orchestration.db import db_connection
 
     patience = outage_seconds()
-    if block_run_id is not None and block_run_id in _given_up:
+    if block_run_id is not None and (block_run_id, attempt) in _given_up:
         patience = 0.0
     started = time.monotonic()
     wait = FIRST_WAIT_SECONDS
@@ -106,7 +138,7 @@ def patiently(
                         what, waited, tries, _first_line(error),
                     )
                 if block_run_id is not None:
-                    give_up(block_run_id, what, waited, error)
+                    give_up(block_run_id, attempt, what, waited, error)
                 raise
             if tries == 1:
                 deadline = datetime.now().timestamp() + patience
@@ -133,10 +165,12 @@ def patient(what: str):
     def decorator(func):
         @wraps(func)
         def wrapper(self, block_uuid, *args, **kwargs):
+            block_run_id, attempt = _block_run(self, block_uuid)
             return patiently(
                 lambda: func(self, block_uuid, *args, **kwargs),
                 f'{what} of block {block_uuid}',
-                block_run_id=_block_run_id(self, block_uuid),
+                block_run_id=block_run_id,
+                attempt=attempt,
             )
 
         return wrapper
@@ -145,7 +179,10 @@ def patient(what: str):
 
 
 def outage_note(block_run_id: int) -> Optional[Dict]:
-    """What a worker that gave up waiting wrote for this block run, if one did."""
+    """
+    What a worker that gave up waiting wrote for this block run, if one did; its attempt
+    says which run of the block it was.
+    """
     try:
         with open(_note_path(block_run_id), encoding='utf-8') as file:
             return json.load(file)
@@ -160,14 +197,22 @@ def clear_outage_note(block_run_id: int) -> None:
         pass
 
 
-def give_up(block_run_id: int, what: str, waited: float, error: BaseException) -> None:
-    """Leaves the note the crash check reads; this process does not wait for it again."""
-    _given_up.add(block_run_id)
+def give_up(
+    block_run_id: int,
+    attempt: Optional[int],
+    what: str,
+    waited: float,
+    error: BaseException,
+) -> None:
+    """Leaves the note the crash check reads; this attempt does not wait in this process again."""
+    _given_up.add((block_run_id, attempt))
     try:
         path = _note_path(block_run_id)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w', encoding='utf-8') as file:
-            json.dump(dict(what=what, waited=round(waited), error=_first_line(error)), file)
+            json.dump(dict(
+                attempt=attempt, what=what, waited=round(waited), error=_first_line(error),
+            ), file)
     except Exception as note_error:
         logger.error(
             'The outage note of BlockRun %s was not written: %s', block_run_id, note_error,
@@ -195,8 +240,17 @@ def _note_path(block_run_id: int) -> str:
     return os.path.join(notes_folder(), f'{int(block_run_id)}.json')
 
 
-def _block_run_id(scheduler, block_uuid: str) -> Optional[int]:
-    """The block run of block_uuid in the scheduler's pipeline run, without a query."""
+def _block_run(scheduler, block_uuid: str) -> Tuple[Optional[int], Optional[int]]:
+    """
+    The block run and attempt a callback records, without a query: the attempt this worker
+    holds (attempt_fence), else the block run in the pipeline run's loaded block runs. A
+    worker that reads its pipeline run fresh has not loaded them.
+    """
+    from mage_ai.orchestration import attempt_fence
+
+    held = attempt_fence.held()
+    if held is not None:
+        return held
     try:
         state = sqlalchemy.inspect(scheduler.pipeline_run)
         loaded = state.attrs.block_runs.loaded_value
@@ -205,11 +259,9 @@ def _block_run_id(scheduler, block_uuid: str) -> Optional[int]:
     if isinstance(loaded, list):
         for block_run in loaded:
             if getattr(block_run, 'block_uuid', None) == block_uuid:
-                return block_run.id
-    attempts = getattr(scheduler, 'attempts', None) or {}
-    if len(attempts) == 1:
-        return next(iter(attempts))
-    return None
+                values = sqlalchemy.inspect(block_run).dict
+                return values.get('id'), values.get('attempt')
+    return None, None
 
 
 def _first_line(error: BaseException) -> str:

@@ -180,7 +180,7 @@ class CompletionThroughLocksTest(DBTestCase):
     def test_each_retry_is_logged_and_giving_up_says_what_may_repeat(self):
         import sqlalchemy
 
-        with self.assertLogs('mage_ai.orchestration.fusion', level='WARNING') as logs, \
+        with self.assertLogs('mage_ai.orchestration.db.patience', level='WARNING') as logs, \
                 self.failing(times=1):
             fusion.complete_and_claim(
                 self.block_run.id, None, self.pipeline_run.id, attempt=self.attempt,
@@ -189,7 +189,7 @@ class CompletionThroughLocksTest(DBTestCase):
         self.assertIn('database is locked', logs.output[0])
 
         clock = iter(range(0, 10_000, 30))
-        with self.assertLogs('mage_ai.orchestration.fusion', level='ERROR') as logs, \
+        with self.assertLogs('mage_ai.orchestration.db.patience', level='ERROR') as logs, \
                 patch.object(fusion.time, 'monotonic', side_effect=lambda: next(clock)), \
                 self.failing(times=1_000):
             with self.assertRaises(sqlalchemy.exc.OperationalError):
@@ -537,3 +537,164 @@ class DatabaseOutageTest(DBTestCase):
         self.assertIsNone(patience.outage_note(self.block_run.id))
         with open(count_path) as file:
             self.assertEqual(file.read().count('ran'), 1)
+
+
+class DatabaseOutageNotesTest(DBTestCase):
+    """L-278 review: the outage note belongs to one attempt, and permanent errors do not wait."""
+
+    def setUp(self):
+        super().setUp()
+        self.pipeline = create_pipeline_with_blocks(
+            self.faker.unique.name(), self.repo_path,
+        )
+        self.pipeline_run = create_pipeline_run_with_schedule(
+            pipeline_uuid=self.pipeline.uuid,
+            status=PipelineRun.PipelineRunStatus.RUNNING,
+        )
+        self.pipeline_run.create_block_runs()
+        self.block_run = BlockRun.get(
+            pipeline_run_id=self.pipeline_run.id, block_uuid='block1',
+        )
+        self.block_run_id = self.block_run.id
+        sleeper = patch('time.sleep')
+        self.sleeps = sleeper.start()
+        self.addCleanup(sleeper.stop)
+        from mage_ai.orchestration.db import patience
+
+        self.patience = patience
+        self.addCleanup(patience.clear_outage_note, self.block_run_id)
+        for attempt in (None, 1, 2):
+            self.addCleanup(patience._given_up.discard, (self.block_run_id, attempt))
+
+    def refuse_everything(self):
+        import sqlalchemy
+
+        from mage_ai.orchestration.db import db_connection
+
+        def refuse(*args, **kwargs):
+            raise sqlalchemy.exc.OperationalError(
+                'SELECT', {}, Exception('connection to server failed: Connection refused'),
+            )
+
+        bind = db_connection.session.get_bind()
+        sqlalchemy.event.listen(bind, 'before_cursor_execute', refuse)
+        return lambda: sqlalchemy.event.remove(bind, 'before_cursor_execute', refuse)
+
+    def test_a_completion_in_a_worker_that_read_its_pipeline_run_fresh_leaves_a_note(self):
+        import sqlalchemy
+
+        from mage_ai.orchestration.db import db_connection
+
+        attempt = fusion.claim_block_run(self.block_run_id, self.pipeline_run.id)
+        pipeline_run_id = self.pipeline_run.id
+        db_connection.session.expire_all()
+        fresh = db_connection.session.get(PipelineRun, pipeline_run_id)
+        worker = PipelineScheduler(fresh)
+        self.patience.notes_folder()
+
+        restore = self.refuse_everything()
+        try:
+            with patch.dict('os.environ', {self.patience.OUTAGE_ENV: '1'}), \
+                    attempt_fence.holding(self.block_run_id, attempt):
+                with self.assertRaises(sqlalchemy.exc.OperationalError):
+                    worker.on_block_complete('block1')
+        finally:
+            restore()
+            db_connection.session.rollback()
+        note = self.patience.outage_note(self.block_run_id)
+        self.assertIsNotNone(note, 'The worker gave up and left no note.')
+        self.assertEqual(note['attempt'], attempt)
+
+    def test_a_note_of_an_earlier_attempt_does_not_fail_the_retried_block_run(self):
+        from mage_ai.orchestration.job_manager import get_job_manager
+
+        self.assertEqual(fusion.claim_block_run(self.block_run_id, self.pipeline_run.id), 1)
+        self.patience.give_up(self.block_run_id, 1, 'a test', 600, Exception('refused'))
+        # The database came back, the block run failed, and it was retried.
+        self.block_run.update(status=BlockRun.BlockRunStatus.INITIAL)
+        self.assertEqual(fusion.claim_block_run(self.block_run_id, self.pipeline_run.id), 2)
+
+        with patch.object(get_job_manager(), 'has_block_run_job', return_value=False):
+            scheduler = PipelineScheduler(self.pipeline_run)
+            crashed = scheduler._PipelineScheduler__fetch_crashed_block_runs()
+
+        self.assertEqual([b.id for b in crashed], [self.block_run_id])
+        self.block_run.refresh()
+        self.assertEqual(self.block_run.status, BlockRun.BlockRunStatus.INITIAL)
+        self.assertIsNone(self.patience.outage_note(self.block_run_id))
+        self.assertTrue(self.patience.outage_seconds() > 0)
+
+    def test_a_retry_in_the_same_process_waits_again(self):
+        self.patience.give_up(self.block_run_id, 1, 'a test', 600, Exception('refused'))
+        results = iter([self.unreachable_error(), 'done'])
+
+        def statement():
+            result = next(results)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        self.assertEqual(
+            self.patience.patiently(statement, 'a test', block_run_id=self.block_run_id,
+                                    attempt=2),
+            'done',
+        )
+
+    @staticmethod
+    def unreachable_error():
+        import sqlalchemy
+
+        return sqlalchemy.exc.OperationalError(
+            'SELECT', {}, Exception('connection to server failed'),
+        )
+
+    def test_permanent_errors_are_raised_at_once(self):
+        import sqlite3
+
+        import pymysql
+        import sqlalchemy
+
+        def operational(original):
+            return sqlalchemy.exc.OperationalError('SELECT', {}, original)
+
+        for original, waits in (
+            (sqlite3.OperationalError('no such table: block_run'), False),
+            (sqlite3.OperationalError('no such column: block_run.attempt'), False),
+            (sqlite3.OperationalError('near "SELEC": syntax error'), False),
+            (sqlite3.OperationalError('database is locked'), True),
+            (sqlite3.OperationalError('unable to open database file'), True),
+            (pymysql.err.OperationalError(1054, "Unknown column 'attempt'"), False),
+            (pymysql.err.OperationalError(2003, "Can't connect to MySQL server"), True),
+            (pymysql.err.OperationalError(1213, 'Deadlock found'), True),
+        ):
+            with self.subTest(original=str(original)):
+                self.assertEqual(self.patience.unreachable(operational(original)), waits)
+
+        self.sleeps.reset_mock()
+        with patch.dict('os.environ', {self.patience.OUTAGE_ENV: '2'}):
+            with self.assertRaises(sqlalchemy.exc.OperationalError):
+                self.patience.patiently(
+                    lambda: (_ for _ in ()).throw(
+                        operational(sqlite3.OperationalError('no such table: block_run')),
+                    ),
+                    'a test',
+                )
+        self.assertEqual(self.sleeps.call_count, 0)
+
+    def test_a_fused_completion_waits_through_a_dropped_connection(self):
+        import sqlalchemy
+
+        attempt = fusion.claim_block_run(self.block_run_id, self.pipeline_run.id)
+        real = fusion._complete_and_claim
+        errors = [sqlalchemy.exc.InterfaceError('UPDATE', {}, Exception('connection closed'))]
+
+        def complete(*args, **kwargs):
+            if errors:
+                raise errors.pop()
+            return real(*args, **kwargs)
+
+        with patch.object(fusion, '_complete_and_claim', side_effect=complete):
+            recorded, _ = fusion.complete_and_claim(
+                self.block_run_id, None, self.pipeline_run.id, attempt=attempt,
+            )
+        self.assertTrue(recorded)

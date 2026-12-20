@@ -1284,6 +1284,10 @@ class PipelineScheduler:
             metrics = dict(br.metrics or {})
             message = None
             note = outage_note(br.id) if br.status == BlockRun.BlockRunStatus.RUNNING else None
+            if note and (note.get('attempt') or 0) != (br.attempt or 0):
+                # Left by an earlier attempt of this block run (it was retried since).
+                clear_outage_note(br.id)
+                note = None
             if note:
                 # Its worker ran the block, then could not reach the database to record the
                 # result: running it again could repeat its side effects (L-278).

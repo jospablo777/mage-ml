@@ -28,7 +28,9 @@
   starts waiting and when the database answers. A worker that waits longer gives up: once
   the database is back the block run fails with a message naming the outage, without
   running again. A completion that reached the database before the connection dropped
-  counts as recorded. Fused stages wait as long, up from 2 minutes (L-278).
+  counts as recorded. Errors that waiting cannot fix, such as SQLite's "no such table" or
+  MySQL's unknown column, are raised at once. Fused stages wait as long, up from 2 minutes,
+  and through every kind of dropped connection (L-278).
 
 ## MageML 0.9.6 (2026-12-19)
 
