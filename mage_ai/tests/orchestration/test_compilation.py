@@ -269,7 +269,9 @@ class CompilationTest(DBTestCase):
 
         with patch.object(compilation.jobs, '_compile_unit', waits):
             compilation.start(pipeline)
-            # The last read before status() looks at the job's state.
+            # The last read before status() looks at the job's state: the one last_compiled()
+            # makes when status() found no record. If status() ever passes its record on,
+            # patch that read instead, or this test no longer reaches the race.
             with patch.object(records, '_read_record', job_ends_meanwhile):
                 shown = compilation.status(pipeline)
         self.assertEqual(compilation.latest(pipeline).state, 'completed')
