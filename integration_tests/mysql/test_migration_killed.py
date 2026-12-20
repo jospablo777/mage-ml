@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import uuid
 
 import pytest
 from sqlalchemy import create_engine, inspect
@@ -44,6 +45,10 @@ KILLED_AT = textwrap.dedent('''
     database_manager.run_migrations()
 ''')
 
+
+# Unique per process: pytest's workers each build the module's databases, and one
+# worker dropped (WITH FORCE) the database another was upgrading.
+RUN = uuid.uuid4().hex[:8]
 
 def run_python(code, url, folder, *args):
     env = {k: v for k, v in os.environ.items() if k not in ('ENV', 'PYTEST_XDIST_WORKER')}
@@ -81,7 +86,7 @@ def database(settings, name):
 
 @pytest.fixture(scope='module')
 def clean_schema(mariadb_settings, tmp_path_factory):
-    url = database(mariadb_settings, 'mage_killed_upgrade_clean')
+    url = database(mariadb_settings, f'mage_killed_upgrade_clean_{RUN}')
     upgrade = run_python(UPGRADE, url, tmp_path_factory.mktemp('clean'))
     assert upgrade.returncode == 0, upgrade.stderr[-2000:]
     return schema(url)
@@ -91,7 +96,7 @@ def clean_schema(mariadb_settings, tmp_path_factory):
 def test_an_upgrade_killed_after_a_schema_change_resumes_on_mariadb(
     mariadb_settings, clean_schema, tmp_path, killed_after,
 ):
-    url = database(mariadb_settings, f'mage_killed_upgrade_{killed_after}')
+    url = database(mariadb_settings, f'mage_killed_upgrade_{killed_after}_{RUN}')
     killed = run_python(KILLED_AT, url, tmp_path, str(killed_after))
     # CI allows no skipped test: a kill point past the upgrade's last change fails here.
     assert killed.returncode != 0, f'The upgrade has fewer than {killed_after} schema changes.'

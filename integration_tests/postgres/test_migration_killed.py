@@ -3,12 +3,17 @@ An upgrade of a PostgreSQL metadata database stopped partway: PostgreSQL's schem
 transactional and Alembic runs the upgrade in one transaction, so the stop rolls it back and
 the next start upgrades from where the database was (checked beside MariaDB's L-292).
 """
+import uuid
+
 import psycopg2
 import pytest
 
 from integration_tests.mysql.test_migration_killed import KILLED_AT, run_python, schema
 from mage_ai.tests.orchestration.db.test_migration_interrupted import CURRENT, UPGRADE
 
+# Unique per process: pytest's workers each build the module's databases, and one
+# worker dropped (WITH FORCE) the database another was upgrading.
+RUN = uuid.uuid4().hex[:8]
 
 def database(settings, name):
     connection = psycopg2.connect(**settings)
@@ -24,7 +29,7 @@ def database(settings, name):
 
 @pytest.fixture(scope='module')
 def clean_schema(postgres_settings, tmp_path_factory):
-    url = database(postgres_settings, 'mage_killed_upgrade_clean')
+    url = database(postgres_settings, f'mage_killed_upgrade_clean_{RUN}')
     upgrade = run_python(UPGRADE, url, tmp_path_factory.mktemp('clean'))
     assert upgrade.returncode == 0, upgrade.stderr[-2000:]
     return schema(url)
@@ -34,7 +39,7 @@ def clean_schema(postgres_settings, tmp_path_factory):
 def test_an_upgrade_killed_after_a_schema_change_resumes_on_postgres(
     postgres_settings, clean_schema, tmp_path, killed_after,
 ):
-    url = database(postgres_settings, f'mage_killed_upgrade_{killed_after}')
+    url = database(postgres_settings, f'mage_killed_upgrade_{killed_after}_{RUN}')
     killed = run_python(KILLED_AT, url, tmp_path, str(killed_after))
     # CI allows no skipped test: a kill point past the upgrade's last change fails here.
     assert killed.returncode != 0, f'The upgrade has fewer than {killed_after} schema changes.'
