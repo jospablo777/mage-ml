@@ -61,10 +61,13 @@ SQLITE_PASSING = (
     'unable to open database file',
     'disk i/o error',
 )
-# MySQL and MariaDB drivers raise OperationalError for every server error they do not map,
-# such as an unknown column (1054). Client errors (2000 to 2999: the connection) pass, and
-# these server errors: too many connections, shutdown, network errors, a lock wait timeout,
-# a deadlock, a killed connection, read-only during a failover.
+# MySQL and MariaDB drivers file errors under classes that do not say whether waiting helps:
+# mysql-connector-python (mage-ml[mysql]) raises DatabaseError for a refused connection
+# (2003) and a deadlock (1213), PyMySQL raises OperationalError for every server error it
+# does not map, such as an unknown column (1054). Their error number decides, whatever the
+# class: client errors (2000 to 2999: the connection) pass, and these server errors: too
+# many connections, shutdown, network errors, a lock wait timeout, a deadlock, a killed
+# connection, read-only during a failover.
 MYSQL_PASSING = frozenset([
     1040, 1053, 1152, 1158, 1159, 1160, 1161, 1205, 1213, 1290, 1836, 1927, 4031,
 ])
@@ -78,21 +81,24 @@ def unreachable(error: BaseException) -> bool:
         sqlalchemy.exc.PendingRollbackError,
     )):
         return True
-    if isinstance(error, sqlalchemy.exc.DBAPIError) and getattr(
-        error, 'connection_invalidated', False,
-    ):
-        return True
-    if not isinstance(error, sqlalchemy.exc.OperationalError):
+    if not isinstance(error, sqlalchemy.exc.DBAPIError):
         return False
+    if getattr(error, 'connection_invalidated', False):
+        return True
     original = getattr(error, 'orig', None)
     module = type(original).__module__ if original is not None else ''
+    if module.startswith(('pymysql', 'MySQLdb', 'mysql')):
+        code = getattr(original, 'errno', None)
+        if not isinstance(code, int) and getattr(original, 'args', None):
+            code = original.args[0]
+        if isinstance(code, int):
+            return 2000 <= code < 3000 or code in MYSQL_PASSING
+        return isinstance(error, sqlalchemy.exc.OperationalError)
+    if not isinstance(error, sqlalchemy.exc.OperationalError):
+        return False
     if module.startswith('sqlite3'):
         text = str(original).lower()
         return any(passing in text for passing in SQLITE_PASSING)
-    if module.startswith(('pymysql', 'MySQLdb', 'mysql')):
-        code = original.args[0] if getattr(original, 'args', None) else None
-        if isinstance(code, int):
-            return 2000 <= code < 3000 or code in MYSQL_PASSING
     # PostgreSQL's operational errors are connections, resources and an administrator's
     # actions: all pass.
     return True

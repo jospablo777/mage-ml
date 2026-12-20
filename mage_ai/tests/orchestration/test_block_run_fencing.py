@@ -651,7 +651,6 @@ class DatabaseOutageNotesTest(DBTestCase):
     def test_permanent_errors_are_raised_at_once(self):
         import sqlite3
 
-        import pymysql
         import sqlalchemy
 
         def operational(original):
@@ -663,9 +662,6 @@ class DatabaseOutageNotesTest(DBTestCase):
             (sqlite3.OperationalError('near "SELEC": syntax error'), False),
             (sqlite3.OperationalError('database is locked'), True),
             (sqlite3.OperationalError('unable to open database file'), True),
-            (pymysql.err.OperationalError(1054, "Unknown column 'attempt'"), False),
-            (pymysql.err.OperationalError(2003, "Can't connect to MySQL server"), True),
-            (pymysql.err.OperationalError(1213, 'Deadlock found'), True),
         ):
             with self.subTest(original=str(original)):
                 self.assertEqual(self.patience.unreachable(operational(original)), waits)
@@ -680,6 +676,48 @@ class DatabaseOutageNotesTest(DBTestCase):
                     'a test',
                 )
         self.assertEqual(self.sleeps.call_count, 0)
+
+    def test_mysql_errors_wait_by_their_number_whatever_their_class(self):
+        """
+        mysql-connector-python, mage-ml[mysql]'s driver, raises DatabaseError for a refused
+        connection (2003) and a deadlock (1213): they waited for nothing before.
+        """
+        import sqlalchemy
+        from mysql.connector import errors
+
+        for errno, message, waits in (
+            (2003, "Can't connect to MySQL server on '127.0.0.1:3306' (111)", True),
+            (2013, 'Lost connection to MySQL server during query', True),
+            (1213, 'Deadlock found when trying to get lock', True),
+            (1205, 'Lock wait timeout exceeded', True),
+            (1054, "Unknown column 'attempt' in 'field list'", False),
+            (1146, "Table 'm.block_run' doesn't exist", False),
+        ):
+            original = errors.get_mysql_exception(errno, message)
+            error = sqlalchemy.exc.DBAPIError.instance('SELECT', {}, original, errors.Error)
+            with self.subTest(errno=errno, wrapped=type(error).__name__):
+                self.assertEqual(self.patience.unreachable(error), waits)
+
+    def test_pymysql_errors_wait_by_their_number(self):
+        import sqlalchemy
+
+        pymysql = self.import_or_skip('pymysql')
+        for original, waits in (
+            (pymysql.err.OperationalError(1054, "Unknown column 'attempt'"), False),
+            (pymysql.err.OperationalError(2003, "Can't connect to MySQL server"), True),
+            (pymysql.err.OperationalError(1213, 'Deadlock found'), True),
+        ):
+            error = sqlalchemy.exc.OperationalError('SELECT', {}, original)
+            with self.subTest(original=str(original)):
+                self.assertEqual(self.patience.unreachable(error), waits)
+
+    def import_or_skip(self, name):
+        import importlib
+
+        try:
+            return importlib.import_module(name)
+        except ImportError:
+            self.skipTest(f'{name} is not installed')
 
     def test_a_fused_completion_waits_through_a_dropped_connection(self):
         import sqlalchemy
