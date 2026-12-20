@@ -1,6 +1,12 @@
 # Release notes
 
-## MageML 0.9.6 (unreleased)
+## MageML 0.9.6 (2026-12-19)
+
+A fix release for 0.9.5, mostly for triggers, from the trigger pass of the Linux test
+campaign: one trigger the database or the scheduler could not take stopped the others,
+triggers removed from or misspelled in `triggers.yaml` kept running, timeouts given as
+text never fired, and times on SQLite and MySQL-family databases lost their UTC offset.
+Two schema migrations. Upgrading from 0.9.5: read the upgrade notes.
 
 ### Fixes
 
