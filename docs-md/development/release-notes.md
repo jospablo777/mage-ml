@@ -110,6 +110,19 @@
   user only. Anyone who reached such a server signed in as owner with `admin` and could
   run code on it. On `localhost`, `admin` stays; an owner still on `admin` on a reachable
   server is logged as an error at every start (L-290).
+- A project restored or moved to another path keeps its triggers, secrets and jobs. The
+  metadata database keeps them under the project's path, so at a new path the project saw
+  none of them: the triggers made in the app never ran, its secrets and run history were
+  gone from the CLI and the API, its `triggers.yaml` was made again under new ids, which ran
+  the schedules' last times again, and a run the backup held as running stayed so. The
+  server now records where each `project_uuid` lives and, at start, before the scheduler's
+  first pass, re-points those rows when the old path no longer holds the project, with a log
+  line naming the old path, the new one and the counts. A database from before this version
+  only gets a warning; `mage db repoint <project> --from <old path>` re-points them, and
+  `mage doctor` names rows kept under a path that does not exist. Only an instance that
+  runs the scheduler re-points, and not while another live scheduler holds the project's
+  lease: instances that share a database must mount the project at the same path. One
+  migration adds the `project_location` table (L-285).
 
 ## MageML 0.9.6 (2026-12-19)
 

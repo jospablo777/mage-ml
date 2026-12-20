@@ -43,7 +43,7 @@ class MySQLTimesTest(TestCase):
     def test_every_model_time_has_microseconds_on_mysql_and_mariadb(self):
         for dialect in (mysql.dialect(), mariadbconnector.dialect()):
             found = time_types(dialect)
-            self.assertEqual(len(found), 58)
+            self.assertEqual(len(found), 60)
             self.assertEqual(set(found.values()), {'DATETIME(6)'}, dialect.name)
 
     def test_other_databases_keep_their_time_types(self):

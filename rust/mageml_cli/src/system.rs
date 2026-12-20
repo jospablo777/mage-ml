@@ -577,6 +577,7 @@ pub fn doctor(args: &Args) -> Result<String, Outcome> {
     if let Some(project) = open_checked(given, &mut checks) {
         metadata_check(&project, given, &mut checks);
         database_check(&project, given, &mut checks);
+        moved_rows_check(&project, given, &mut checks);
         disk_check(&project, &mut checks);
     }
     python_checks(&mut checks);
@@ -687,6 +688,65 @@ fn database_check(project: &Project, given: &str, checks: &mut Vec<Check>) {
                 }
             }),
         )),
+    }
+}
+
+/// Triggers, secrets and jobs the metadata database keeps under a path that does not exist:
+/// a project restored or moved from there sees none of them (L-285). A warning per path,
+/// with the command that re-points them.
+fn moved_rows_check(project: &Project, given: &str, checks: &mut Vec<Check>) {
+    let Ok(mut connection) = db::connect(&project.database) else {
+        return;
+    };
+    if !matches!(connection.has_table("pipeline_schedule"), Ok(true)) {
+        return;
+    }
+    let forms = project.path_forms();
+    let mut by_path: std::collections::BTreeMap<String, [i64; 3]> =
+        std::collections::BTreeMap::new();
+    let tables = [
+        ("pipeline_schedule", "repo_path"),
+        ("secret", "repo_name"),
+        ("generic_job", "repo_path"),
+    ];
+    for (index, (table, column)) in tables.iter().enumerate() {
+        let path = text_column(&connection, column, false);
+        let count = text_column(&connection, "COUNT(*)", false);
+        let sql = format!(
+            "SELECT {path}, {count} FROM {table} WHERE {column} IS NOT NULL GROUP BY {column}"
+        );
+        let Ok(rows) = connection.query(&sql, &[]) else {
+            continue;
+        };
+        for row in rows {
+            let Some(path) = row.first().cloned().flatten() else {
+                continue;
+            };
+            if forms.contains(&path) || Path::new(&path).exists() {
+                continue;
+            }
+            let number: i64 = row
+                .get(1)
+                .cloned()
+                .flatten()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            by_path.entry(path).or_insert([0; 3])[index] += number;
+        }
+    }
+    for (path, [triggers, secrets, jobs]) in by_path {
+        checks.push(check(
+            "Moved project",
+            "warning",
+            format!(
+                "{triggers} trigger(s), {secrets} secret(s), {jobs} job(s) are kept under \
+                 {path}, which does not exist"
+            ),
+            Some(format!(
+                "If the project moved from there, stop the server and run: mage db repoint \
+                 {given} --from {path}"
+            )),
+        ));
     }
 }
 

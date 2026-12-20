@@ -137,6 +137,28 @@ class SystemCommandsTest(unittest.TestCase):
         self.assertIn('has no MageML tables', database['detail'])
         self.assertIn('mage start', database['fix'])
 
+    def test_doctor_names_rows_kept_under_a_path_that_does_not_exist(self):
+        """L-285: a project restored or moved to another path sees none of the triggers,
+        secrets and jobs the database keeps under its old path."""
+        import sqlite3
+
+        path = self.work / 'moved.db'
+        gone = str(self.work / 'gone' / 'shop')
+        with sqlite3.connect(path) as connection:
+            connection.execute('CREATE TABLE pipeline_schedule (id INTEGER, repo_path TEXT)')
+            connection.execute('CREATE TABLE secret (id INTEGER, repo_name TEXT)')
+            connection.execute('CREATE TABLE generic_job (id INTEGER, repo_path TEXT)')
+            connection.executemany('INSERT INTO pipeline_schedule VALUES (?, ?)',
+                                   [(1, gone), (2, gone), (3, str(self.project))])
+            connection.execute('INSERT INTO secret VALUES (1, ?)', (gone,))
+        env = self.env(MAGE_DATABASE_CONNECTION_URL=f'sqlite:///{path}')
+        answer = self.rust('doctor', str(self.project), '--json', env=env)
+        moved = {c['name']: c for c in json.loads(answer.stdout)}['Moved project']
+        self.assertEqual(moved['state'], 'warning', moved)
+        self.assertIn(f'2 trigger(s), 1 secret(s), 0 job(s) are kept under {gone}',
+                      moved['detail'])
+        self.assertIn(f'mage db repoint {self.project} --from {gone}', moved['fix'])
+
 
 class PythonFallbackTest(unittest.TestCase):
     def test_status_and_doctor_say_they_need_the_rust_cli(self):

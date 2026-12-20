@@ -962,6 +962,23 @@ class SchedulerLease(BaseModel):
     __table_args__ = (UniqueConstraint('project', name='uq_scheduler_lease_project'),)
 
 
+class ProjectLocation(BaseModel):
+    """
+    Where a project lives, by its project_uuid (metadata.yaml), recorded at each server
+    start. Triggers, secrets and jobs are kept under the project's path: restored or moved
+    to another path, a project saw none of them, its triggers.yaml was made again under
+    new ids and its schedules ran their last times again (L-285). A start at another path
+    re-points them (project_location.py).
+    """
+
+    project_uuid = Column(String(255), nullable=False)
+    repo_path = Column(Text, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('project_uuid', name='uq_project_location_project_uuid'),
+    )
+
+
 def _claimant() -> str:
     import socket
 

@@ -621,3 +621,12 @@ runs cancel:
   output: |
     Run 1 cancelled (it was initial).
 
+db repoint:
+- title: A project restored at another path gets its triggers and secrets back
+  run: mage db repoint demo --from /home/me/projects/demo
+  output: |
+    Re-pointed 1 trigger(s), 1 secret(s), 0 job(s) from /home/me/projects/demo to /srv/demo.
+- title: See what would move first
+  run: mage db repoint demo --from /home/me/projects/demo --dry-run
+  output: |
+    Would re-point 1 trigger(s), 1 secret(s), 0 job(s) from /home/me/projects/demo to /srv/demo.
