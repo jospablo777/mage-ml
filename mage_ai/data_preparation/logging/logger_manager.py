@@ -4,6 +4,9 @@ import logging
 import logging.handlers
 import os
 import re
+import sys
+import threading
+import time
 import traceback
 from typing import Callable, Dict, List
 
@@ -29,6 +32,63 @@ def pipeline_logs_dir(pipeline_uuid: str, repo_path: str = None) -> str:
     repo_config = get_repo_config(repo_path=repo_path or get_repo_path())
     logs_dir = LOGS_DIR_PATH or repo_config.variables_dir
     return os.path.join(logs_dir, 'pipelines', pipeline_uuid, LOGS_SUBDIR)
+
+
+class RunLogFileHandler(logging.handlers.RotatingFileHandler):
+    """
+    A block run's log file. A line it cannot write (a full disk) is reported on the server's
+    own stderr, with the file and the error, once and then at most once a minute with the
+    count of lines lost; the run goes on. Logging's own report went to sys.stderr, which a
+    block run redirects to its logger: the report came back to this handler, failed again,
+    and the loop ended in RecursionError, which failed the block run in place of the full
+    disk; 10,794 "No space left" tracebacks filled the server's output in 3 minutes (L-280).
+    Flushing and closing report the same way: closing a log on a full disk raised twice, and
+    the logger's finalizer printed both, a pair for each log closed (L-282).
+    """
+
+    REPORT_EVERY_SECONDS = 60.0
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._report_lock = threading.Lock()
+        self._last_report = None
+        self._lost = 0
+
+    def handleError(self, record):
+        self._report(sys.exc_info()[1])
+
+    def flush(self):
+        try:
+            super().flush()
+        except OSError as error:
+            self._report(error)
+
+    def close(self):
+        # The stream's close still releases its file when the flush inside it fails.
+        try:
+            super().close()
+        except OSError as error:
+            self._report(error)
+
+    def _report(self, error) -> None:
+        with self._report_lock:
+            self._lost += 1
+            now = time.monotonic()
+            if self._last_report is not None and \
+                    now - self._last_report < self.REPORT_EVERY_SECONDS:
+                return
+            lost, self._lost, self._last_report = self._lost, 0, now
+        stream = sys.__stderr__
+        if stream is None:
+            return
+        try:
+            stream.write(
+                f'MageML could not write the log file {self.baseFilename}: {error}. '
+                f'{lost} line(s) not written since the last report; the run goes on.\n'
+            )
+            stream.flush()
+        except (OSError, ValueError):
+            pass
 
 
 class LoggerManager:
@@ -114,7 +174,7 @@ class LoggerManager:
             else:
                 # If no destination configuration, use a rotating file handler
                 log_filepath = self.get_log_filepath(create_dir=True)
-                handler = logging.handlers.RotatingFileHandler(
+                handler = RunLogFileHandler(
                     log_filepath,
                     backupCount=LOG_FILE_SEGMENTS,
                     maxBytes=MAX_LOG_FILE_SIZE,

@@ -35,6 +35,20 @@
   server takes the workspace image from `MAGE_CONTAINER_IMAGE`, but creating the workspace
   then read the labels of the server's own pod, which it does not have, and failed with
   `'NoneType' object has no attribute 'metadata'` (L-279).
+- A block run on a full disk fails with the full disk, not "maximum recursion depth
+  exceeded". Its log file could not be written; logging reported that on stderr, which a
+  block run sends to its own log, so the report failed again, and the loop ended in a
+  RecursionError that failed the block run. The server's output took 10,794 "No space
+  left" tracebacks in 3 minutes. A log line a run cannot write is now reported on the
+  server's stderr, with the log file and the error, once and then at most once a minute
+  with the count of lines lost, and the run goes on (L-280).
+- Closing a block run's log on a full disk no longer prints two tracebacks. The flush and
+  then the close of the log file failed, and both were printed each time a log was closed,
+  60 tracebacks in 3 minutes; they now go to the same report (L-282).
+- The full disk message names the folder. A write that fails on a full disk carries no file
+  name, so the note under such a block run's error said only that outputs are stored under
+  `MAGE_DATA_DIR`. It now names the data folder of the project and the space left on its
+  disk (L-281).
 - The pipeline services page and the export skill say what a retried request does after its
   first run failed. They said a request sent again with its `idempotency_key` returns the
   first run; when that run failed or was cancelled, as when the instance running it was

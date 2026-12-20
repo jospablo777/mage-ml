@@ -212,3 +212,24 @@ class BlockErrorTest(DBTestCase):
         relative = os.path.relpath(block.file_path, self.repo_path)
         self.assertIn(f'Block {block.uuid} ({relative}) failed.', text)
         self.assertIn('package-that-is-not-installed is not installed', text)
+
+
+class FullDiskHintTest(TestCase):
+    def test_a_full_disk_without_a_file_name_names_the_data_folder_and_its_free_space(self):
+        """
+        L-281: a write that fails on a full disk carries no file name, so the hint said only
+        "under MAGE_DATA_DIR". It now names the folder the outputs go to and its free space.
+        """
+        import errno
+        import os
+        import tempfile
+        from unittest.mock import patch
+
+        from mage_ai.shared.error_hints import hint_for
+
+        data = tempfile.mkdtemp()
+        repo_path = tempfile.mkdtemp()
+        with patch.dict(os.environ, {'MAGE_DATA_DIR': data}):
+            hint = hint_for(OSError(errno.ENOSPC, 'No space left on device'), repo_path)
+        self.assertIn(data, hint)
+        self.assertIn('free', hint)

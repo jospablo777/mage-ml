@@ -11,6 +11,7 @@ import linecache
 import os
 import re
 import shlex
+import shutil
 import sys
 from typing import Dict, List, Optional
 
@@ -194,6 +195,30 @@ def _project_module_hint(name: str, repo_path: Optional[str]) -> Optional[str]:
     )
 
 
+def _data_folder(repo_path: Optional[str]) -> Optional[str]:
+    """The folder block outputs go to, or None when it cannot be found."""
+    try:
+        from mage_ai.settings.repo import get_variables_dir
+
+        return get_variables_dir(repo_path=repo_path) if repo_path else get_variables_dir()
+    except Exception:
+        return None
+
+
+def _free_space(path: Optional[str]) -> str:
+    """
+    ', N MB free' for the disk of path or of its folder, or ''. No folder further up: it may
+    be on another disk.
+    """
+    for candidate in (path, os.path.dirname(path or '')):
+        if candidate and os.path.exists(candidate):
+            try:
+                return f', {shutil.disk_usage(candidate).free // (1 << 20)} MB free'
+            except OSError:
+                return ''
+    return ''
+
+
 def hint_for(error: BaseException, repo_path: Optional[str] = None) -> Optional[str]:
     """What to do about a common error, or None when there is nothing useful to add."""
     if isinstance(error, ModuleNotFoundError) and error.name:
@@ -225,8 +250,11 @@ def hint_for(error: BaseException, repo_path: Optional[str] = None) -> Optional[
             'requirements.txt.'
         )
     if isinstance(error, OSError) and error.errno == errno.ENOSPC:
+        # A failed write names no file: the folder the outputs go to is named instead (L-281).
+        where = error.filename or _data_folder(repo_path)
+        free = _free_space(where)
         return (
-            f'The disk is full{f" ({error.filename})" if error.filename else ""}. Block outputs '
+            f'The disk is full{f" ({where}{free})" if where else ""}. Block outputs '
             'are stored under MAGE_DATA_DIR; free space there, or keep fewer outputs with '
             'variables_retention_period in the project\'s metadata.yaml and '
             '`mage clean-cached-variables` (`--older-than 7d` without a retention period).'
