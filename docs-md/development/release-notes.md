@@ -42,6 +42,10 @@
   left" tracebacks in 3 minutes. A log line a run cannot write is now reported on the
   server's stderr, with the log file and the error, once and then at most once a minute
   with the count of lines lost, and the run goes on (L-280).
+- The full disk message names the folder. A write that fails on a full disk carries no file
+  name, so the note under such a block run's error said only that outputs are stored under
+  `MAGE_DATA_DIR`. It now names the data folder of the project and the space left on its
+  disk (L-281).
 
 ## MageML 0.9.6 (2026-12-19)
 
