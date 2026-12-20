@@ -63,9 +63,11 @@ uv run mage config shop
 
 ## First sign-in and who can reach the server
 
-- Sign-in is on. The first user is `admin@admin.com` with password `admin`; change it (or set
-  `DEFAULT_OWNER_EMAIL` and `DEFAULT_OWNER_PASSWORD` before the first start). The server logs
-  a warning at every start until it is changed.
+- Sign-in is on. The first user is `admin@admin.com` with password `admin` on `localhost`;
+  change it (or set `DEFAULT_OWNER_EMAIL` and `DEFAULT_OWNER_PASSWORD` before the first
+  start). The server logs a warning at every start until it is changed. A server others can
+  reach (a container, `--host 0.0.0.0`) creates the owner with a random password instead:
+  the first start's log shows it, and `<data folder>/secrets/initial_owner_password` keeps it.
 - `mage start` answers on this machine only. To reach it from other machines, change the
   password first, then start it with `--host 0.0.0.0` (or `MAGE_LISTEN_ADDRESS=0.0.0.0`). In
   a container it answers every interface and the published ports decide.

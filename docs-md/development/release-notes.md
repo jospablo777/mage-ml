@@ -84,6 +84,13 @@
   decoded once and the resources decoded again, so pipeline interactions read a folder
   outside the project. The check now decodes until nothing is left to decode, and a
   pipeline name that leaves the project's `pipelines/` folder is not a pipeline (L-289).
+- Security: a server other machines can reach (in a container, or started with `--host
+  0.0.0.0`) creates its owner with a random password instead of `admin`, unless
+  `DEFAULT_OWNER_PASSWORD` names one. The first start's log shows it, and
+  `secrets/initial_owner_password` in the data folder keeps it, readable by the server's
+  user only. Anyone who reached such a server signed in as owner with `admin` and could
+  run code on it. On `localhost`, `admin` stays; an owner still on `admin` on a reachable
+  server is logged as an error at every start (L-290).
 
 ## MageML 0.9.6 (2026-12-19)
 

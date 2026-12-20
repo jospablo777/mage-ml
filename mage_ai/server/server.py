@@ -12,7 +12,7 @@ import threading
 import traceback
 import webbrowser
 from datetime import datetime
-from typing import List, Optional, Union
+from typing import List, Optional, Tuple, Union
 
 import pytz
 import tornado.ioloop
@@ -572,8 +572,44 @@ def default_password_warning(users: List) -> Optional[str]:
     return None
 
 
+INITIAL_OWNER_PASSWORD_FILE = 'initial_owner_password'
+
+
+def owner_password_for_a_new_server(host: Optional[str]) -> Tuple[str, Optional[str]]:
+    """
+    (password, file it was written to) for the owner a server creates. On a server others can
+    reach (a container, --host 0.0.0.0) the owner got the password every install starts with,
+    "admin", and anyone who reached it signed in as owner and ran code on it. There a random
+    password is made unless DEFAULT_OWNER_PASSWORD names one, and written to a file only the
+    server's user reads. On this machine only (localhost), "admin" stays.
+    """
+    import secrets as random_secrets
+
+    from mage_ai.server.listen import is_loopback
+    from mage_ai.settings.secret_generation import jwt_secret_path
+
+    chosen = os.getenv('DEFAULT_OWNER_PASSWORD') or (
+        DEFAULT_OWNER_PASSWORD if DEFAULT_OWNER_PASSWORD != 'admin' else None
+    )
+    if chosen or host is None or is_loopback(host):
+        return chosen or DEFAULT_OWNER_PASSWORD, None
+    password = random_secrets.token_urlsafe(12)
+    path = os.path.join(os.path.dirname(jwt_secret_path()), INITIAL_OWNER_PASSWORD_FILE)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
+            file.write(password + '\n')
+    except OSError:
+        path = None
+    return password, path
+
+
 @safe_db_query
-def initialize_user_authentication(project_type: ProjectType) -> Oauth2Application:
+def initialize_user_authentication(
+    project_type: ProjectType,
+    host: Optional[str] = None,
+) -> Oauth2Application:
     logger.info('User authentication is enabled.')
     if not os.getenv('JWT_SECRET'):
         from mage_ai.settings.secret_generation import jwt_secret, jwt_secret_path
@@ -621,13 +657,23 @@ def initialize_user_authentication(project_type: ProjectType) -> Oauth2Applicati
                 ),
             ).first()
             if not user:
+                password, password_file = owner_password_for_a_new_server(host)
                 user = User.create(
                     email=DEFAULT_OWNER_EMAIL,
-                    password_hash=create_bcrypt_hash(DEFAULT_OWNER_PASSWORD, password_salt),
+                    password_hash=create_bcrypt_hash(password, password_salt),
                     password_salt=password_salt,
                     roles_new=[default_owner_role],
                     username=DEFAULT_OWNER_USERNAME,
                 )
+                if password != DEFAULT_OWNER_PASSWORD:
+                    where = f' It is also in {password_file}.' if password_file else ''
+                    logger.warning(
+                        f'This server can be reached from other machines, so its owner '
+                        f'account {DEFAULT_OWNER_EMAIL} was created with the password '
+                        f'{password} instead of "admin".{where} Sign in with it and change it '
+                        'in Settings > Workspace > Users, or set DEFAULT_OWNER_PASSWORD before '
+                        'the first start.'
+                    )
         owner_user = user
     else:
         if legacy_owner_user and not legacy_owner_user.roles_new:
@@ -636,7 +682,13 @@ def initialize_user_authentication(project_type: ProjectType) -> Oauth2Applicati
 
     warning = default_password_warning(list(owner_users) or [owner_user])
     if warning:
-        logger.warning(warning)
+        from mage_ai.server.listen import is_loopback
+
+        if host is not None and not is_loopback(host):
+            # Reachable from other machines with the password every install starts with.
+            logger.error(warning)
+        else:
+            logger.warning(warning)
 
     oauth_client = Oauth2Application.query.filter(
         Oauth2Application.client_id == OAUTH2_APPLICATION_CLIENT_ID,
@@ -804,7 +856,7 @@ async def main(
     if not status_only:
         # Initialize web server related settings and cache
         if REQUIRE_USER_AUTHENTICATION:
-            initialize_user_authentication(project_type)
+            initialize_user_authentication(project_type, host=host)
 
         if REQUIRE_USER_PERMISSIONS:
             logger.info('User permissions requirement is enabled.')
