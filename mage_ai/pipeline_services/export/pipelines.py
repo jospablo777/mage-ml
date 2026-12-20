@@ -485,7 +485,19 @@ def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
         has_table = sqlalchemy_inspect(db_connection.session.get_bind()).has_table(
             PipelineSchedule.__tablename__,
         )
-        schedules = PipelineSchedule.query.filter(
+        # Only the columns the export uses, which every schema since triggers has: the
+        # model's other columns made a database from before their migration (an upgrade,
+        # before the server first starts) fail the read, and the app's triggers were left
+        # out of the service (L-283).
+        schedules = db_connection.session.query(
+            PipelineSchedule.name,
+            PipelineSchedule.schedule_type,
+            PipelineSchedule.schedule_interval,
+            PipelineSchedule.start_time,
+            PipelineSchedule.status,
+            PipelineSchedule.variables,
+            PipelineSchedule.settings,
+        ).filter(
             PipelineSchedule.pipeline_uuid == pipeline.uuid,
         ).all() if has_table else []
         for schedule in schedules:
@@ -509,9 +521,14 @@ def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
                 )
             by_name[schedule.name] = stored
     except Exception as error:
-        notes.append(
+        # A problem, not a note: the export went on with triggers.yaml alone, and the
+        # service shipped without the app's triggers, whose schedules then did not run.
+        problems.append(
             f'Pipeline {pipeline.uuid}: the trigger database could not be read '
-            f'({str(error).splitlines()[0][:300]}); only triggers.yaml is exported.'
+            f'({str(error).splitlines()[0][:300]}), so the triggers made in the app would be '
+            'left out of the service. Start the MageML server once to bring its database up '
+            "to date, fix the database connection, or move the app's triggers into the "
+            "pipeline's triggers.yaml."
         )
 
     triggers = []

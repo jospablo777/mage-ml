@@ -327,6 +327,85 @@ class DefinitionsTest(ExportTestCase):
         self.assertIn('trigger landing: its landing time is not exported', notes)
         self.assertNotIn('trigger plain', notes)
 
+    def test_triggers_in_a_database_older_than_this_version_are_exported(self):
+        """
+        L-283: the export read the triggers with every column the model maps. A database
+        whose last migration predates a new column (in_code, 0.9.6), as after an upgrade
+        before the server first starts, failed the read: the triggers made in the app were
+        left out of the service with a note, and its schedules did not run.
+        """
+        import sqlalchemy
+
+        from mage_ai.data_preparation.models.triggers import (
+            ScheduleStatus,
+            ScheduleType,
+        )
+        from mage_ai.orchestration.db import db_connection
+        from mage_ai.orchestration.db.models.schedules import PipelineSchedule
+
+        self.chain()
+        schedule = PipelineSchedule.create(
+            name='made_in_the_app',
+            pipeline_uuid=self.pipeline.uuid,
+            repo_path=self.repo_path,
+            schedule_interval='@hourly',
+            schedule_type=ScheduleType.TIME,
+            status=ScheduleStatus.ACTIVE,
+        )
+        self.addCleanup(schedule.delete)
+
+        def old_schema(conn, cursor, statement, parameters, context, executemany):
+            if 'pipeline_schedule.in_code' in statement:
+                raise sqlalchemy.exc.OperationalError(
+                    statement, parameters,
+                    Exception('no such column: pipeline_schedule.in_code'),
+                )
+
+        bind = db_connection.session.get_bind()
+        sqlalchemy.event.listen(bind, 'before_cursor_execute', old_schema)
+        try:
+            captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        finally:
+            sqlalchemy.event.remove(bind, 'before_cursor_execute', old_schema)
+            db_connection.session.rollback()
+
+        triggers = captured.manifest['pipelines'][0]['triggers']
+        self.assertEqual([t['name'] for t in triggers], ['made_in_the_app'],
+                         '\n'.join(captured.notes))
+        self.assertNotIn('could not be read', '\n'.join(captured.notes))
+
+    def test_a_trigger_database_that_cannot_be_read_stops_the_export(self):
+        """
+        A trigger database that could not be read became a note, and the export shipped a
+        service with triggers.yaml alone: the app's schedules did not run, as with L-283.
+        Any read error now stops the export with what to do; a database without the
+        table (a server that never started) still means no triggers from the app.
+        """
+        import sqlalchemy
+
+        from mage_ai.orchestration.db import db_connection
+
+        self.chain()
+
+        def refused(conn, cursor, statement, parameters, context, executemany):
+            if 'pipeline_schedule' in statement:
+                raise sqlalchemy.exc.OperationalError(
+                    statement, parameters, Exception('connection refused'),
+                )
+
+        bind = db_connection.session.get_bind()
+        sqlalchemy.event.listen(bind, 'before_cursor_execute', refused)
+        try:
+            with self.assertRaises(export.ExportError) as raised:
+                export.capture(self.repo_path, [self.pipeline.uuid])
+        finally:
+            sqlalchemy.event.remove(bind, 'before_cursor_execute', refused)
+            db_connection.session.rollback()
+
+        problems = '\n'.join(raised.exception.problems)
+        self.assertIn('connection refused', problems)
+        self.assertIn('triggers.yaml', problems)
+
     def test_a_triggers_yaml_entry_that_cannot_be_read_is_named_in_the_notes(self):
         self.chain()
         with open(Path(self.pipeline.dir_path) / 'triggers.yaml', 'w') as file:
