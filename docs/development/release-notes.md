@@ -49,6 +49,13 @@
   name, so the note under such a block run's error said only that outputs are stored under
   `MAGE_DATA_DIR`. It now names the data folder of the project and the space left on its
   disk (L-281).
+- `mage export service` keeps the triggers made in the app when the project's database is
+  older than this version, as after an upgrade before the server first starts. It read them
+  with every column MageML now has, the read failed on the newer columns, and the service
+  was exported without those triggers, with only a note; their schedules did not run. It
+  now reads only the columns it exports, and a trigger database it cannot read (a refused
+  connection, a permission error) stops the export with what to do in place of a note
+  (L-283).
 - The pipeline services page and the export skill say what a retried request does after its
   first run failed. They said a request sent again with its `idempotency_key` returns the
   first run; when that run failed or was cancelled, as when the instance running it was
