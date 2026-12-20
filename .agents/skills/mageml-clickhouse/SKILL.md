@@ -90,6 +90,8 @@ every change, a `ReplacingMergeTree` per table, deletes applied, decimals exact
 - **A created table keeps the frame's time zone** (`DateTime64(6, 'America/Chicago')`); a
   fixed offset such as `-06:00` has no zone name and becomes UTC.
 - **`Date` and `DateTime` read as `Date32` and `DateTime64`** in Rust; compare by value.
-- **Lists and structs** have no inferred column type: create the table, or cast.
+- **Lists and dicts become `Array` and `Map` columns** when none is null (`Array(String)`,
+  `Map(String, Int64)`); a column with a null stays JSON text, since arrays and maps cannot be
+  Nullable. Create the table yourself for tuples, nested structs or JSON.
 - **Mutations** (`ALTER TABLE ... DELETE`) are slow background jobs; replace partitions
   instead for repairs (`mageml-repair-data`).

@@ -98,9 +98,53 @@ def _object_type(values: List[Any]) -> str:
         return 'Date32'
     if all(isinstance(v, uuid.UUID) for v in present):
         return 'UUID'
-    # Strings, bytes, and lists and dicts, which are written as JSON text: a ClickHouse
-    # array cannot be NULL.
+    if len(present) == len(values):
+        # Lists and dicts with no null among them: ClickHouse arrays and maps cannot be
+        # Nullable, so a column with a null stays JSON text (CH-B3).
+        composite = _composite_type(present)
+        if composite:
+            return composite
+    # Strings, bytes, and lists and dicts, which are written as JSON text.
     return 'String'
+
+
+
+def _element_type(values: List[Any], depth: int = 0) -> Optional[str]:
+    """The ClickHouse type of the elements of lists or values of maps, or None."""
+    present = [v for v in values if not _is_missing(v)]
+    if depth > 3:
+        return None
+    if not present:
+        inner = 'String'
+    elif all(isinstance(v, (list, tuple, np.ndarray)) for v in present):
+        if len(present) != len(values):
+            return None
+        inner = _element_type([e for v in present for e in list(v)], depth + 1)
+        return f'Array({inner})' if inner else None
+    elif all(isinstance(v, (bool, np.bool_)) for v in present):
+        inner = 'Bool'
+    elif all(isinstance(v, (int, np.integer)) and not isinstance(v, (bool, np.bool_))
+             for v in present):
+        inner = _integer_type([int(v) for v in present])
+    elif all(isinstance(v, (int, float, np.integer, np.floating))
+             and not isinstance(v, (bool, np.bool_)) for v in present):
+        inner = 'Float64'
+    elif all(isinstance(v, str) for v in present):
+        inner = 'String'
+    else:
+        return None
+    return f'Nullable({inner})' if len(present) != len(values) else inner
+
+
+def _composite_type(present: List[Any]) -> Optional[str]:
+    if all(isinstance(v, (list, tuple, np.ndarray)) for v in present):
+        inner = _element_type([e for v in present for e in list(v)])
+        return f'Array({inner})' if inner else None
+    if all(isinstance(v, dict) for v in present) and \
+            all(isinstance(k, str) for v in present for k in v):
+        inner = _element_type([e for v in present for e in v.values()])
+        return f'Map(String, {inner})' if inner else None
+    return None
 
 
 def column_type(series: pd.Series) -> str:
@@ -133,6 +177,9 @@ def column_type(series: pd.Series) -> str:
 
 
 def nullable(clickhouse_type: str) -> str:
+    if clickhouse_type.startswith(('Array(', 'Map(')):
+        # Arrays and maps cannot be Nullable in ClickHouse.
+        return clickhouse_type
     return f'Nullable({clickhouse_type})'
 
 
@@ -152,6 +199,21 @@ def _json_value(value: Any) -> Any:
     return str(value)
 
 
+def _plain_value(value: Any) -> Any:
+    """Arrays and numpy scalars, nested too, as Python lists and values."""
+    if isinstance(value, np.ndarray):
+        return [_plain_value(v) for v in value.tolist()]
+    if isinstance(value, (list, tuple)):
+        return [_plain_value(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _plain_value(v) for k, v in value.items()}
+    if isinstance(value, np.generic):
+        return value.item()
+    if _is_missing(value):
+        return None
+    return value
+
+
 def values_for_insert(series: pd.Series, clickhouse_type: Optional[str]) -> pd.Series:
     """The values of a column as clickhouse-connect inserts them into clickhouse_type."""
     if clickhouse_type is None:
@@ -161,6 +223,15 @@ def values_for_insert(series: pd.Series, clickhouse_type: Optional[str]) -> pd.S
         # Polars frame.
         series = pd.Series(
             [None if _is_missing(v) else v for v in series.tolist()],
+            index=series.index,
+            dtype=object,
+        )
+    if clickhouse_type.startswith(('Array(', 'Map(')):
+        # Lists and dicts as they are (an array as a list); a null, which these columns
+        # cannot hold, as an empty one (CH-B3).
+        empty = [] if clickhouse_type.startswith('Array(') else {}
+        return pd.Series(
+            [empty if _is_missing(v) else _plain_value(v) for v in series.tolist()],
             index=series.index,
             dtype=object,
         )

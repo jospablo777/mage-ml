@@ -340,3 +340,33 @@ def test_plain_frames_insert_through_arrow_as_insert_df_would(mage_clickhouse, c
     assert ch.query(under.format('through_arrow')).result_rows == \
         ch.query(under.format('through_df')).result_rows
     assert column_types(ch, 'through_arrow') == column_types(ch, 'through_df')
+
+
+def test_lists_and_dicts_become_arrays_and_maps(mage_clickhouse, ch):
+    """
+    Columns of lists and dicts were stored as JSON text (CH-B3). Without a null among them
+    they become Array and Map columns, read back as lists and dicts. A column with a null
+    stays text: ClickHouse arrays and maps cannot be Nullable.
+    """
+    frame = pd.DataFrame({
+        'id': [1, 2],
+        'tags': [['a', 'b'], []],
+        'scores': [[1.5, None], [2.0]],
+        'grid': [[[1, 2], [3]], [[4]]],
+        'counts': [{'x': 1}, {'y': 2, 'z': 3}],
+        'maybe': [['a'], None],
+    })
+    mage_clickhouse.export(frame, 'composite', if_exists='replace', verbose=False)
+    assert column_types(ch, 'composite') == {
+        'id': 'Nullable(Int64)', 'tags': 'Array(String)', 'scores': 'Array(Nullable(Float64))',
+        'grid': 'Array(Array(Int64))', 'counts': 'Map(String, Int64)',
+        'maybe': 'Nullable(String)',
+    }
+    assert rows(ch, 'composite') == [
+        (1, ['a', 'b'], [1.5, None], [[1, 2], [3]], {'x': 1}, '["a"]'),
+        (2, [], [2.0], [[4]], {'y': 2, 'z': 3}, None),
+    ]
+    # An append with a null into an array column writes an empty array.
+    mage_clickhouse.export(pd.DataFrame({'id': [3], 'tags': [None]}), 'composite',
+                           verbose=False)
+    assert ch.query('SELECT tags FROM composite WHERE id = 3').result_rows == [([],)]
