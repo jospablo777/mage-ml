@@ -177,11 +177,12 @@ class TerminateInFinalizerTest(unittest.TestCase):
 
 # A thread that ignores the stop keeps the process alive at exit (L-277).
 SHUTDOWN_HANGS = """
-import asyncio, os, signal, sys, threading, time
+import asyncio, multiprocessing, os, signal, sys, threading, time
 from mage_ai.server import server
 
 server.scheduler_manager.stop_scheduler = lambda: None
 stop = getattr(signal, sys.argv[1])
+
 
 def spin_forever():
     if sys.argv[2:] == ['gil']:
@@ -191,20 +192,35 @@ def spin_forever():
     while True:
         pass
 
+
+def sleep_quietly():
+    # Off the test's pipes, so reading them ends when the server does.
+    null = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(null, 1)
+    os.dup2(null, 2)
+    time.sleep(60)
+
+
 async def main():
     server.stop_main_task_on_terminate()
     threading.Thread(target=spin_forever, name='spinner').start()
     asyncio.get_running_loop().call_later(0.5, os.kill, os.getpid(), stop)
     await asyncio.sleep(60)
 
-signal.signal(signal.SIGTERM, server._exit_on_terminate)
-try:
-    asyncio.run(main())
-except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):
-    pass
-finally:
-    print(f'stopping {time.time()}', flush=True)
-    server._shut_down()
+
+if __name__ == '__main__':
+    child = multiprocessing.get_context('fork').Process(target=sleep_quietly)
+    child.start()
+    print(f'child {child.pid}', flush=True)
+    signal.signal(signal.SIGTERM, server._exit_on_terminate)
+    try:
+        asyncio.run(main())
+    except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):
+        pass
+    finally:
+        print(f'stopping {time.time()}', flush=True)
+        server._shut_down()
+        print('shut down', flush=True)
 """
 
 
@@ -213,41 +229,104 @@ class ShutdownWatchdogTest(unittest.TestCase):
     """
     L-277: after SIGTERM a server logged "Stop scheduler." and then kept one thread at 100%
     CPU for 16 minutes, answering nothing, until it was killed (L-067). A shutdown that
-    does not end in MAGE_SHUTDOWN_TIMEOUT_SECONDS now prints every thread's stack and
-    exits with 1.
+    does not end in MAGE_SHUTDOWN_TIMEOUT_SECONDS now prints every thread's stack, kills
+    the processes the server started and exits with 1.
     """
 
+    def _start(self, timeout: str, *args):
+        process = subprocess.Popen(
+            [sys.executable, '-c', SHUTDOWN_HANGS, *args],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ROOT, text=True,
+            env=dict(os.environ, PYTHONPATH=ROOT, MAGE_SHUTDOWN_TIMEOUT_SECONDS=timeout),
+        )
+        self.addCleanup(self._kill, process)
+        return process
+
+    def _kill(self, process):
+        if process.poll() is None:
+            process.kill()
+            process.wait(10)
+        for stream in (process.stdout, process.stderr):
+            stream.close()
+
+    def _line(self, process, prefix: str) -> str:
+        for line in process.stdout:
+            if line.startswith(prefix):
+                return line
+        self.fail(f'No line "{prefix}": {process.stderr.read()[-2000:]}')
+
     def _run(self, stop: str, *args):
+        process = self._start('2', stop, *args)
+        child = int(self._line(process, 'child').split()[1])
+        stopping = float(self._line(process, 'stopping').split()[1])
         try:
-            result = subprocess.run(
-                [sys.executable, '-c', SHUTDOWN_HANGS, stop, *args],
-                capture_output=True, cwd=ROOT, text=True, timeout=40,
-                env=dict(os.environ, PYTHONPATH=ROOT, MAGE_SHUTDOWN_TIMEOUT_SECONDS='2'),
-            )
+            process.wait(40)
         except subprocess.TimeoutExpired:
             self.fail(f'The process still ran 40 s after {stop}.')
         ended = time.time()
-        stopping = [line for line in result.stdout.splitlines() if line.startswith('stopping')]
-        self.assertTrue(stopping, result.stdout[-2000:] + result.stderr[-2000:])
-        return result, ended - float(stopping[0].split()[1])
+        stderr = process.stderr.read()
+        return process.returncode, stderr, ended - stopping, child
 
     def test_a_shutdown_that_hangs_after_sigterm_exits_with_the_stacks(self):
-        result, took = self._run('SIGTERM')
-        self.assertEqual(result.returncode, 1, result.stderr[-2000:])
+        code, stderr, took, _ = self._run('SIGTERM')
+        self.assertEqual(code, 1, stderr[-2000:])
         self.assertLess(took, 2 + 5)
-        self.assertIn('did not stop in 2 s', result.stderr)
-        self.assertIn('spinner', result.stderr)
-        self.assertIn('spin_forever', result.stderr)
+        self.assertIn('did not stop in 2 s', stderr)
+        self.assertIn('spinner', stderr)
+        self.assertIn('spin_forever', stderr)
 
     def test_a_shutdown_that_hangs_after_sigint_exits_with_the_stacks(self):
-        result, took = self._run('SIGINT')
-        self.assertEqual(result.returncode, 1, result.stderr[-2000:])
+        code, stderr, took, _ = self._run('SIGINT')
+        self.assertEqual(code, 1, stderr[-2000:])
         self.assertLess(took, 2 + 5)
-        self.assertIn('spin_forever', result.stderr)
+        self.assertIn('spin_forever', stderr)
+
+    def test_the_processes_the_server_started_are_killed_before_it_exits(self):
+        code, stderr, _, child = self._run('SIGTERM')
+        self.assertEqual(code, 1, stderr[-2000:])
+        if not _gone_within(child, 3):
+            os.kill(child, signal.SIGKILL)
+            self.fail(f"The server's child {child} outlived it.")
+
+    def test_a_second_sigterm_while_stopping_exits_at_once(self):
+        process = self._start('20', 'SIGTERM')
+        child = int(self._line(process, 'child').split()[1])
+        self._line(process, 'shut down')
+        signalled = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        try:
+            process.wait(10)
+        except subprocess.TimeoutExpired:
+            self.fail('A second SIGTERM did not end the process.')
+        stderr = process.stderr.read()
+        self.assertLess(time.monotonic() - signalled, 3)
+        self.assertEqual(process.returncode, 1, stderr[-2000:])
+        self.assertIn('SIGTERM again', stderr)
+        self.assertIn('spin_forever', stderr)
+        self.assertTrue(_gone_within(child, 3), f"The server's child {child} outlived it.")
 
     def test_a_thread_that_holds_the_gil_is_cut_by_faulthandler_5_s_later(self):
-        result, took = self._run('SIGTERM', 'gil')
-        self.assertEqual(result.returncode, 1, result.stderr[-2000:])
+        code, stderr, took, child = self._run('SIGTERM', 'gil')
+        if _alive_pid(child):
+            # faulthandler cannot kill the children: the module says so.
+            os.kill(child, signal.SIGKILL)
+        self.assertEqual(code, 1, stderr[-2000:])
         self.assertLess(took, 2 + 5 + 5)
-        self.assertIn('Timeout', result.stderr)
-        self.assertIn('spin_forever', result.stderr)
+        self.assertIn('Timeout', stderr)
+        self.assertIn('spin_forever', stderr)
+
+
+def _gone_within(pid: int, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not _alive_pid(pid):
+            return True
+        time.sleep(0.1)
+    return not _alive_pid(pid)
+
+
+def _alive_pid(pid: int) -> bool:
+    try:
+        return _alive(psutil.Process(pid))
+    except psutil.NoSuchProcess:
+        return False

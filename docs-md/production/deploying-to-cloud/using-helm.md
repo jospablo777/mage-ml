@@ -149,6 +149,10 @@ extraVolumes:
 - **`nodeSelector`**, **`tolerations`**, **`affinity`**: control pod placement.
 - **`livenessProbe`** / **`readinessProbe`**: default to `/api/status` on the http port; customize or replace with `customLivenessProbe` / `customReadinessProbe`.
 - **`hpa`**: Horizontal Pod Autoscaler (commented out by default).
+- **Stopping**: set the pod's `terminationGracePeriodSeconds` to at least
+  `MAGE_SHUTDOWN_TIMEOUT_SECONDS` plus 10 (40 with the defaults); Kubernetes kills the server
+  30 s after SIGTERM by default, before a stuck shutdown prints its threads' stacks
+  ([Stopping the server](architecture.md#stopping-the-server)).
 
 ## Quick reference: common overrides
 

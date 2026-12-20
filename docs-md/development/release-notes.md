@@ -9,9 +9,13 @@
   answering nothing, until it was killed; its cause is still open (L-067). Python waits for
   every non-daemon thread at exit, so any thread that ignores the stop keeps the process
   alive. A server still running `MAGE_SHUTDOWN_TIMEOUT_SECONDS` (30 by default) after
-  SIGTERM or Ctrl-C now prints the names and stacks of its threads to stderr and exits with
-  1; faulthandler does the same 5 s later for a thread that holds the interpreter. `0` turns
-  it off (L-277).
+  SIGTERM or Ctrl-C, or sent the signal a second time, now prints the names and stacks of
+  its threads to stderr, kills the processes it started (the scheduler, kernels, workers) and
+  exits with 1; faulthandler prints the stacks 5 s later for a thread that holds the
+  interpreter. `0` turns it off. Docker kills a container 10 s after SIGTERM and Kubernetes
+  a pod after 30 s: give them at least the timeout plus 10 s (`--stop-timeout`,
+  `stop_grace_period`, `terminationGracePeriodSeconds`, systemd's `TimeoutStopSec`), as the
+  architecture page shows (L-277).
 
 ## MageML 0.9.6 (2026-12-19)
 
