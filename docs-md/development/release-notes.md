@@ -61,6 +61,13 @@
   first run; when that run failed or was cancelled, as when the instance running it was
   killed, the request starts a new run naming the first in `retry_of`, and the pipeline's
   blocks run again (L-284).
+- A server on a MySQL or MariaDB metadata database waits for it at its start. With
+  `mage-ml[mysql]`'s driver, a database that does not answer yet (as in Docker Compose)
+  raised a different kind of error than PostgreSQL's: the server printed it, skipped its
+  migrations and started without its database. It now waits up to
+  `MAGE_DATABASE_WAIT_SECONDS` as it does for PostgreSQL, and a refused login or an unknown
+  database stops the start at once. Queries that meet a dropped connection on these
+  databases are tried again as on the others (L-286).
 
 ## MageML 0.9.6 (2026-12-19)
 

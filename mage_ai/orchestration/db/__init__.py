@@ -358,17 +358,32 @@ def end_transaction() -> None:
         session.commit()
 
 
+def _retried(error: BaseException) -> bool:
+    """
+    The errors safe_db_query tries again. With mysql-connector-python (mage-ml[mysql]) a
+    dropped or refused connection is a DatabaseError, not an OperationalError, and was raised
+    at once (L-286): those pass by patience.unreachable's rule, as for block runs.
+    """
+    if isinstance(error, (
+        sqlalchemy.exc.OperationalError,
+        sqlalchemy.exc.PendingRollbackError,
+        sqlalchemy.exc.InternalError,
+    )):
+        return True
+    from mage_ai.orchestration.db.patience import unreachable
+
+    return isinstance(error, sqlalchemy.exc.DBAPIError) and unreachable(error)
+
+
 def safe_db_query(func):
     def func_with_rollback(*args, **kwargs):
         retry_count = 0
         while True:
             try:
                 return func(*args, **kwargs)
-            except (
-                sqlalchemy.exc.OperationalError,
-                sqlalchemy.exc.PendingRollbackError,
-                sqlalchemy.exc.InternalError,
-            ) as e:
+            except Exception as e:
+                if not _retried(e):
+                    raise
                 db_connection.session.rollback()
                 if retry_count >= DB_RETRY_COUNT:
                     raise e
@@ -384,11 +399,9 @@ def safe_db_query_async(func):
         while True:
             try:
                 return await func(*args, **kwargs)
-            except (
-                sqlalchemy.exc.OperationalError,
-                sqlalchemy.exc.PendingRollbackError,
-                sqlalchemy.exc.InternalError,
-            ) as e:
+            except Exception as e:
+                if not _retried(e):
+                    raise
                 db_connection.session.rollback()
                 if retry_count >= DB_RETRY_COUNT:
                     raise e

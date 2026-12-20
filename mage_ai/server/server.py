@@ -962,6 +962,20 @@ def open_browser(url: str) -> threading.Thread:
 
 # PostgreSQL's SQLSTATE for a refused login: no wait makes it pass.
 LOGIN_REFUSED = {'28P01', '28000'}
+# MySQL and MariaDB: access denied (1044, 1045) and an unknown database (1049).
+MYSQL_LOGIN_REFUSED = {1044, 1045, 1049}
+
+
+def _metadata_database_refused(error, reason: str) -> bool:
+    """A login or database the server refuses: waiting does not make it pass."""
+    cause = getattr(error, 'orig', None)
+    if getattr(cause, 'pgcode', None) in LOGIN_REFUSED or 'authentication failed' in reason:
+        return True
+    number = getattr(cause, 'errno', None)
+    if not isinstance(number, int) and getattr(cause, 'args', None):
+        number = cause.args[0]
+    return type(cause).__module__.startswith(('pymysql', 'MySQLdb', 'mysql')) and \
+        number in MYSQL_LOGIN_REFUSED
 
 
 def migrate_metadata_database() -> None:
@@ -972,10 +986,16 @@ def migrate_metadata_database() -> None:
     there yet (one started with MageML, in compose) is waited for up to
     MAGE_DATABASE_WAIT_SECONDS (60), then ends it. Other migration errors are printed, as
     before.
+
+    Which errors mean "not there yet" is patience.unreachable's rule, as for block runs: with
+    mysql-connector-python (mage-ml[mysql]) a refused connection is a DatabaseError, not an
+    OperationalError, and the server printed it and started without its database (L-286).
     """
     import time
 
-    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.exc import DBAPIError
+
+    from mage_ai.orchestration.db.patience import unreachable
 
     wait = float(os.getenv('MAGE_DATABASE_WAIT_SECONDS') or 60)
     started = time.monotonic()
@@ -983,12 +1003,15 @@ def migrate_metadata_database() -> None:
         try:
             database_manager.run_migrations()
             return
-        except OperationalError as error:
+        except DBAPIError as error:
             cause = getattr(error, 'orig', None)
             lines = str(cause if cause is not None else error).strip().splitlines()
             reason = lines[0] if lines else type(error).__name__
-            refused = getattr(cause, 'pgcode', None) in LOGIN_REFUSED or \
-                'authentication failed' in reason
+            refused = _metadata_database_refused(error, reason)
+            if not refused and not unreachable(error):
+                # A migration that fails on a database it reached: as before.
+                traceback.print_exc()
+                return
             if not refused and time.monotonic() - started < wait:
                 print(f'Waiting for the metadata database: {reason}', file=sys.stderr)
                 time.sleep(2)
