@@ -51,6 +51,9 @@ pub struct BlockRun {
     pub attempt: i64,
     /// What a failed block raised, kept for runs of `mage run` (I-1055).
     pub error: Option<String>,
+    /// The earlier attempt that had finished the block's code before it ran again
+    /// (`mage_ai/orchestration/repeats.py`).
+    pub ran_again_after_attempt: Option<i64>,
 }
 
 fn iso(time: Option<DateTime<Utc>>) -> Option<String> {
@@ -354,6 +357,7 @@ fn block_runs(connection: &mut Connection, run_id: i64) -> Result<Vec<BlockRun>,
             let get = |i: usize| row.get(i).cloned().flatten();
             let started = get(3).as_deref().and_then(parse_time);
             let completed = get(4).as_deref().and_then(parse_time);
+            let metrics = get(6).and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok());
             BlockRun {
                 id: get(0).and_then(|v| v.parse().ok()).unwrap_or_default(),
                 block: get(1),
@@ -362,9 +366,12 @@ fn block_runs(connection: &mut Connection, run_id: i64) -> Result<Vec<BlockRun>,
                 completed_at: iso(completed),
                 duration_seconds: seconds(started, completed),
                 attempt: get(5).and_then(|v| v.parse().ok()).unwrap_or(0),
-                error: get(6)
-                    .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+                error: metrics
+                    .as_ref()
                     .and_then(|m| m.get("error")?.as_str().map(str::to_string)),
+                ran_again_after_attempt: metrics
+                    .as_ref()
+                    .and_then(|m| m.get("ran_again_after_attempt")?.as_i64()),
             }
         })
         .collect())
@@ -525,8 +532,15 @@ pub fn show_text(row: &Run, blocks: &[BlockRun]) -> String {
     out.push('\n');
     out.push_str(&table(&headers, lines, 1));
     for block in blocks {
+        let name = block.block.as_deref().unwrap_or_default();
+        if let Some(earlier) = block.ran_again_after_attempt {
+            let _ = writeln!(
+                out,
+                "\n{name} ran again after attempt {earlier} had finished its code: what it \
+                 writes or sends outside MageML may be repeated."
+            );
+        }
         if let Some(error) = &block.error {
-            let name = block.block.as_deref().unwrap_or_default();
             let _ = write!(out, "\nError of {name}:\n");
             for line in error.lines() {
                 let _ = writeln!(out, "  {line}");
