@@ -77,3 +77,34 @@ class RunStartThroughLocksTest(DBTestCase):
             schedule_all()
         self.assertEqual(len(started), 1)
         self.assertEqual(loaded_again, [])
+
+
+def mysql_error(errno, message):
+    """As mysql-connector-python (mage-ml[mysql]) raises it and SQLAlchemy wraps it."""
+    from mysql.connector import errors
+
+    original = errors.get_mysql_exception(errno, message)
+    return sqlalchemy.exc.DBAPIError.instance('UPDATE pipeline_run', {}, original,
+                                              errors.Error)
+
+
+class RunStartOnMySQLTest(RunStartThroughLocksTest):
+    """
+    With mage-ml[mysql]'s driver a dropped connection is a DatabaseError, not an
+    OperationalError: the run start failed the run for good (L-291).
+    """
+
+    def test_a_run_whose_start_lost_the_mysql_connection_starts_on_a_later_pass(self):
+        error = mysql_error(2003, "Can't connect to MySQL server on 'db:3306' (111)")
+        with patch.object(PipelineScheduler, 'start', side_effect=error):
+            schedule_all()
+        self.assertEqual(self.the_run().status, PipelineRun.PipelineRunStatus.INITIAL)
+
+        schedule_all()
+        self.assertEqual(self.the_run().status, PipelineRun.PipelineRunStatus.RUNNING)
+
+    def test_a_mysql_error_waiting_cannot_fix_fails_the_run_at_once(self):
+        error = mysql_error(1054, "Unknown column 'attempt' in 'field list'")
+        with patch.object(PipelineScheduler, 'start', side_effect=error):
+            schedule_all()
+        self.assertEqual(self.the_run().status, PipelineRun.PipelineRunStatus.FAILED)

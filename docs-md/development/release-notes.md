@@ -68,6 +68,10 @@
   `MAGE_DATABASE_WAIT_SECONDS` as it does for PostgreSQL, and a refused login or an unknown
   database stops the start at once. Queries that meet a dropped connection on these
   databases are tried again as on the others (L-286).
+- A run whose start lost a MySQL or MariaDB connection waits for a later pass instead of
+  failing. With `mage-ml[mysql]`'s driver the error was of another kind than PostgreSQL's
+  and SQLite's, and the run was failed without running, as on those databases before
+  L-225 (L-291).
 - Security: a viewer can no longer run code. The editor's code socket asked whether the
   user may update the project, which viewers may (some of its settings), so a signed-in
   viewer could run any code on the server by sending a block's code without a pipeline.

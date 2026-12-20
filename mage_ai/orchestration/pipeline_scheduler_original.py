@@ -10,7 +10,6 @@ from typing import Any, Dict, Generator, List, Optional, Set, Tuple
 import pytz
 from dateutil.relativedelta import relativedelta
 from sqlalchemy import desc, func, update
-from sqlalchemy.exc import OperationalError
 
 from mage_ai.data_integrations.utils.scheduler import (
     clear_source_output_files,
@@ -61,6 +60,7 @@ from mage_ai.orchestration.db.patience import (
     clear_outage_note,
     outage_note,
     patient,
+    unreachable,
 )
 from mage_ai.orchestration.fusion import (
     fusion_enabled,
@@ -2899,9 +2899,11 @@ def _schedule_all():
                 PipelineScheduler(r).start()
                 START_FAILURES.pop(run_id, None)
             except Exception as error:
-                if isinstance(error, OperationalError):
+                if unreachable(error):
                     # A locked database (SQLite) or a dropped connection: the run never ran,
-                    # and failing it lost its load (L-225). It starts on a later pass.
+                    # and failing it lost its load (L-225). It starts on a later pass. With
+                    # mysql-connector-python a dropped connection is a DatabaseError, which
+                    # failed the run (L-291): patience.unreachable decides, as for block runs.
                     tries = START_FAILURES.get(run_id, 0) + 1
                     START_FAILURES[run_id] = tries
                     if tries < START_DATABASE_ERRORS:
