@@ -17,6 +17,10 @@
   `stop_grace_period`, `terminationGracePeriodSeconds`, systemd's `TimeoutStopSec`), as the
   architecture page shows. Workspaces MageML creates on Kubernetes now get the timeout plus
   10 s from their container's environment, where they had 10 s (L-277).
+- A Kubernetes workspace can be created from a server that does not run in a pod. Such a
+  server takes the workspace image from `MAGE_CONTAINER_IMAGE`, but creating the workspace
+  then read the labels of the server's own pod, which it does not have, and failed with
+  `'NoneType' object has no attribute 'metadata'` (L-279).
 
 ## MageML 0.9.6 (2026-12-19)
 

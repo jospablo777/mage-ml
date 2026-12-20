@@ -255,3 +255,19 @@ def wrong_function_name(config):
                     )
                 spec = self.stateful_set(config)['spec']['template']['spec']
                 self.assertEqual(spec['terminationGracePeriodSeconds'], seconds)
+
+    def test_a_workspace_from_a_server_outside_a_pod_takes_the_image_from_the_environment(self):
+        """
+        L-279: outside a pod (no pod to read) the workspace image comes from the environment,
+        but creating the workspace then read the missing pod's labels and failed.
+        """
+        from mage_ai.cluster_manager.config import KubernetesWorkspaceConfig
+
+        self.workload_manager.pod_config = None
+        with patch.dict(os.environ, {MAGE_CONTAINER_IMAGE_ENV_VAR: 'registry/mage:2'}):
+            self.workload_manager.create_workload('ws', KubernetesWorkspaceConfig())
+
+        stateful_set = self.mock_apps_client.create_namespaced_stateful_set.call_args[0][1]
+        template = stateful_set['spec']['template']
+        self.assertEqual(template['metadata']['labels'], {'app': 'ws'})
+        self.assertEqual(template['spec']['containers'][0]['image'], 'registry/mage:2')
