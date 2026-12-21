@@ -169,8 +169,9 @@ def docs_links() -> bool:
 
 def services_of(folder: str) -> str:
     """The compose services a test folder needs: the service of the same name, or else the
-    services of the CI group that runs the folder (it printed `?` there), and toxiproxy for
-    its network cuts. `?` only when neither names it."""
+    services of the CI group that runs the folder (it printed `?` there), then each service
+    whose settings fixture (`postgres_settings`) its tests take, and toxiproxy for its
+    network cuts. `?` only when none names it."""
     import yaml
 
     compose = (ROOT / 'integration_tests' / 'compose.yaml').read_text(encoding='utf-8')
@@ -194,6 +195,16 @@ def services_of(folder: str) -> str:
         )
         named = [n for n in wanted if n.replace('-', '_') in code or n in code]
         wanted = named or wanted or ['?']
+    # A folder named for one service whose tests use another's database (a ClickHouse
+    # source syncing into PostgreSQL) skipped those tests without it.
+    code = ' '.join(
+        path.read_text(encoding='utf-8', errors='replace')
+        for path in (ROOT / 'integration_tests' / folder).rglob('*.py')
+    )
+    wanted += [n for n in sorted(names - set(wanted))
+               if re.search(rf'\b{re.escape(n.replace("-", "_"))}_settings\b', code)]
+    if wanted[1:] and wanted[0] == '?':
+        wanted.remove('?')
     if (ROOT / 'integration_tests' / folder / 'test_network_cut.py').exists() and \
             'toxiproxy' not in wanted:
         wanted.append('toxiproxy')
