@@ -201,6 +201,55 @@ class ProcessQueueRaceTests(TestCase):
         start.assert_called_once()
 
 
+class ExitedPool:
+    """A worker pool process that has exited with `exitcode`."""
+
+    def __init__(self, exitcode):
+        self.exitcode = exitcode
+
+    def is_alive(self):
+        return False
+
+
+class WorkerPoolRestartTests(TestCase):
+    """
+    A worker pool that died before it took a job (its database emptied under a test run)
+    was started again at every check, every two seconds, for good (OBS-1). It now waits
+    longer after each exit with an error, and says so.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.queue = ProcessQueue(queue_config=QueueConfig.load(config=dict(concurrency=1)))
+
+    def checks(self, exitcode, seconds):
+        starts = []
+
+        def start(queue):
+            starts.append(time.monotonic())
+            queue.worker_pool_proc = ExitedPool(exitcode)
+
+        with patch.object(self.queue.queue, 'empty', return_value=False), \
+                patch.object(ProcessQueue, 'start_worker_pool', start), \
+                patch.object(ProcessQueue, '_print') as printed:
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                self.queue.clean_up_jobs()
+                time.sleep(0.05)
+        return starts, ' '.join(str(c) for c in printed.call_args_list)
+
+    def test_a_pool_that_exits_with_an_error_is_started_again_less_often(self):
+        starts, printed = self.checks(exitcode=3, seconds=1.5)
+        # The first start, then none until two seconds after the exit.
+        self.assertEqual(len(starts), 1, starts)
+        self.assertIn('exited with code 3', printed)
+        self.assertIn('starts again in 2 s', printed)
+
+    def test_a_pool_that_ended_idle_starts_at_once_for_waiting_jobs(self):
+        starts, _ = self.checks(exitcode=0, seconds=0.5)
+        self.assertGreater(len(starts), 1)
+
+
 class FakeRedis:
     def __init__(self):
         self.values = {}

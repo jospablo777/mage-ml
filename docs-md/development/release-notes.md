@@ -38,6 +38,10 @@
   server, the scheduler, the commands that migrate and `mage run` now stop with "The
   metadata database was upgraded by a newer MageML" and what to do: start the newer
   version, or restore the backup taken before the upgrade (L-298).
+- A worker pool that exits with an error is started again after 2, 4, 8 seconds and so on,
+  up to 5 minutes, and each exit is logged with its code. A pool that died before it took
+  a job was started again at every scheduler check, every two seconds, for good, and the
+  job never ran (L-299).
 
 ## MageML 0.9.8 (2026-12-20)
 

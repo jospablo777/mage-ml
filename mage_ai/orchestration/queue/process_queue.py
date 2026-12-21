@@ -40,6 +40,10 @@ SWEEP_SECONDS = 300
 POOL_IDLE_CHECKS = 5
 # Seconds a queued job counts as present while the queue looks empty.
 QUEUED_GRACE_SECONDS = 60
+# The longest wait before a worker pool that exited with an error starts again. It was
+# started again at every check, every two seconds, for good, when it died before it took a
+# job (OBS-1); the wait doubles from two seconds after each such exit in a row.
+POOL_RESTART_MAX_SECONDS = 300
 
 
 class JobStatus(StrEnum):
@@ -99,6 +103,10 @@ class ProcessQueue(Queue):
         self.redis_namespace = redis_namespace()
 
         self.worker_pool_proc = None
+        # Worker pool exits with an error in a row, and when the pool may start again.
+        self.pool_failures = 0
+        self.pool_restart_at = 0.0
+        self._failure_counted = None
         # When each job was enqueued, in this process.
         self.queued_at = {}
         self.last_sweep = None
@@ -120,7 +128,8 @@ class ProcessQueue(Queue):
                     self.kill_job(job_id)
         # The worker pool exits when it finds the queue empty. A job put while it was
         # exiting waited until the next enqueue started a pool.
-        if not self.queue.empty() and not self.is_worker_pool_alive():
+        if not self.queue.empty() and not self.is_worker_pool_alive() and \
+                self._pool_may_start():
             self.start_worker_pool()
         if self.redis_client and (
             self.last_sweep is None or time.monotonic() - self.last_sweep >= SWEEP_SECONDS
@@ -168,7 +177,7 @@ class ProcessQueue(Queue):
         self.job_dict[job_id] = JobStatus.QUEUED
         self.queued_at[job_id] = time.monotonic()
         self.queue.put([job_id, target, args, kwargs])
-        if not self.is_worker_pool_alive():
+        if not self.is_worker_pool_alive() and self._pool_may_start():
             self.start_worker_pool()
 
     def has_job(self, job_id: str, logger=None, logging_tags: Dict = None) -> bool:
@@ -240,6 +249,28 @@ class ProcessQueue(Queue):
                 _kill_process_tree(job)
         self.job_dict[job_id] = JobStatus.CANCELLED
         self.__unset_kill_job(job_id)
+
+    def _pool_may_start(self) -> bool:
+        """
+        Whether a dead worker pool may start again now. After it exited with an error it
+        waits 2, 4, 8 ... seconds (up to POOL_RESTART_MAX_SECONDS) and each exit is printed
+        with its code; after an exit without one (an idle pool) it starts at once.
+        """
+        process = self.worker_pool_proc
+        exitcode = getattr(process, 'exitcode', None)
+        if process is None or not exitcode:
+            self.pool_failures = 0
+            return True
+        if self._failure_counted is not process:
+            self._failure_counted = process
+            self.pool_failures += 1
+            wait = min(2 ** self.pool_failures, POOL_RESTART_MAX_SECONDS)
+            self.pool_restart_at = time.monotonic() + wait
+            self._print(
+                f'The worker pool exited with code {exitcode} ({self.pool_failures} in a '
+                f'row); it starts again in {wait} s for the jobs waiting.'
+            )
+        return time.monotonic() >= self.pool_restart_at
 
     def start_worker_pool(self):
         """
