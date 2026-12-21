@@ -10,15 +10,6 @@
   ClickHouseHTTP made a `TinyLog` with times to the second), and a replace fills a staging table and swaps
   it in with `EXCHANGE TABLES`, so a write that fails leaves the table as it was (CH-G1).
 
-### Changes
-
-- A new owner gets the password `admin` again wherever the server listens, as before 0.9.8,
-  unless `DEFAULT_OWNER_PASSWORD` names another. 0.9.8 gave the owner of a server others can
-  reach (a container, `--host 0.0.0.0`) a random password, kept in
-  `secrets/initial_owner_password`. An owner made then keeps its password. An owner still on
-  `admin` is logged at every start, as an error on a server others can reach: change it in
-  **Settings > Workspace > Users** before the server is on a network.
-
 ### Fixes
 
 - MySQL into PostgreSQL: a `bigint unsigned` column holds values up to
@@ -51,6 +42,19 @@
   up to 5 minutes, and each exit is logged with its code. A pool that died before it took
   a job was started again at every scheduler check, every two seconds, for good, and the
   job never ran (L-299).
+
+## MageML 0.9.8.1 (2026-12-21)
+
+0.9.8 with one change. No schema migration.
+
+### Changes
+
+- A new owner gets the password `admin` again wherever the server listens, as before 0.9.8,
+  unless `DEFAULT_OWNER_PASSWORD` names another. 0.9.8 gave the owner of a server others can
+  reach (a container, `--host 0.0.0.0`) a random password, kept in
+  `secrets/initial_owner_password`. An owner made then keeps its password. An owner still on
+  `admin` is logged at every start, as an error on a server others can reach: change it in
+  **Settings > Workspace > Users** before the server is on a network.
 
 ## MageML 0.9.8 (2026-12-20)
 
