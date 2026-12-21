@@ -1,6 +1,12 @@
 # Release notes
 
-## MageML 0.9.8 (unreleased)
+## MageML 0.9.8 (2026-12-20)
+
+A security fix for 0.9.7 and ClickHouse work: a server in a container made its owner with
+the password `admin`, which 0.9.7 said it no longer did. ClickHouse becomes a data
+integration source on the engine, its loads and exports go through Arrow, exports replace
+tables atomically and write rows by key, and R blocks connect to it. No schema migration.
+Upgrading from 0.9.7: change an owner password a container left on `admin`.
 
 ### New
 
