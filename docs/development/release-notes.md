@@ -14,6 +14,12 @@
 
 ### Fixes
 
+- Security: a server in a container makes its owner with a random password, as 0.9.7's notes
+  said (L-290). It did not: the server replaced the address it listens on ('', every
+  interface) with `localhost` for the URL it prints, before it made the owner, so the owner
+  got `admin` in every container. A server started with `--host 0.0.0.0` was not affected.
+  An owner made by 0.9.7 in a container still has `admin`: change it (L-295).
+
 - A secret that is stored but cannot be read says why. Restored without the data folder's
   `secrets/` folder, or with another one, every secret read as missing ("Could not find
   secret value") and the block failed later on a refused login or an empty value. The

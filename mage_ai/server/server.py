@@ -802,8 +802,10 @@ async def main(
         app.listen(port, address=host)
     logger.info(reach_message(host, port))
 
-    host = host or 'localhost'
-    url = f'http://{host}:{port}'
+    # The URL names localhost for every interface; `host` stays what the server listens on,
+    # which the owner's password depends on: replaced here, a server on every interface
+    # made its owner with "admin" as one on this machine only does (L-295).
+    url = f'http://{host or "localhost"}:{port}'
     if update_routes:
         url = f'{url}/{ROUTES_BASE_PATH}'
 
