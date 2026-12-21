@@ -300,7 +300,8 @@ class ReportsTest(unittest.TestCase):
                 mock.patch('mage_ai.services.email.email.send_email',
                            side_effect=OSError('connection refused')):
             record = reports.render(self.repo, 'daily')
-        self.assertEqual(record['status'], 'succeeded')
+        # The render's error with it: this render failed once in CI (3.12) without a reason.
+        self.assertEqual(record['status'], 'succeeded', record.get('error'))
         self.assertEqual(record['email'], 'not sent: connection refused')
         self.assertEqual(reports.renders(self.repo, 'daily')[0]['email'],
                          'not sent: connection refused')
