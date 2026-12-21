@@ -193,3 +193,143 @@ test_that("read_sql reads ClickHouse", {
   )
   expect_identical(as.integer(rows$n), 0:2)
 })
+
+# The ClickHouse of the integration tests as the default profile, for the
+# calling test, which is skipped when it is not there.
+use_test_clickhouse <- function(env = parent.frame()) {
+  testthat::skip_if_not_installed("ClickHouseHTTP")
+  host <- Sys.getenv("MAGE_TEST_CLICKHOUSE_HOST")
+  testthat::skip_if(!nzchar(host), "ClickHouse is not configured")
+  skip_if_no_clickhouse(host)
+  state$io_config <- list(default = list(
+    CLICKHOUSE_HOST = host,
+    CLICKHOUSE_PORT = Sys.getenv("MAGE_TEST_CLICKHOUSE_PORT", "8123"),
+    CLICKHOUSE_USERNAME = Sys.getenv("MAGE_TEST_CLICKHOUSE_USER"),
+    CLICKHOUSE_PASSWORD = Sys.getenv("MAGE_TEST_CLICKHOUSE_PASSWORD"),
+    CLICKHOUSE_DATABASE = "default"
+  ))
+  withr::defer(state$io_config <- NULL, envir = env)
+  connection <- db_connect("clickhouse")
+  withr::defer(DBI::dbDisconnect(connection), envir = env)
+  connection
+}
+
+clickhouse_table_name <- function() {
+  paste0("mageml_r_", Sys.getpid(), "_", as.integer(stats::runif(1, 0, 1e9)))
+}
+
+test_that("write_table creates a ClickHouse MergeTree table with exact types", {
+  connection <- use_test_clickhouse()
+  table <- clickhouse_table_name()
+  withr::defer(DBI::dbExecute(connection, paste("DROP TABLE IF EXISTS", table)))
+  at <- as.POSIXct("2026-12-20 10:00:00.123456", tz = "UTC")
+  df <- tibble::tibble(
+    id = 1:2,
+    amount = c(1.5, NA),
+    note = c("a", NA),
+    day = as.Date(c("1900-01-01", "2026-12-20")),
+    at = c(at, at + 1),
+    flag = c(TRUE, FALSE),
+    tags = list(list(a = 1), list(b = 2))
+  )
+  expect_equal(write_table(df, table, database = "clickhouse"), 2L)
+  engine <- DBI::dbGetQuery(
+    connection,
+    sprintf("SELECT engine FROM system.tables WHERE name = '%s'", table)
+  )
+  expect_identical(engine$engine, "MergeTree")
+  types <- DBI::dbGetQuery(
+    connection,
+    sprintf(
+      "SELECT name, type FROM system.columns WHERE table = '%s'
+       ORDER BY position",
+      table
+    )
+  )
+  expect_identical(
+    types$type,
+    c(
+      "Int32", "Nullable(Float64)", "Nullable(String)", "Date32",
+      "DateTime64(6, 'UTC')", "Bool", "String"
+    )
+  )
+  rows <- DBI::dbGetQuery(
+    connection,
+    sprintf(
+      "SELECT id, amount, note, toString(day) AS day,
+              toString(at) AS at, flag, tags
+       FROM %s ORDER BY id",
+      table
+    )
+  )
+  expect_identical(rows$day, c("1900-01-01", "2026-12-20"))
+  expect_identical(
+    rows$at,
+    c("2026-12-20 10:00:00.123456", "2026-12-20 10:00:01.123456")
+  )
+  expect_identical(rows$note, c("a", NA))
+  expect_identical(rows$tags, c("{\"a\":1}", "{\"b\":2}"))
+})
+
+test_that("write_table replaces ClickHouse rows and keeps the table", {
+  connection <- use_test_clickhouse()
+  table <- clickhouse_table_name()
+  withr::defer(DBI::dbExecute(connection, paste("DROP TABLE IF EXISTS", table)))
+  DBI::dbExecute(
+    connection,
+    paste(
+      "CREATE TABLE", table,
+      "(id UInt32, amount Decimal(18, 2)) ENGINE = MergeTree ORDER BY id"
+    )
+  )
+  DBI::dbExecute(connection, paste("INSERT INTO", table, "VALUES (1, 1.10)"))
+  write_table(tibble::tibble(id = 2:3, amount = c(2.5, 3)), table,
+              database = "clickhouse")
+  rows <- DBI::dbGetQuery(
+    connection,
+    paste(
+      "SELECT id, toString(amount) AS text, toTypeName(amount) AS type",
+      "FROM", table, "ORDER BY id"
+    )
+  )
+  expect_identical(as.integer(rows$id), 2:3)
+  expect_identical(rows$text, c("2.5", "3"))
+  expect_identical(unique(rows$type), "Decimal(18, 2)")
+  definition <- DBI::dbGetQuery(
+    connection,
+    sprintf(
+      "SELECT sorting_key FROM system.tables WHERE name = '%s'", table
+    )
+  )
+  expect_identical(definition$sorting_key, "id")
+
+  # A replace that fails leaves the rows and no staging table.
+  expect_error(write_table(
+    tibble::tibble(id = "not a number", amount = 1),
+    table,
+    database = "clickhouse"
+  ))
+  after <- DBI::dbGetQuery(connection, paste("SELECT id FROM", table))
+  expect_identical(sort(as.integer(after$id)), 2:3)
+  left <- DBI::dbGetQuery(
+    connection,
+    sprintf(
+      "SELECT name FROM system.tables WHERE name LIKE '%s__mage%%'", table
+    )
+  )
+  expect_identical(nrow(left), 0L)
+
+  write_table(tibble::tibble(id = 4L, amount = 4), table,
+              database = "clickhouse", if_exists = "append")
+  expect_equal(
+    as.numeric(
+      DBI::dbGetQuery(connection, paste("SELECT count() AS n FROM", table))$n
+    ),
+    3
+  )
+  expect_error(
+    write_table(tibble::tibble(id = 5L, amount = 5), table,
+                database = "clickhouse", if_exists = "fail"),
+    "exists"
+  )
+})

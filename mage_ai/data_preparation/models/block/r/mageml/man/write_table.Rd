@@ -7,7 +7,7 @@
 write_table(
   df,
   table,
-  database = c("postgres", "mysql", "duckdb", "redshift"),
+  database = c("postgres", "mysql", "duckdb", "redshift", "clickhouse"),
   profile = "default",
   schema = NULL,
   if_exists = c("replace", "append", "fail"),
@@ -19,14 +19,15 @@ write_table(
 
 \item{table}{The name of the table.}
 
-\item{database}{\code{"postgres"}, \code{"mysql"}, \code{"duckdb"} or \code{"redshift"}. For
-ClickHouse, write with \code{db_connect("clickhouse")} and DBI.}
+\item{database}{\code{"postgres"}, \code{"mysql"}, \code{"duckdb"}, \code{"redshift"} or
+\code{"clickhouse"}.}
 
 \item{profile}{The name of the profile in \code{io_config.yaml}. Write it as
 text in the block, so that Mage passes its settings.}
 
 \item{schema}{The schema of the table. Defaults to the connection's: the
-profile's \code{POSTGRES_SCHEMA}, \code{REDSHIFT_SCHEMA} or \code{DUCKDB_SCHEMA}.}
+profile's \code{POSTGRES_SCHEMA}, \code{REDSHIFT_SCHEMA} or \code{DUCKDB_SCHEMA}. For
+ClickHouse, the database, by default the profile's \code{CLICKHOUSE_DATABASE}.}
 
 \item{if_exists}{What to do when the table exists: \code{"replace"} its rows,
 \code{"append"} to it or \code{"fail"}. Replace deletes the rows and inserts the
@@ -44,6 +45,14 @@ Connects with \code{\link[=db_connect]{db_connect()}}, writes the data frame wit
 \code{\link[DBI:dbWriteTable]{DBI::dbWriteTable()}} and disconnects. List columns are written as JSON
 text. Dates and date-times are written as ISO 8601 text that Mage formats,
 to keep every microsecond and the years before 1000.
+}
+\details{
+ClickHouse has no transactions. Its tables are written through Arrow, and a
+table \code{write_table()} creates is a \code{MergeTree} with exact types: dates as
+\code{Date32}, date-times as \code{DateTime64(6)} with their zone, \code{Nullable} where a
+value is missing, list columns as JSON text. A replace fills a staging table
+and swaps it in with \verb{EXCHANGE TABLES}, so readers see the old rows or the
+new ones, and a write that fails leaves the table as it was.
 }
 \examples{
 \dontrun{

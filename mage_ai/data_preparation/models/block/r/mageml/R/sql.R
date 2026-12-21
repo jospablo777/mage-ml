@@ -131,13 +131,21 @@ sql_values <- function(df, database) {
 #' text. Dates and date-times are written as ISO 8601 text that Mage formats,
 #' to keep every microsecond and the years before 1000.
 #'
+#' ClickHouse has no transactions. Its tables are written through Arrow, and a
+#' table `write_table()` creates is a `MergeTree` with exact types: dates as
+#' `Date32`, date-times as `DateTime64(6)` with their zone, `Nullable` where a
+#' value is missing, list columns as JSON text. A replace fills a staging table
+#' and swaps it in with `EXCHANGE TABLES`, so readers see the old rows or the
+#' new ones, and a write that fails leaves the table as it was.
+#'
 #' @inheritParams db_connect
-#' @param database `"postgres"`, `"mysql"`, `"duckdb"` or `"redshift"`. For
-#'   ClickHouse, write with `db_connect("clickhouse")` and DBI.
+#' @param database `"postgres"`, `"mysql"`, `"duckdb"`, `"redshift"` or
+#'   `"clickhouse"`.
 #' @param df A data frame.
 #' @param table The name of the table.
 #' @param schema The schema of the table. Defaults to the connection's: the
-#'   profile's `POSTGRES_SCHEMA`, `REDSHIFT_SCHEMA` or `DUCKDB_SCHEMA`.
+#'   profile's `POSTGRES_SCHEMA`, `REDSHIFT_SCHEMA` or `DUCKDB_SCHEMA`. For
+#'   ClickHouse, the database, by default the profile's `CLICKHOUSE_DATABASE`.
 #' @param if_exists What to do when the table exists: `"replace"` its rows,
 #'   `"append"` to it or `"fail"`. Replace deletes the rows and inserts the
 #'   data frame's in one transaction, keeping the table, its column types,
@@ -155,13 +163,19 @@ sql_values <- function(df, database) {
 #' }
 write_table <- function(df,
                         table,
-                        database = c("postgres", "mysql", "duckdb", "redshift"),
+                        database = c("postgres", "mysql", "duckdb", "redshift",
+                                     "clickhouse"),
                         profile = "default",
                         schema = NULL,
                         if_exists = c("replace", "append", "fail"),
                         drop_table = FALSE) {
   database <- match.arg(database)
   if_exists <- match.arg(if_exists)
+  if (database == "clickhouse") {
+    return(write_clickhouse_table(
+      df, table, profile, schema, if_exists, drop_table
+    ))
+  }
   require_packages("blob")
   prepared <- sql_values(df, database)
   connection <- db_connect(database, profile = profile)
@@ -202,4 +216,140 @@ write_table <- function(df,
     field.types = field_types
   )
   invisible(nrow(prepared$df))
+}
+
+#' ClickHouse types of a data frame's columns
+#'
+#' The types of the tables [write_table()] creates: date-times keep their
+#' microseconds and zone (a naive one is UTC), dates reach before 1970
+#' (`Date32`), and a column with a missing value is `Nullable`.
+#'
+#' @param df A data frame, as `clickhouse_values()` returns it.
+#' @return A named character vector.
+#' @noRd
+clickhouse_types <- function(df) {
+  vapply(df, function(x) {
+    type <- if (inherits(x, "POSIXt")) {
+      zone <- if (is_naive(x)) "UTC" else attr(x, "tzone")[[1]]
+      sprintf("DateTime64(6, '%s')", zone)
+    } else if (inherits(x, "Date")) {
+      "Date32"
+    } else if (inherits(x, "integer64")) {
+      "Int64"
+    } else if (is.logical(x)) {
+      "Bool"
+    } else if (is.integer(x)) {
+      "Int32"
+    } else if (is.numeric(x)) {
+      "Float64"
+    } else {
+      "String"
+    }
+    if (anyNA(x)) sprintf("Nullable(%s)", type) else type
+  }, character(1))
+}
+
+#' A data frame as ClickHouse reads it through Arrow
+#'
+#' Factors become text and list columns JSON text; other columns cross as
+#' they are, dates and date-times with their microseconds.
+#'
+#' @param df A data frame.
+#' @return A data frame.
+#' @noRd
+clickhouse_values <- function(df) {
+  df <- as.data.frame(df, stringsAsFactors = FALSE, optional = TRUE)
+  for (column in names(df)) {
+    x <- df[[column]]
+    if (is.factor(x)) {
+      df[[column]] <- as.character(x)
+    } else if (inherits(x, "POSIXt")) {
+      df[[column]] <- as.POSIXct(x)
+    } else if (is.list(x) && !inherits(x, c("blob", "arrow_binary"))) {
+      df[[column]] <- to_json_text(x)
+    }
+  }
+  df
+}
+
+#' Write a data frame to a ClickHouse table
+#'
+#' [write_table()] for ClickHouse: a new table is created from the data
+#' frame's types, and a replace goes through a staging table that is swapped
+#' in at once (`EXCHANGE TABLES`), as Python's export does.
+#'
+#' @inheritParams write_table
+#' @return The number of rows written, invisibly.
+#' @noRd
+write_clickhouse_table <- function(df, table, profile, schema, if_exists,
+                                   drop_table) {
+  df <- clickhouse_values(df)
+  connection <- db_connect("clickhouse", profile = profile)
+  on.exit(DBI::dbDisconnect(connection))
+  database <- if (is.null(schema)) NA else schema
+  quoted <- function(name) {
+    paste(DBI::dbQuoteIdentifier(connection, c(schema, name)), collapse = ".")
+  }
+  insert <- function(name) {
+    DBI::dbAppendTable(connection, name, df, database = database)
+  }
+  create <- function(name) {
+    types <- clickhouse_types(df)
+    columns <- paste(
+      DBI::dbQuoteIdentifier(connection, names(types)), types,
+      collapse = ", "
+    )
+    DBI::dbExecute(connection, sprintf(
+      "CREATE TABLE %s (%s) ENGINE = MergeTree ORDER BY tuple()",
+      quoted(name), columns
+    ))
+  }
+  exists <- nrow(DBI::dbGetQuery(connection, sprintf(
+    "SELECT 1 FROM system.tables WHERE database = %s AND name = %s",
+    if (is.null(schema)) {
+      "currentDatabase()"
+    } else {
+      DBI::dbQuoteString(connection, schema)
+    },
+    DBI::dbQuoteString(connection, table)
+  ))) > 0
+  if (if_exists == "fail" && exists) {
+    stop(sprintf("The table %s exists.", table), call. = FALSE)
+  }
+  if (!exists) {
+    create(table)
+    insert(table)
+    return(invisible(nrow(df)))
+  }
+  if (if_exists == "append") {
+    insert(table)
+    return(invisible(nrow(df)))
+  }
+  # A name of its own per write, without touching the session's random seed.
+  staging <- paste0(
+    table, "__mage_replace_", Sys.getpid(), "_",
+    gsub("[^0-9]", "", format(Sys.time(), "%H%M%OS6"))
+  )
+  tryCatch(
+    {
+      if (drop_table) {
+        create(staging)
+      } else {
+        # The table's own columns, engine and sorting key.
+        DBI::dbExecute(connection, sprintf(
+          "CREATE TABLE %s AS %s", quoted(staging), quoted(table)
+        ))
+      }
+      insert(staging)
+      DBI::dbExecute(connection, sprintf(
+        "EXCHANGE TABLES %s AND %s", quoted(staging), quoted(table)
+      ))
+    },
+    error = function(error) {
+      DBI::dbExecute(connection, paste("DROP TABLE IF EXISTS", quoted(staging)))
+      stop(error)
+    }
+  )
+  DBI::dbExecute(connection, paste("DROP TABLE IF EXISTS", quoted(staging)))
+  invisible(nrow(df))
 }

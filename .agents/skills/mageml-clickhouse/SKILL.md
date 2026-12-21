@@ -60,7 +60,7 @@ and upserts then converge (query with `FINAL` when you need the merged view now)
 | --- | --- | --- |
 | SQL block | `data_provider: clickhouse` | The block's table |
 | Python | `ClickHouse.with_config(config).load(query)` | `.export(df, ..., if_exists=..., overwrite_types={...})` |
-| R | `mageml::read_sql(sql, database = "clickhouse")`, or `db_connect("clickhouse")` and DBI | `DBI::dbExecute` / `DBI::dbAppendTable` on a table you created (`rv add ClickHouseHTTP`) |
+| R | `mageml::read_sql(sql, database = "clickhouse")`, or `db_connect("clickhouse")` and DBI | `mageml::write_table(df, "t", database = "clickhouse")`: a MergeTree with exact types, replace swapped in atomically (`rv add ClickHouseHTTP`) |
 | Rust | `ClickHouse::connect()?.query(sql)?` (feature `clickhouse`), rows in Arrow | `.write(&frame, "table", WritePolicy::Append)?` |
 
 Rust reads integers (UInt64 included), decimals up to 38 digits, `DateTime64` with its zone,

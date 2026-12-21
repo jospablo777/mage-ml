@@ -2,6 +2,14 @@
 
 ## MageML 0.9.9 (unreleased)
 
+### New
+
+- R blocks write to ClickHouse: `write_table(df, "orders", database = "clickhouse")`. The
+  rows go as Arrow; a table it creates is a `MergeTree` with exact types (`Date32`,
+  `DateTime64(6)` with the column's zone, `Nullable` where a value is missing; ClickHouseHTTP
+  made a `TinyLog` with times to the second), and a replace fills a staging table and swaps
+  it in with `EXCHANGE TABLES`, so a write that fails leaves the table as it was (CH-G1).
+
 ### Fixes
 
 - MySQL into PostgreSQL: a `bigint unsigned` column holds values up to

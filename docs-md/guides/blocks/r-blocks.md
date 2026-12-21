@@ -253,8 +253,12 @@ help pages are in R, such as `?mageml::write_table`.
 | `read_s3(uri, profile, format)`, `write_s3(df, uri, profile, format)` | The same on S3, such as `s3://bucket/orders.parquet` |
 | `s3_filesystem(profile)` | An arrow S3 file system with a profile's AWS settings |
 
-`database` is `"postgres"` (needs RPostgres), `"mysql"` (RMariaDB), `"duckdb"` (duckdb) or
-`"redshift"` (RPostgres). Redshift connects with the profile's temporary credentials
+`database` is `"postgres"` (needs RPostgres), `"mysql"` (RMariaDB), `"duckdb"` (duckdb),
+`"redshift"` (RPostgres) or `"clickhouse"` (ClickHouseHTTP, over the HTTP port). ClickHouse
+has no transactions: `write_table` sends the rows as Arrow, creates a `MergeTree` with exact
+types (`Date32`, `DateTime64(6)` with the column's zone, `Nullable` where a value is missing),
+and replaces a table's rows through a staging table it swaps in with `EXCHANGE TABLES`, so a
+write that fails leaves the table as it was. Redshift connects with the profile's temporary credentials
 (`REDSHIFT_TEMP_CRED_USER`, `REDSHIFT_TEMP_CRED_PASSWORD`) and uses `REDSHIFT_SCHEMA` as its
 search path; IAM credentials (`REDSHIFT_CLUSTER_ID`) work in Python blocks only. Writing to
 Redshift inserts rows in batches: for millions of rows, write a file to S3 and load it with
