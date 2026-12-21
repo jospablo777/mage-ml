@@ -353,6 +353,10 @@ def run(
         except NewerDatabase as error:
             print(f'[red]{_e(str(error))}[/red]')
             raise typer.Exit(code=1)
+        except Exception:
+            # A database it cannot open is checked by what uses it, as before: a run that
+            # does not need it still runs.
+            pass
         if pipeline_uuid not in Pipeline.get_all_pipelines(project_path):
             names = sorted(Pipeline.get_all_pipelines(project_path))
             print(

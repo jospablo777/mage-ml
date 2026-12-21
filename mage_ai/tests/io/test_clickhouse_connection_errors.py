@@ -59,3 +59,19 @@ class ConnectionErrorsTest(unittest.TestCase):
             ClickHouse(host='no-such-host.invalid', port=8123, username='u', password='p',
                        connect_timeout=5)
         self.assertIn('no-such-host.invalid is not a known host', str(caught.exception))
+
+
+class HintTest(unittest.TestCase):
+    def test_openssl_words_for_an_answer_that_is_not_tls(self):
+        from mage_ai.io.clickhouse import connection_hint
+
+        settings = dict(host='h', port=8123, interface='https')
+        for words in ("SSLError(1, '[SSL: WRONG_VERSION_NUMBER] wrong version number')",
+                      # OpenSSL 3 on Linux (CI's runners).
+                      "SSLError(1, '[SSL] record layer failure (_ssl.c:1011)')"):
+            with self.subTest(words=words):
+                self.assertIn('CLICKHOUSE_INTERFACE', connection_hint(words, settings))
+        # A certificate that fails its check is not this mistake.
+        self.assertIsNone(connection_hint(
+            "SSLError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed')",
+            settings))

@@ -2,7 +2,6 @@ import uuid
 from typing import Dict, List, Optional, Union
 
 import clickhouse_connect
-from clickhouse_connect.driver.exceptions import OperationalError
 from pandas import DataFrame, Series
 
 from mage_ai.io import clickhouse_types
@@ -39,7 +38,10 @@ def connection_hint(error: str, settings: Dict) -> Optional[str]:
     https = str(settings.get('interface') or '').lower() == 'https' or bool(
         settings.get('secure'))
     where = f'{host}:{port}' if port else host
-    if 'WRONG_VERSION_NUMBER' in error or 'wrong version number' in error:
+    # OpenSSL's words for an answer that is not TLS: macOS's and OpenSSL 3's on Linux.
+    if any(words in error for words in (
+            'WRONG_VERSION_NUMBER', 'wrong version number', 'record layer failure',
+            'packet length too long')):
         return (
             f'{where} answers plain HTTP, not HTTPS: set CLICKHOUSE_INTERFACE to http, or use '
             "the server's HTTPS port (8443 by default)"
@@ -86,11 +88,12 @@ class ClickHouse(BaseSQLDatabase):
         with self.printer.print_msg('Connecting to ClickHouse'):
             try:
                 self.client = clickhouse_connect.get_client(**kwargs)
-            except OperationalError as error:
+            except Exception as error:
+                # The same error with what to change before its text; any other as it is.
                 hint = connection_hint(str(error), kwargs)
                 if hint is None:
                     raise
-                raise OperationalError(f'{hint} ({error})') from error
+                raise type(error)(f'{hint} ({error})') from error
 
     @classmethod
     def with_config(cls, config: BaseConfigLoader) -> 'ClickHouse':
