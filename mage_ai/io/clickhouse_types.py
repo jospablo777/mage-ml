@@ -9,6 +9,7 @@ microseconds.
 """
 import datetime
 import decimal
+import ipaddress
 import json
 import math
 import uuid
@@ -98,6 +99,11 @@ def _object_type(values: List[Any]) -> str:
         return 'Date32'
     if all(isinstance(v, uuid.UUID) for v in present):
         return 'UUID'
+    # Addresses read from IPv4 and IPv6 columns; they were String columns of their text.
+    if all(isinstance(v, ipaddress.IPv4Address) for v in present):
+        return 'IPv4'
+    if all(isinstance(v, ipaddress.IPv6Address) for v in present):
+        return 'IPv6'
     if len(present) == len(values):
         # Lists and dicts with no null among them: ClickHouse arrays and maps cannot be
         # Nullable, so a column with a null stays JSON text (CH-B3).

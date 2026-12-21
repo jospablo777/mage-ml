@@ -28,6 +28,8 @@
   "SSL: WRONG_VERSION_NUMBER". The error now names the HTTP ports (8123, 8443 with HTTPS;
   9000 is the native protocol's, which MageML does not use), `CLICKHOUSE_INTERFACE` or
   `CLICKHOUSE_HOST`, with the driver's message after it (CH-6).
+- ClickHouse: `export()` creates `IPv4` and `IPv6` columns for addresses read from such
+  columns; they were `String` columns of their text (CH-2).
 - An older MageML stops on a metadata database a newer one upgraded. 0.9.6 started on a
   database 0.9.7 had migrated: the start printed alembic's "Can't locate revision" traceback
   and went on, and `mage run` ran pipelines, on a schema the older code did not know. The

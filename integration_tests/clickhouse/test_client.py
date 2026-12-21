@@ -204,6 +204,23 @@ def test_bytes_are_written_as_bytes(mage_clickhouse, ch):
     assert ch.query("SELECT count() FROM fixed_copy WHERE code = 'abc'").result_rows[0][0] == 1
 
 
+def test_ip_addresses_and_uuids_keep_their_types(mage_clickhouse, ch):
+    """IPv4 and IPv6 values read as ipaddress objects and exported became String columns of
+    their text (CH-2)."""
+    ch.command('DROP TABLE IF EXISTS addresses')
+    ch.command('CREATE TABLE addresses (id Int32, v4 IPv4, v6 IPv6, u UUID) '
+               'ENGINE = MergeTree ORDER BY id')
+    ch.command("INSERT INTO addresses VALUES (1, '10.0.0.1', '2001:db8::1', "
+               "'6f1c2b0e-8a8f-4c4e-9a2e-0f1d2c3b4a59'), (2, '192.168.1.20', '::1', "
+               "'00000000-0000-0000-0000-000000000001')")
+    frame = mage_clickhouse.load('SELECT * FROM addresses', verbose=False)
+    mage_clickhouse.export(frame, 'addresses_copy', if_exists='replace', verbose=False)
+    types = column_types(ch, 'addresses_copy')
+    assert (types['v4'], types['v6'], types['u']) == (
+        'Nullable(IPv4)', 'Nullable(IPv6)', 'Nullable(UUID)'), types
+    assert rows(ch, 'addresses_copy') == rows(ch, 'addresses')
+
+
 def test_a_replace_swaps_the_table_at_once_and_a_failed_one_changes_nothing(
     mage_clickhouse, ch,
 ):
