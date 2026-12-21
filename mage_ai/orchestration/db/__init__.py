@@ -29,7 +29,11 @@ DB_RETRY_COUNT = 2
 # Each pytest-xdist worker gets its own file, so parallel runs do not share migrations.
 # Absolute, as the dev database below: blocks run in the project folder (I-1061), and a
 # relative SQLite path opened another, empty database after the run changed folder.
-TEST_DB = os.path.abspath(f"test{os.getenv('PYTEST_XDIST_WORKER', '')}.db")
+# MAGE_TEST_DB names a run's own file: unit and integration tests started from the same
+# folder shared test.db, and one run's setup emptied the other's database.
+TEST_DB = os.path.abspath(
+    os.getenv('MAGE_TEST_DB') or f"test{os.getenv('PYTEST_XDIST_WORKER', '')}.db"
+)
 
 db_connection_url = os.getenv(DATABASE_CONNECTION_URL_ENV_VAR)
 db_kwargs = dict(

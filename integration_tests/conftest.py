@@ -11,6 +11,7 @@ import functools
 import json
 import os
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -18,6 +19,15 @@ from pathlib import Path
 # Mage uses a temporary test.db for its own metadata when ENV is test_mage. It has to be
 # set before mage_ai is imported.
 os.environ['ENV'] = 'test_mage'
+# A file of this run's own: unit tests started from the same folder use test.db there, and
+# one run's setup emptied the other's database (a block run then restarted its worker for
+# good). One folder per run (xdist workers inherit it), one file per worker; child
+# processes inherit the file.
+if not os.getenv('MAGE_INTEGRATION_DB_DIR'):
+    os.environ['MAGE_INTEGRATION_DB_DIR'] = tempfile.mkdtemp(prefix='mage_integration_db_')
+os.environ['MAGE_TEST_DB'] = os.path.join(
+    os.environ['MAGE_INTEGRATION_DB_DIR'], f"test{os.getenv('PYTEST_XDIST_WORKER', '')}.db",
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
