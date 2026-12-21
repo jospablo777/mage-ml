@@ -5,7 +5,6 @@ login or an empty value (L-294). The warning now says the secret is stored and w
 cannot be read.
 """
 import io
-import os
 import shutil
 import tempfile
 from contextlib import redirect_stdout
