@@ -44,6 +44,9 @@ pub struct Column {
     pub type_converted: String,
     pub item_type: Option<String>,
     pub item_type_converted: Option<String>,
+    /// An exact column's declared scale (`multipleOf` 10^-s), for writers that write a
+    /// number's text: the float 1.1 of a column of scale 2 is written 1.10.
+    pub scale: Option<u8>,
 }
 
 impl Column {
@@ -192,6 +195,10 @@ pub fn columns(schema: &PyValue, dialect: &dyn Dialect) -> Result<Vec<Column>, S
         if type_converted.is_empty() {
             type_converted = string_type.clone();
         }
+        let scale = match crate::pandas::exact_form(&settings) {
+            Some(crate::pandas::Exact::Decimal(scale)) => Some(scale),
+            _ => None,
+        };
         out.push(Column {
             name: name.clone(),
             settings,
@@ -199,6 +206,7 @@ pub fn columns(schema: &PyValue, dialect: &dyn Dialect) -> Result<Vec<Column>, S
             type_converted,
             item_type,
             item_type_converted,
+            scale,
         });
     }
     Ok(out)

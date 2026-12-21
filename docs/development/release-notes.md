@@ -1,5 +1,21 @@
 # Release notes
 
+## MageML 0.9.9 (unreleased)
+
+### Fixes
+
+- MySQL into PostgreSQL: a `bigint unsigned` column holds values up to
+  18446744073709551615, and the PostgreSQL destination made it `bigint`, so a sync with a
+  value past 9223372036854775807 failed with "value ... is out of range for type bigint".
+  Discovery now gives such a column its maximum, and the destination makes it
+  `numeric(20,0)` in a new table. A table made before keeps `bigint`: change its column for
+  larger values (L-296).
+- PostgreSQL destination: an exact column's values keep their scale. 1.10 from a
+  `numeric(18,2)` or ClickHouse `Decimal(18, 2)` column was stored as 1.1 in a `numeric`
+  column, the same number with another text, as the engine read it as a float. Values now
+  get the scale the stream's schema declares (`multipleOf`), with zeros only added (L-297).
+  Both fixes are in the engine, `mageml-engine` 0.2.11.
+
 ## MageML 0.9.8 (2026-12-20)
 
 A security fix for 0.9.7 and ClickHouse work: a server in a container made its owner with

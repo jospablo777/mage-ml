@@ -22,15 +22,15 @@ from integration_tests.mysql.test_integrations import (
 from integration_tests.singer_expected import (
     expected,
     lines_digest,
-    without_exact_numbers,
+    without_intended_differences,
 )
 
 
 def discover(mysql_settings, mysql_database, tmp_path):
     """The engine's catalog as the recordings' catalogs were: without the exact-number
-    format, which discovery adds on purpose (L-206)."""
+    format (L-206) and a bigint unsigned's maximum (L-296), which discovery adds on purpose."""
     config, catalog = test_integrations.discover(mysql_settings, mysql_database, tmp_path)
-    return config, without_exact_numbers(catalog)
+    return config, without_intended_differences(catalog)
 
 
 def command(program, config_path, catalog_path, state=None, query=None, output=None):

@@ -168,13 +168,36 @@ fn scale_step(scale: u32) -> PyValue {
     }
 }
 
+/// The bounds an integer column's type sets on its values.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Bounds {
+    None,
+    /// `minimum` 0: an unsigned column.
+    Unsigned,
+    /// `minimum` 0 and `maximum` 2^64 - 1: a `bigint unsigned`, past a signed 64-bit integer,
+    /// so a destination such as PostgreSQL makes a column wide enough for it.
+    UnsignedBig,
+}
+
+impl Bounds {
+    fn of(types: &[&str], column_type: &str) -> Self {
+        if !types.contains(&"integer") || !column_type.contains("unsigned") {
+            Self::None
+        } else if column_type.starts_with("bigint") {
+            Self::UnsignedBig
+        } else {
+            Self::Unsigned
+        }
+    }
+}
+
 /// A property as singer's `Schema.to_dict` writes it: properties, items, then minimum,
-/// format and type in its fixed order.
+/// maximum, format and type in its fixed order.
 fn property(
     types: &[&str],
     format: Option<&str>,
     object: bool,
-    minimum: bool,
+    bounds: Bounds,
     items: Option<PyValue>,
     multiple_of: Option<PyValue>,
 ) -> PyValue {
@@ -185,8 +208,11 @@ fn property(
     if let Some(items) = items {
         fields.push(("items".to_string(), items));
     }
-    if minimum {
+    if bounds != Bounds::None {
         fields.push(("minimum".to_string(), PyValue::Int("0".into())));
+    }
+    if bounds == Bounds::UnsignedBig {
+        fields.push(("maximum".to_string(), PyValue::Int(u64::MAX.to_string())));
     }
     if let Some(step) = multiple_of {
         fields.push(("multipleOf".to_string(), step));
@@ -219,8 +245,8 @@ fn entry(stream: &str, rows: &[&ColumnRow]) -> PyValue {
             types.push("array");
             let mut all = vec!["null"];
             all.extend(item_types);
-            let items = property(&all, item_format, false, false, None, None);
-            property(&types, None, false, false, Some(items), None)
+            let items = property(&all, item_format, false, Bounds::None, None, None);
+            property(&types, None, false, Bounds::None, Some(items), None)
         } else if column_type == "sql_variant" {
             // SQL Server's sql_variant holds a value of any base type: any value, a JSON
             // column in the destinations (SINGER_GAPS D1).
@@ -228,12 +254,12 @@ fn entry(stream: &str, rows: &[&ColumnRow]) -> PyValue {
         } else {
             let (more, format, object) = column_schema(&column_type);
             types.extend(more);
-            let minimum = types.contains(&"integer") && column_type.contains("unsigned");
+            let bounds = Bounds::of(&types, &column_type);
             let step = (format == Some(FORMAT_EXACT_NUMBER))
                 .then(|| exact_scale(&column_type))
                 .flatten()
                 .map(scale_step);
-            property(&types, format, object, minimum, None, step)
+            property(&types, format, object, bounds, None, step)
         };
         // A column a second row names again replaces its schema in place.
         match properties.iter_mut().find(|(n, _)| *n == row.name) {
@@ -479,23 +505,56 @@ fn write_indented(value: &PyValue, depth: usize, out: &mut String) {
 mod tests {
     use super::*;
 
-    /// A catalog without the exact-number format, as the Python sources wrote it.
-    fn without_exact_numbers(value: PyValue) -> PyValue {
+    /// A catalog as the Python sources wrote it: without the exact-number format and its
+    /// scale, and without a `bigint unsigned`'s maximum.
+    fn without_intended_differences(value: PyValue) -> PyValue {
+        let unsigned_bigint_max = PyValue::Int(u64::MAX.to_string());
         match value {
             PyValue::Dict(pairs) => PyValue::Dict(
                 pairs
                     .into_iter()
                     .filter(|(k, v)| {
                         !(k == "format" && v.as_str() == Some(FORMAT_EXACT_NUMBER)
-                            || k == "multipleOf")
+                            || k == "multipleOf"
+                            || k == "maximum" && *v == unsigned_bigint_max)
                     })
-                    .map(|(k, v)| (k, without_exact_numbers(v)))
+                    .map(|(k, v)| (k, without_intended_differences(v)))
                     .collect(),
             ),
-            PyValue::List(items) => {
-                PyValue::List(items.into_iter().map(without_exact_numbers).collect())
-            }
+            PyValue::List(items) => PyValue::List(
+                items
+                    .into_iter()
+                    .map(without_intended_differences)
+                    .collect(),
+            ),
             other => other,
+        }
+    }
+
+    /// Unsigned integers have a minimum of 0, and a `bigint unsigned` the maximum it holds
+    /// too, past a signed 64-bit integer: PostgreSQL's destination made it BIGINT and failed
+    /// on 18446744073709551615.
+    #[test]
+    fn unsigned_integers_carry_their_bounds() {
+        let catalog = catalog(&[
+            row("t", "big", "bigint unsigned"),
+            row("t", "old", "bigint(20) unsigned"),
+            row("t", "small", "int unsigned"),
+            row("t", "signed", "bigint"),
+        ]);
+        let properties = catalog.get("streams").and_then(|s| s.as_list()).unwrap()[0]
+            .get("schema")
+            .and_then(|s| s.get("properties"))
+            .cloned()
+            .unwrap();
+        let big = r#"{"minimum": 0, "maximum": 18446744073709551615, "type": ["null", "integer"]}"#;
+        for (name, schema) in [
+            ("big", big),
+            ("old", big),
+            ("small", r#"{"minimum": 0, "type": ["null", "integer"]}"#),
+            ("signed", r#"{"type": ["null", "integer"]}"#),
+        ] {
+            assert_eq!(properties.get(name).unwrap().dumps(), schema, "{name}");
         }
     }
 
@@ -694,10 +753,11 @@ mod tests {
                     .cloned()
                     .collect()
             };
-            // The recordings are the Python sources': without the exact-number format,
-            // which this discovery adds on purpose (exact_columns_say_so).
+            // The recordings are the Python sources': without the exact-number format and a
+            // bigint unsigned's maximum, which this discovery adds on purpose
+            // (exact_columns_say_so, unsigned_integers_carry_their_bounds).
             assert_eq!(
-                dumps_indented(&without_exact_numbers(catalog(&answer(&query_some)))),
+                dumps_indented(&without_intended_differences(catalog(&answer(&query_some)))),
                 case["discover"].as_str().unwrap(),
                 "{name}: --discover"
             );

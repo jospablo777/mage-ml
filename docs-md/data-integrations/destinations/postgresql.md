@@ -74,6 +74,11 @@ Apple silicon):
   `numeric` and `decimal` columns), and `double precision` otherwise. Before 0.9.3 every
   number column was `double precision`, so a copy of a `numeric` column kept 15 to 17
   significant digits. Columns of tables that exist keep their types.
+- An exact column's values keep the scale the schema gives it (`multipleOf`, such as 0.01
+  for `numeric(18,2)`): 1.10 is stored as 1.10, not 1.1, since `numeric` keeps the scale
+  of what it reads. Zeros are only added; a value with more decimals is written as it is.
+  An integer whose schema has a bound past `bigint`'s (a MySQL `bigint unsigned`) gets a
+  `numeric(20,0)` column in a new table.
 - Each batch (up to `maximum_batch_size_mb`, 100 MB of lines by default) is one
   transaction: it is written whole or not at all, and the state moves on only after it
   commits. A run stopped in the middle of a batch leaves none of its rows; the next run

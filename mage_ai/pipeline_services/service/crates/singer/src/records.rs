@@ -184,6 +184,27 @@ pub fn cell(column: &Column, value: Option<&PyValue>) -> Result<Cell, SingerErro
 
 /// Appends a column's value to a COPY text row: the text [`cell`] gives, escaped, with no
 /// copy in between for the common values (numbers, booleans, text).
+/// A float's shortest text with `scale` decimals, as the source's exact column had it: a
+/// JSON reader makes 1.10 the float 1.1, and PostgreSQL's `numeric` keeps the scale of the
+/// text it reads, so 1.10 was stored as 1.1. Only zeros are added; None for a text with
+/// more decimals than the scale or with an exponent, which is written as it is.
+fn at_scale(text: &str, scale: u8) -> Option<String> {
+    if text.contains(['e', 'E']) {
+        return None;
+    }
+    let (whole, fraction) = text.split_once('.')?;
+    let fraction = fraction.trim_end_matches('0');
+    let scale = usize::from(scale);
+    if fraction.len() > scale {
+        return None;
+    }
+    Some(if scale == 0 {
+        whole.to_string()
+    } else {
+        format!("{whole}.{fraction:0<scale$}")
+    })
+}
+
 pub fn write_cell(
     column: &Column,
     value: Option<&PyValue>,
@@ -212,7 +233,13 @@ pub fn write_cell(
         PyValue::Int(digits) | PyValue::Decimal(digits) => out.extend_from_slice(digits.as_bytes()),
         PyValue::Bool(true) => out.extend_from_slice(b"True"),
         PyValue::Bool(false) => out.extend_from_slice(b"False"),
-        PyValue::Float(f) => out.extend_from_slice(crate::pyvalue::float_str(*f).as_bytes()),
+        PyValue::Float(f) => {
+            let text = crate::pyvalue::float_str(*f);
+            match column.scale.and_then(|scale| at_scale(&text, scale)) {
+                Some(scaled) => out.extend_from_slice(scaled.as_bytes()),
+                None => out.extend_from_slice(text.as_bytes()),
+            }
+        }
         PyValue::Str(s) => copy_text(Some(s), out),
         other => copy_text(Some(&other.dumps()), out),
     }
@@ -751,6 +778,48 @@ mod tests {
     use crate::postgres::Postgres;
     use crate::schema::columns;
     use crate::schema::tests::schema;
+
+    /// An exact column with a declared scale gets its values with that scale: the float 1.1
+    /// of a `numeric(18,2)` column read as 1.10 is written 1.10, which PostgreSQL's `numeric`
+    /// keeps. Nothing is rounded: a value with more decimals is written as it is.
+    #[test]
+    fn exact_columns_keep_their_scale() {
+        let stream_schema = PyValue::parse(
+            r#"{"properties": {
+                "amount": {"multipleOf": 0.01, "format": "decimal", "type": ["null", "number"]},
+                "units": {"multipleOf": 1, "format": "decimal", "type": ["null", "number"]},
+                "free": {"format": "decimal", "type": ["null", "number"]},
+                "plain": {"type": ["null", "number"]}}}"#,
+        )
+        .unwrap();
+        let columns = columns(&stream_schema, &Postgres).unwrap();
+        let written = |name: &str, value: &str| {
+            let column = columns.iter().find(|c| c.name == name).unwrap();
+            let mut out = Vec::new();
+            write_cell(
+                column,
+                Some(&PyValue::parse_exact(value).unwrap()),
+                &mut out,
+            )
+            .unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        for (name, value, want) in [
+            ("amount", "1.10", "1.10"),
+            ("amount", "2.5", "2.50"),
+            ("amount", "3.00", "3.00"),
+            ("amount", "-0.5", "-0.50"),
+            ("amount", "1.005", "1.005"),
+            ("amount", "7", "7"),
+            ("amount", "1234567890123456.78", "1234567890123456.78"),
+            ("amount", "1e-05", "1e-05"),
+            ("units", "3.0", "3"),
+            ("free", "1.10", "1.1"),
+            ("plain", "1.10", "1.1"),
+        ] {
+            assert_eq!(written(name, value), want, "{name} {value}");
+        }
+    }
 
     #[test]
     fn cells_match_what_python_writes() {

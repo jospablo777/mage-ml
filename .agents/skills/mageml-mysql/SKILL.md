@@ -85,3 +85,6 @@ For syncs and streams that follow changes (`mageml-cdc`):
   apply.
 - **MariaDB** works with the same profile keys; check its replication settings against the
   same list.
+- **`bigint unsigned` into PostgreSQL**: a sync makes it `numeric(20,0)` in a new table, as
+  its values pass `bigint`. A table made as `bigint` before 0.9.9 fails on values past
+  9223372036854775807; change the column to `numeric(20,0)`.

@@ -17,7 +17,7 @@ from integration_tests.postgres.test_singer_destination_parity import singer_bin
 from integration_tests.singer_expected import (
     expected,
     lines_digest,
-    without_exact_numbers,
+    without_intended_differences,
 )
 
 
@@ -25,7 +25,7 @@ def discover(postgres_settings, schema, tmp_path):
     """The engine's catalog as the recordings' catalogs were: without the exact-number
     format, which discovery adds on purpose (L-206, test_numeric_digits.py)."""
     config, catalog = test_integrations.discover(postgres_settings, schema, tmp_path)
-    return config, without_exact_numbers(catalog)
+    return config, without_intended_differences(catalog)
 
 def run(program, config_path, catalog_path, tmp_path, state=None, query=None):
     """The source's data lines (not its logs), its exit code and its output."""

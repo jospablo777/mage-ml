@@ -56,8 +56,8 @@ A MageML name given as well wins.
 The source runs on the engine (`mage-service`), installed with
 `uv pip install "mage-ml[integrations]"` (Linux x86_64 and aarch64, macOS on Apple
 silicon). Its output is, line for line, what MageML's Python program wrote (but for the
-exact-number format of `numeric` and `decimal` columns, below), which it
-replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 columns (MySQL
+exact-number format of `numeric` and `decimal` columns and the maximum of `bigint unsigned`
+columns, below), which it replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 columns (MySQL
 8.4 in Docker, Apple silicon):
 
 | | Python program (removed) | Engine |
@@ -69,6 +69,11 @@ replaced; it is faster and lighter, and it heals. Measured on 1M rows of 8 colum
 - Discovery gives `numeric` and `decimal` columns `"format": "decimal"` beside their
   `number` type: the PostgreSQL destination makes such a column `numeric` in a new table,
   so the copy keeps every digit; other destinations treat it as any number.
+- Discovery gives unsigned integer columns `"minimum": 0`, and `bigint unsigned` columns
+  `"maximum": 18446744073709551615` too: the PostgreSQL destination makes such a column
+  `numeric(20,0)` in a new table, since its values pass `bigint`. A table made before as
+  `bigint` takes values up to 9223372036854775807; change its column with `ALTER TABLE ...
+  ALTER COLUMN ... TYPE numeric(20,0)` for larger ones.
 - A batch's rows are read with one query, streamed as the server sends them, without pages
   or pauses between them, and written into the block's output file directly. Memory stays
   the same whatever `batch_fetch_limit` is.

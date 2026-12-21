@@ -22,7 +22,7 @@ impl Dialect for Postgres {
                 "object" => "JSONB",
                 "string" if datetime => "TIMESTAMPTZ",
                 "boolean" => "BOOLEAN",
-                "integer" => "BIGINT",
+                "integer" => return Some(whole_number_type(settings)),
                 // A source's numeric column: every digit, as the source has it.
                 "number" if format == Some(FORMAT_EXACT_NUMBER) => "NUMERIC",
                 "number" => "DOUBLE PRECISION",
@@ -36,6 +36,25 @@ impl Dialect for Postgres {
 
     fn array_type(&self, item_type_converted: &str) -> String {
         format!("{item_type_converted}[]")
+    }
+}
+
+/// An integer column's type: BIGINT, or NUMERIC with as many digits as its widest bound when
+/// a bound (`minimum`, `maximum`) passes BIGINT's, as a MySQL `bigint unsigned` does. Made
+/// BIGINT, such a column failed on 18446744073709551615.
+fn whole_number_type(settings: &PyValue) -> String {
+    let digits = ["minimum", "maximum"]
+        .into_iter()
+        .filter_map(|key| match settings.get(key) {
+            Some(PyValue::Int(text)) => Some(text.as_str()),
+            _ => None,
+        })
+        .filter(|text| text.parse::<i64>().is_err())
+        .map(|text| text.trim_start_matches('-').len())
+        .max();
+    match digits {
+        Some(digits) => format!("NUMERIC({digits},0)"),
+        None => "BIGINT".to_string(),
     }
 }
 
@@ -265,6 +284,31 @@ mod tests {
             Some("DOUBLE PRECISION")
         );
     }
+
+    /// An integer is BIGINT unless a bound passes BIGINT's: a `bigint unsigned`'s maximum
+    /// makes NUMERIC(20,0), which holds 18446744073709551615.
+    #[test]
+    fn integers_past_bigint_are_numeric_columns() {
+        let converted =
+            |schema: &str| Postgres.convert("integer", &PyValue::parse(schema).unwrap());
+        assert_eq!(
+            converted(r#"{"type": "integer", "minimum": 0, "maximum": 18446744073709551615}"#)
+                .as_deref(),
+            Some("NUMERIC(20,0)")
+        );
+        assert_eq!(
+            converted(r#"{"type": "integer", "minimum": -100000000000000000000}"#).as_deref(),
+            Some("NUMERIC(21,0)")
+        );
+        for fits in [
+            r#"{"type": "integer"}"#,
+            r#"{"type": "integer", "minimum": 0}"#,
+            r#"{"type": "integer", "maximum": 9223372036854775807}"#,
+        ] {
+            assert_eq!(converted(fits).as_deref(), Some("BIGINT"), "{fits}");
+        }
+    }
+
     use crate::schema::columns;
     use crate::schema::tests::schema;
 

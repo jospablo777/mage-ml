@@ -15,7 +15,7 @@ from integration_tests.postgres.test_integrations import (
     singer_binary,
 )
 from integration_tests.postgres.test_singer_source_parity import ODD_TABLE
-from integration_tests.singer_expected import expected, without_exact_numbers
+from integration_tests.singer_expected import expected, without_intended_differences
 
 MORE = """
 CREATE TABLE {schema}.keyed (
@@ -81,7 +81,7 @@ def test_discovery_is_the_same(postgres_settings, pg, schema):
         rust = run('rust', config, *flags)
         assert rust[0] == 0, rust[2]
         # The format of exact columns is the one difference on purpose (L-206).
-        assert without_exact_numbers(unordered(rust[1].replace(schema, '{schema}'))) == \
+        assert without_intended_differences(unordered(rust[1].replace(schema, '{schema}'))) == \
             unordered(want), flags
         assert json.loads(rust[1]), flags
     catalog = json.loads(run('rust', config, '--discover')[1])

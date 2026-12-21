@@ -124,17 +124,22 @@ def lines_digest(lines: list, limit: int = 200):
 EXACT_NUMBER_FORMAT = 'decimal'
 
 
-def without_exact_numbers(value):
+# The largest `bigint unsigned`, which the engine's discovery names as its maximum.
+UNSIGNED_BIGINT_MAX = 2 ** 64 - 1
+
+
+def without_intended_differences(value):
     """A catalog, schema or list of messages without the exact-number format and the scale
-    beside it (`multipleOf`, L-230), to compare with what the Python sources wrote. They are
-    the one difference on purpose."""
+    beside it (`multipleOf`, L-230), and without a `bigint unsigned`'s maximum (L-296), to
+    compare with what the Python sources wrote. They are the differences on purpose."""
     if isinstance(value, dict):
         exact = value.get('format') == EXACT_NUMBER_FORMAT
         return {
-            k: without_exact_numbers(v) for k, v in value.items()
+            k: without_intended_differences(v) for k, v in value.items()
             if not (k == 'format' and v == EXACT_NUMBER_FORMAT)
             and not (exact and k == 'multipleOf')
+            and not (k == 'maximum' and v == UNSIGNED_BIGINT_MAX)
         }
     if isinstance(value, list):
-        return [without_exact_numbers(v) for v in value]
+        return [without_intended_differences(v) for v in value]
     return value

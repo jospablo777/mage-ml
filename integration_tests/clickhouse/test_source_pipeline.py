@@ -78,8 +78,8 @@ def build(project, config, postgres_settings, schema, tmp_path):
 
 def rows(pg, schema):
     with pg.cursor() as cursor:
-        # Compared as numbers: the destination's NUMERIC keeps 1.10 as 1.1, the same number.
-        cursor.execute(f'SELECT id::text, amount::numeric(18, 2)::text, note, big::text '
+        # The amounts' text as stored: the scale the source sent is kept, 1.10 and not 1.1.
+        cursor.execute(f'SELECT id::text, amount::text, note, big::text '
                        f'FROM {schema}.orders ORDER BY id')
         found = cursor.fetchall()
     pg.rollback()
