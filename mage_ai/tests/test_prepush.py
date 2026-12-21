@@ -34,3 +34,20 @@ class ServicesOfTest(unittest.TestCase):
 
     def test_an_unknown_folder_says_so(self):
         self.assertEqual(prepush.services_of('no_such_folder'), '?')
+
+
+class FoldersTest(unittest.TestCase):
+    def test_clients_the_r_package_and_the_metadata_database_name_their_folders(self):
+        # They named none, so their integration tests were not listed before a push.
+        cases = {
+            'mage_ai/data_preparation/models/block/r/mageml/R/sql.R': ['r'],
+            'mage_ai/io/clickhouse.py': ['clickhouse'],
+            'mage_ai/io/clickhouse_types.py': ['clickhouse'],
+            'mage_ai/io/postgres.py': ['postgres'],
+            'mage_ai/io/mysql.py': ['mysql'],
+            'mage_ai/io/mssql.py': ['mssql'],
+            'mage_ai/orchestration/db/database_manager.py': ['postgres', 'mysql'],
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(prepush.folders([path]), expected)

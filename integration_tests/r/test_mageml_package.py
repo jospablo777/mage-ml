@@ -34,6 +34,9 @@ def package_copy(tmp_path):
 
 
 def test_testthat(r_library, package_copy):
+    # Its database tests reach the compose services the Makefile names
+    # (MAGE_TEST_POSTGRES_HOST, MAGE_TEST_MYSQL_HOST, MAGE_TEST_CLICKHOUSE_HOST: postgres,
+    # mysql and clickhouse) and skip one that is not configured.
     result = rscript(
         r_library,
         "testthat::test_local('.', reporter = 'summary', stop_on_failure = TRUE)",
@@ -41,6 +44,9 @@ def test_testthat(r_library, package_copy):
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
+    # A configured service that did not answer skipped its tests, which then passed in CI
+    # without running (the ClickHouse ones: their job did not start ClickHouse).
+    assert 'does not answer' not in result.stdout, result.stdout[-3000:]
 
 
 def test_lintr(r_library, package_copy, tmp_path):

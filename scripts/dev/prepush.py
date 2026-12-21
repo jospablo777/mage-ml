@@ -53,6 +53,14 @@ INTEGRATION = [
     ('mage_ai/data_integrations', ['postgres', 'mysql']),
     ('mage_integrations/', ['postgres', 'mysql']),
     ('mage_ai/streaming', ['streaming', 'kafka']),
+    # The R package's tests, and the database clients and metadata database code, which
+    # named no folder.
+    ('mage_ai/data_preparation/models/block/r/', ['r']),
+    ('mage_ai/io/clickhouse', ['clickhouse']),
+    ('mage_ai/io/postgres', ['postgres']),
+    ('mage_ai/io/mysql', ['mysql']),
+    ('mage_ai/io/mssql', ['mssql']),
+    ('mage_ai/orchestration/db/', ['postgres', 'mysql']),
     ('integration_tests/', []),
 ]
 
