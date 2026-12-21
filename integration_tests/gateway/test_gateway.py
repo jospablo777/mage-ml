@@ -56,7 +56,7 @@ def run_server(tmp_path_factory, **extra_env):
         MAGE_TEST_DB=str(folder / 'test.db'),
         # The tests count every comparison; none may be skipped on a slow runner.
         MAGE_GATEWAY_SHADOW_CONCURRENCY='64',
-        # The tests sign in as admin; in a container the owner gets a random password.
+        # The tests sign in as admin, whatever the environment names.
         DEFAULT_OWNER_PASSWORD='admin', **extra_env,
     )
     process = subprocess.Popen(

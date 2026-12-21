@@ -283,26 +283,24 @@ A wheel changed after the build, or built anywhere else, fails the check.
 
 ## Default login credentials
 
-User authentication is on by default. When you first start MageML on your machine
-(`localhost`), the default login credentials are:
+User authentication is on by default. When you first start MageML, the default login
+credentials are:
 
 | Field     | Value        |
 |-----------|--------------|
 | Email  | `admin@admin.com`      |
 | Password  | `admin`      |
 
-A server other machines can reach (in a container, or started with `--host 0.0.0.0`)
-creates its owner with a random password instead. The server's log shows it once at the
-first start, and it is kept in `secrets/initial_owner_password` in the data folder
-(`~/.mage_data` by default), readable by the server's user only:
+The same holds in a container and on a server started with `--host 0.0.0.0`. The
+`DEFAULT_OWNER_EMAIL`, `DEFAULT_OWNER_USERNAME` and `DEFAULT_OWNER_PASSWORD` environment
+variables set other credentials for this first user when they are set before its first
+start:
 
 ```bash
-docker logs mageml 2>&1 | grep "created with the password"
+docker run -e DEFAULT_OWNER_PASSWORD="$OWNER_PASSWORD" -p 6789:6789 ...
 ```
 
-Sign in with it and change it in **Settings > Workspace > Users**. The
-`DEFAULT_OWNER_EMAIL`, `DEFAULT_OWNER_USERNAME` and `DEFAULT_OWNER_PASSWORD` environment
-variables set other credentials for this first user, on any server.
+Later, change the password in **Settings > Workspace > Users**.
 
 ## Who can reach the server
 
