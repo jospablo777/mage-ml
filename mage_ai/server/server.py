@@ -1062,6 +1062,7 @@ def migrate_metadata_database() -> None:
 
     from sqlalchemy.exc import DBAPIError
 
+    from mage_ai.orchestration.db.newer_database import NewerDatabase
     from mage_ai.orchestration.db.patience import unreachable
 
     wait = float(os.getenv('MAGE_DATABASE_WAIT_SECONDS') or 60)
@@ -1070,6 +1071,9 @@ def migrate_metadata_database() -> None:
         try:
             database_manager.run_migrations()
             return
+        except NewerDatabase as error:
+            sys.stderr.write(f'{error}\n')
+            sys.exit(1)
         except DBAPIError as error:
             cause = getattr(error, 'orig', None)
             lines = str(cause if cause is not None else error).strip().splitlines()

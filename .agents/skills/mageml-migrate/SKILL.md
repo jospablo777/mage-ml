@@ -89,3 +89,6 @@ after (`mageml-optimize-pipeline`); a rewrite that is not faster isn't worth kee
 - **Exporters write during these runs**: point them at a test target while migrating.
 - **Older databases**: a database from any MageML release since 0.1.0 migrates on start;
   keep the backup until the new version has run for a while.
+- **No way back on the same database**: from 0.9.9, an older MageML stops on a database a
+  newer one upgraded ("upgraded by a newer MageML"). To go back, restore the backup taken
+  before the upgrade.

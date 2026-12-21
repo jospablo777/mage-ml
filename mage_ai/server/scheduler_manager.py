@@ -1,4 +1,5 @@
 import multiprocessing
+import sys
 import time
 import traceback
 from contextlib import nullcontext
@@ -119,9 +120,15 @@ def run_scheduler():
         migration_task = newrelic.agent.BackgroundTask(
             application, name='db-migration', group='Task',
         )
+    from mage_ai.orchestration.db.newer_database import NewerDatabase
+
     try:
         with migration_task:
             database_manager.run_migrations()
+    except NewerDatabase as error:
+        # The scheduler would run triggers with code older than the schema (L-298).
+        sys.stderr.write(f'{error}\n')
+        sys.exit(1)
     except Exception:
         traceback.print_exc()
 

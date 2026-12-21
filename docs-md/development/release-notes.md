@@ -15,6 +15,12 @@
   column, the same number with another text, as the engine read it as a float. Values now
   get the scale the stream's schema declares (`multipleOf`), with zeros only added (L-297).
   Both fixes are in the engine, `mageml-engine` 0.2.11.
+- An older MageML stops on a metadata database a newer one upgraded. 0.9.6 started on a
+  database 0.9.7 had migrated: the start printed alembic's "Can't locate revision" traceback
+  and went on, and `mage run` ran pipelines, on a schema the older code did not know. The
+  server, the scheduler, the commands that migrate and `mage run` now stop with "The
+  metadata database was upgraded by a newer MageML" and what to do: start the newer
+  version, or restore the backup taken before the upgrade (L-298).
 
 ## MageML 0.9.8 (2026-12-20)
 

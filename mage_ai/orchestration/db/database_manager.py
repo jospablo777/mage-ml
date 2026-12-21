@@ -9,6 +9,7 @@ from alembic.config import Config
 from sqlalchemy import text
 
 from mage_ai.orchestration.db import db_connection, db_connection_url
+from mage_ai.orchestration.db.newer_database import refuse_newer_metadata_database
 
 
 @enum.unique
@@ -110,6 +111,9 @@ class DatabaseManager:
 
         if db_connection.session is None:
             db_connection.start_session()
+        # A database a newer MageML upgraded: alembic's "Can't locate revision" was printed
+        # and the older code ran on a schema it did not know (L-298).
+        refuse_newer_metadata_database()
         with create_db_lock(db_connection.session, DBLocks.MIGRATIONS):
             command.upgrade(alembic_cfg, revision='head')
             # The project's paths stored through a symbolic link, now resolved (L-048).

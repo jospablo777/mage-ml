@@ -341,6 +341,18 @@ def run(
         # Initialize db_connection session before getting the pipeline in case
         # "mage_secret_var" syntax is used in the project's metadata.yaml
         db_connection.start_session()
+        from mage_ai.orchestration.db.newer_database import (
+            NewerDatabase,
+            refuse_newer_metadata_database,
+        )
+
+        try:
+            # It ran on a database a newer MageML upgraded, on a schema it did not know
+            # (L-298).
+            refuse_newer_metadata_database()
+        except NewerDatabase as error:
+            print(f'[red]{_e(str(error))}[/red]')
+            raise typer.Exit(code=1)
         if pipeline_uuid not in Pipeline.get_all_pipelines(project_path):
             names = sorted(Pipeline.get_all_pipelines(project_path))
             print(

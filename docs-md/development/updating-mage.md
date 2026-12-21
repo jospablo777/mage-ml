@@ -67,4 +67,10 @@ Then restart your containers so they use the new image.
 
 </details>
 
+An upgrade migrates the metadata database at the first start, and there is no way back on
+the same database: from 0.9.9 an older MageML stops on a database a newer one upgraded, with
+"The metadata database was upgraded by a newer MageML". To go back to an older version,
+restore the database from a backup taken before the upgrade
+([Database migrations](databases/default.md#database-migrations)), or start the newer version again.
+
 Changes between versions are listed in the [release notes](https://github.com/jospablo777/mage-ml/blob/main/docs/development/release-notes.md).

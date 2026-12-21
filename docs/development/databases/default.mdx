@@ -64,4 +64,5 @@ are installed (not in MageML's image).
 When the server starts, it runs the Alembic migrations of the orchestration database up
 to the latest revision, under a database lock so two processes do not migrate the same
 database at once. MageML has no command to diagnose, roll back or stamp migrations. Back up
-the database before you upgrade MageML.
+the database before you upgrade MageML: an older MageML stops on a database a newer one
+upgraded (from 0.9.9), so going back to an older version means restoring that backup.
