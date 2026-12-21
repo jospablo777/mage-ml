@@ -249,8 +249,9 @@ test_that("write_table creates a ClickHouse MergeTree table with exact types", {
   expect_identical(
     types$type,
     c(
-      "Int32", "Nullable(Float64)", "Nullable(String)", "Date32",
-      "DateTime64(6, 'UTC')", "Bool", "String"
+      "Nullable(Int32)", "Nullable(Float64)", "Nullable(String)",
+      "Nullable(Date32)", "Nullable(DateTime64(6, 'UTC'))", "Nullable(Bool)",
+      "Nullable(String)"
     )
   )
   rows <- DBI::dbGetQuery(
@@ -332,4 +333,21 @@ test_that("write_table replaces ClickHouse rows and keeps the table", {
                 database = "clickhouse", if_exists = "fail"),
     "exists"
   )
+})
+
+test_that("an NA appended to a ClickHouse table write_table made stays NA", {
+  # ClickHouse stores a NULL sent to a column that is not Nullable as 0 or "".
+  connection <- use_test_clickhouse()
+  table <- clickhouse_table_name()
+  withr::defer(DBI::dbExecute(connection, paste("DROP TABLE IF EXISTS", table)))
+  write_table(tibble::tibble(id = 1L, n = 5L, s = "a"), table,
+              database = "clickhouse")
+  write_table(tibble::tibble(id = 2L, n = NA_integer_, s = NA_character_),
+              table, database = "clickhouse", if_exists = "append")
+  rows <- DBI::dbGetQuery(
+    connection,
+    paste("SELECT id, n, s FROM", table, "ORDER BY id")
+  )
+  expect_identical(rows$n, c(5L, NA))
+  expect_identical(rows$s, c("a", NA))
 })

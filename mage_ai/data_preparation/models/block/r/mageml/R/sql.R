@@ -133,8 +133,9 @@ sql_values <- function(df, database) {
 #'
 #' ClickHouse has no transactions. Its tables are written through Arrow, and a
 #' table `write_table()` creates is a `MergeTree` with exact types: dates as
-#' `Date32`, date-times as `DateTime64(6)` with their zone, `Nullable` where a
-#' value is missing, list columns as JSON text. A replace fills a staging table
+#' `Date32`, date-times as `DateTime64(6)` with their zone, list columns as
+#' JSON text, every column `Nullable` (ClickHouse stores a missing value in a
+#' column that is not as 0 or empty text). A replace fills a staging table
 #' and swaps it in with `EXCHANGE TABLES`, so readers see the old rows or the
 #' new ones, and a write that fails leaves the table as it was.
 #'
@@ -222,7 +223,9 @@ write_table <- function(df,
 #'
 #' The types of the tables [write_table()] creates: date-times keep their
 #' microseconds and zone (a naive one is UTC), dates reach before 1970
-#' (`Date32`), and a column with a missing value is `Nullable`.
+#' (`Date32`), and every column is `Nullable`, as Python's export makes them:
+#' ClickHouse writes a missing value into a column that is not as 0 or empty
+#' text, without an error, so a later append with `NA` would change it.
 #'
 #' @param df A data frame, as `clickhouse_values()` returns it.
 #' @return A named character vector.
@@ -245,7 +248,7 @@ clickhouse_types <- function(df) {
     } else {
       "String"
     }
-    if (anyNA(x)) sprintf("Nullable(%s)", type) else type
+    sprintf("Nullable(%s)", type)
   }, character(1))
 }
 

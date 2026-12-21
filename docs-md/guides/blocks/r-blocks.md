@@ -256,7 +256,8 @@ help pages are in R, such as `?mageml::write_table`.
 `database` is `"postgres"` (needs RPostgres), `"mysql"` (RMariaDB), `"duckdb"` (duckdb),
 `"redshift"` (RPostgres) or `"clickhouse"` (ClickHouseHTTP, over the HTTP port). ClickHouse
 has no transactions: `write_table` sends the rows as Arrow, creates a `MergeTree` with exact
-types (`Date32`, `DateTime64(6)` with the column's zone, `Nullable` where a value is missing),
+types (`Date32`, `DateTime64(6)` with the column's zone, every column `Nullable`, since
+ClickHouse stores a missing value in a column that is not as 0 or empty text),
 and replaces a table's rows through a staging table it swaps in with `EXCHANGE TABLES`, so a
 write that fails leaves the table as it was. Redshift connects with the profile's temporary credentials
 (`REDSHIFT_TEMP_CRED_USER`, `REDSHIFT_TEMP_CRED_PASSWORD`) and uses `REDSHIFT_SCHEMA` as its

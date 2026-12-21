@@ -49,8 +49,9 @@ to keep every microsecond and the years before 1000.
 \details{
 ClickHouse has no transactions. Its tables are written through Arrow, and a
 table \code{write_table()} creates is a \code{MergeTree} with exact types: dates as
-\code{Date32}, date-times as \code{DateTime64(6)} with their zone, \code{Nullable} where a
-value is missing, list columns as JSON text. A replace fills a staging table
+\code{Date32}, date-times as \code{DateTime64(6)} with their zone, list columns as
+JSON text, every column \code{Nullable} (ClickHouse stores a missing value in a
+column that is not as 0 or empty text). A replace fills a staging table
 and swaps it in with \verb{EXCHANGE TABLES}, so readers see the old rows or the
 new ones, and a write that fails leaves the table as it was.
 }
