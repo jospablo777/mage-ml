@@ -50,7 +50,7 @@ without it, stored secrets can't be read.
 ```bash
 REQUIRE_USER_AUTHENTICATION=1               # the default: sign-in is on
 DEFAULT_OWNER_EMAIL=<owner email>          # the first owner; otherwise admin@admin.com
-DEFAULT_OWNER_PASSWORD=<from a secret store>   # otherwise random, in secrets/initial_owner_password
+DEFAULT_OWNER_PASSWORD=<from a secret store>   # the first owner's; otherwise admin
 JWT_SECRET=<random, from a secret store>   # signs session cookies; else a key in the data folder
 ```
 

@@ -71,14 +71,13 @@ Here are the default credentials for the owner user to sign in with:
 | Field | Value |
 | --- | --- |
 | Email | `admin@admin.com` |
-| Password | `admin` on `localhost`; on a server others can reach, a random password |
+| Password | `admin` |
 
-A server others can reach (a container, `--host 0.0.0.0`) creates its owner with a random
-password, shown once in its log and kept in `secrets/initial_owner_password` in the data
-folder. An owner that still has the password `admin` on such a server is logged as an
-error at every start.
+An owner that still has the password `admin` is logged at every start, as an error on a
+server others can reach (a container, `--host 0.0.0.0`).
 
-To customize the email, password and username of the default owner user, you can configure these environment variables:
+To customize the email, password and username of the default owner user, set these
+environment variables before the server's first start:
 * `DEFAULT_OWNER_EMAIL`
 * `DEFAULT_OWNER_PASSWORD`
 * `DEFAULT_OWNER_USERNAME`

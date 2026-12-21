@@ -1,11 +1,10 @@
 """
-A server others can reach (a container, --host 0.0.0.0) created its owner with the password
-every install starts with, "admin": anyone who reached it signed in as owner and could run
-code on it. There the owner now gets a random password, written to a file only the server's
-user reads, unless DEFAULT_OWNER_PASSWORD names one. On localhost "admin" stays.
+A new owner gets the password "admin" wherever the server listens, as in every MageML before
+0.9.8, unless DEFAULT_OWNER_PASSWORD names another. 0.9.8 gave the owner of a server others
+can reach (a container, --host 0.0.0.0) a random password instead. An owner still on "admin"
+is logged at every start, as an error on a server others can reach.
 """
 import os
-import stat
 import tempfile
 from unittest.mock import patch
 
@@ -41,26 +40,14 @@ class OwnerPasswordRailTest(DBTestCase):
     def owner(self):
         return User.query.filter(User.email == server.DEFAULT_OWNER_EMAIL).one()
 
-    def test_a_reachable_server_gives_its_new_owner_a_random_password(self):
-        for host in ('', '0.0.0.0'):
+    def test_a_new_owner_gets_admin_wherever_the_server_listens(self):
+        for host in ('', '0.0.0.0', 'localhost'):
             with self.subTest(host=host):
                 self.remove_users()
-                with self.assertLogs(server.logger, 'WARNING') as logs:
-                    server.initialize_user_authentication(ProjectType.STANDALONE, host=host)
-                owner = self.owner()
-                self.assertFalse(verify_password('admin', owner.password_hash))
-                path = os.path.join(self.secrets, server.INITIAL_OWNER_PASSWORD_FILE)
-                with open(path, encoding='utf-8') as file:
-                    password = file.read().strip()
-                self.assertTrue(verify_password(password, owner.password_hash))
-                self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
-                self.assertIn(password, '\n'.join(logs.output))
-
-    def test_localhost_keeps_admin(self):
-        server.initialize_user_authentication(ProjectType.STANDALONE, host='localhost')
-        self.assertTrue(verify_password('admin', self.owner().password_hash))
-        self.assertFalse(os.path.exists(
-            os.path.join(self.secrets, server.INITIAL_OWNER_PASSWORD_FILE)))
+                server.initialize_user_authentication(ProjectType.STANDALONE, host=host)
+                self.assertTrue(verify_password('admin', self.owner().password_hash))
+                self.assertFalse(os.path.exists(
+                    os.path.join(self.secrets, 'initial_owner_password')))
 
     def test_a_chosen_password_is_used_as_given(self):
         os.environ['DEFAULT_OWNER_PASSWORD'] = 'chosen-by-the-operator'

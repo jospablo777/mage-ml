@@ -1,5 +1,18 @@
 # Release notes
 
+## MageML 0.9.8.1 (2026-12-21)
+
+0.9.8 with one change. No schema migration.
+
+### Changes
+
+- A new owner gets the password `admin` again wherever the server listens, as before 0.9.8,
+  unless `DEFAULT_OWNER_PASSWORD` names another. 0.9.8 gave the owner of a server others can
+  reach (a container, `--host 0.0.0.0`) a random password, kept in
+  `secrets/initial_owner_password`. An owner made then keeps its password. An owner still on
+  `admin` is logged at every start, as an error on a server others can reach: change it in
+  **Settings > Workspace > Users** before the server is on a network.
+
 ## MageML 0.9.8 (2026-12-20)
 
 A security fix for 0.9.7 and ClickHouse work: a server in a container made its owner with

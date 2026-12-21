@@ -78,7 +78,7 @@ name = "my-pipelines"
 version = "0.1.0"
 requires-python = ">=3.12,<3.15"
 dependencies = [
-    "mage-ml[postgres]==0.9.8",
+    "mage-ml[postgres]==0.9.8.1",
 ]
 ```
 
@@ -148,7 +148,7 @@ For data integration pipelines, install `"mage-ml[integrations]"`, and a Python
 connector's own extra when it has one (`"mage-integrations[snowflake]"`; see
 [Connector extras](../data-integrations/overview.md#connector-extras)). To pin MageML's own
 packages to a release's files and their SHA-256 hashes, install from its requirements
-file: `-r https://jospablo777.github.io/mage-ml/install/v0.9.8/base.txt` (or
+file: `-r https://jospablo777.github.io/mage-ml/install/v0.9.8.1/base.txt` (or
 `integrations.txt`), with extras next to it: `-r .../base.txt "mage-ml[postgres]"`.
 
 </details>
@@ -165,7 +165,7 @@ empty folder:
 ```dockerfile
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
-RUN uv pip install --system --no-cache "mage-ml==0.9.8"
+RUN uv pip install --system --no-cache "mage-ml==0.9.8.1"
 WORKDIR /home/src
 EXPOSE 6789
 CMD ["mage", "start", "my_project", "--host", "0.0.0.0"]
@@ -179,7 +179,7 @@ docker run -it -p 6789:6789 -v "$(pwd)":/home/src mageml
 ```
 
 Add extras or block packages to the `uv pip install` line, for example
-`"mage-ml[postgres]==0.9.8" scikit-learn`.
+`"mage-ml[postgres]==0.9.8.1" scikit-learn`.
 
 ### The full image from the repository
 
@@ -283,26 +283,24 @@ A wheel changed after the build, or built anywhere else, fails the check.
 
 ## Default login credentials
 
-User authentication is on by default. When you first start MageML on your machine
-(`localhost`), the default login credentials are:
+User authentication is on by default. When you first start MageML, the default login
+credentials are:
 
 | Field     | Value        |
 |-----------|--------------|
 | Email  | `admin@admin.com`      |
 | Password  | `admin`      |
 
-A server other machines can reach (in a container, or started with `--host 0.0.0.0`)
-creates its owner with a random password instead. The server's log shows it once at the
-first start, and it is kept in `secrets/initial_owner_password` in the data folder
-(`~/.mage_data` by default), readable by the server's user only:
+The same holds in a container and on a server started with `--host 0.0.0.0`. The
+`DEFAULT_OWNER_EMAIL`, `DEFAULT_OWNER_USERNAME` and `DEFAULT_OWNER_PASSWORD` environment
+variables set other credentials for this first user when they are set before its first
+start:
 
 ```bash
-docker logs mageml 2>&1 | grep "created with the password"
+docker run -e DEFAULT_OWNER_PASSWORD="$OWNER_PASSWORD" -p 6789:6789 ...
 ```
 
-Sign in with it and change it in **Settings > Workspace > Users**. The
-`DEFAULT_OWNER_EMAIL`, `DEFAULT_OWNER_USERNAME` and `DEFAULT_OWNER_PASSWORD` environment
-variables set other credentials for this first user, on any server.
+Later, change the password in **Settings > Workspace > Users**.
 
 ## Who can reach the server
 
@@ -347,7 +345,7 @@ uv add "mage-ml[postgres,s3,dbt]"
 ```
 ```toml
 dependencies = [
-    "mage-ml[postgres,s3,dbt]==0.9.8",
+    "mage-ml[postgres,s3,dbt]==0.9.8.1",
 ]
 ```
 ```bash

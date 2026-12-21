@@ -12,7 +12,7 @@ import threading
 import traceback
 import webbrowser
 from datetime import datetime
-from typing import List, Optional, Tuple, Union
+from typing import List, Optional, Union
 
 import pytz
 import tornado.ioloop
@@ -572,37 +572,13 @@ def default_password_warning(users: List) -> Optional[str]:
     return None
 
 
-INITIAL_OWNER_PASSWORD_FILE = 'initial_owner_password'
-
-
-def owner_password_for_a_new_server(host: Optional[str]) -> Tuple[str, Optional[str]]:
+def owner_password() -> str:
     """
-    (password, file it was written to) for the owner a server creates. On a server others can
-    reach (a container, --host 0.0.0.0) the owner got the password every install starts with,
-    "admin", and anyone who reached it signed in as owner and ran code on it. There a random
-    password is made unless DEFAULT_OWNER_PASSWORD names one, and written to a file only the
-    server's user reads. On this machine only (localhost), "admin" stays.
+    The password a new owner gets: DEFAULT_OWNER_PASSWORD, else "admin", wherever the server
+    listens. An owner still on "admin" is logged at every start (an error on a server others
+    can reach).
     """
-    import secrets as random_secrets
-
-    from mage_ai.server.listen import is_loopback
-    from mage_ai.settings.secret_generation import jwt_secret_path
-
-    chosen = os.getenv('DEFAULT_OWNER_PASSWORD') or (
-        DEFAULT_OWNER_PASSWORD if DEFAULT_OWNER_PASSWORD != 'admin' else None
-    )
-    if chosen or host is None or is_loopback(host):
-        return chosen or DEFAULT_OWNER_PASSWORD, None
-    password = random_secrets.token_urlsafe(12)
-    path = os.path.join(os.path.dirname(jwt_secret_path()), INITIAL_OWNER_PASSWORD_FILE)
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
-            file.write(password + '\n')
-    except OSError:
-        path = None
-    return password, path
+    return os.getenv('DEFAULT_OWNER_PASSWORD') or DEFAULT_OWNER_PASSWORD
 
 
 @safe_db_query
@@ -657,7 +633,7 @@ def initialize_user_authentication(
                 ),
             ).first()
             if not user:
-                password, password_file = owner_password_for_a_new_server(host)
+                password = owner_password()
                 user = User.create(
                     email=DEFAULT_OWNER_EMAIL,
                     password_hash=create_bcrypt_hash(password, password_salt),
@@ -665,15 +641,6 @@ def initialize_user_authentication(
                     roles_new=[default_owner_role],
                     username=DEFAULT_OWNER_USERNAME,
                 )
-                if password != DEFAULT_OWNER_PASSWORD:
-                    where = f' It is also in {password_file}.' if password_file else ''
-                    logger.warning(
-                        f'This server can be reached from other machines, so its owner '
-                        f'account {DEFAULT_OWNER_EMAIL} was created with the password '
-                        f'{password} instead of "admin".{where} Sign in with it and change it '
-                        'in Settings > Workspace > Users, or set DEFAULT_OWNER_PASSWORD before '
-                        'the first start.'
-                    )
         owner_user = user
     else:
         if legacy_owner_user and not legacy_owner_user.roles_new:

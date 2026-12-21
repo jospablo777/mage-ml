@@ -1,7 +1,7 @@
 """
-A server started on every interface makes its owner with a random password (L-290), as it
-starts: main() replaced the listen address '' with 'localhost' for the URL it prints before
-the owner was made, so 0.9.7 made the owner with "admin" in every container (L-295).
+A server started on every interface, as in a container, makes its owner with the password
+"admin" unless DEFAULT_OWNER_PASSWORD names another (0.9.8 made a random one there), and
+logs at the start that the owner still has it.
 """
 import json
 import os
@@ -53,7 +53,6 @@ class OwnerPasswordAtStartTest(unittest.TestCase):
                 cwd=self.directory, env=env, stdout=log, stderr=subprocess.STDOUT,
             )
         self.addCleanup(self._stop)
-        self.password_file = os.path.join(data, 'secrets', 'initial_owner_password')
 
     def _stop(self):
         if self.server.poll() is None:
@@ -74,7 +73,7 @@ class OwnerPasswordAtStartTest(unittest.TestCase):
             body = json.loads(answer.read())
         return 'session' in body and 'token' in (body.get('session') or {})
 
-    def test_a_server_in_a_container_makes_its_owner_with_a_random_password(self):
+    def test_a_server_in_a_container_makes_its_owner_with_admin(self):
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
             self.assertIsNone(self.server.poll(), open(self.log).read()[-3000:])
@@ -86,9 +85,5 @@ class OwnerPasswordAtStartTest(unittest.TestCase):
                 time.sleep(1)
         else:
             self.fail('The server did not start.')
-        self.assertTrue(os.path.exists(self.password_file), open(self.log).read()[-3000:])
-        with open(self.password_file, encoding='utf-8') as file:
-            password = file.read().strip()
-        self.assertIn('created with the password', open(self.log).read())
-        self.assertFalse(self._sign_in('admin'))
-        self.assertTrue(self._sign_in(password))
+        self.assertTrue(self._sign_in('admin'), open(self.log).read()[-3000:])
+        self.assertIn('still has the default password', open(self.log).read())
