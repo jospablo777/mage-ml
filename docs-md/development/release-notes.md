@@ -23,6 +23,11 @@
   column, the same number with another text, as the engine read it as a float. Values now
   get the scale the stream's schema declares (`multipleOf`), with zeros only added (L-297).
   Both fixes are in the engine, `mageml-engine` 0.2.11.
+- ClickHouse: a profile with the wrong port or interface says what to change. A refused
+  port said "Max retries exceeded ... Connection refused", and HTTPS to a plain HTTP port
+  "SSL: WRONG_VERSION_NUMBER". The error now names the HTTP ports (8123, 8443 with HTTPS;
+  9000 is the native protocol's, which MageML does not use), `CLICKHOUSE_INTERFACE` or
+  `CLICKHOUSE_HOST`, with the driver's message after it (CH-6).
 - An older MageML stops on a metadata database a newer one upgraded. 0.9.6 started on a
   database 0.9.7 had migrated: the start printed alembic's "Can't locate revision" traceback
   and went on, and `mage run` ran pipelines, on a schema the older code did not know. The

@@ -92,6 +92,9 @@ every change, a `ReplacingMergeTree` per table, deletes applied, decimals exact
 
 ## Gotchas
 
+- **The HTTP port, not the native one**: profiles use 8123 (8443 with
+  `CLICKHOUSE_INTERFACE: https`); 9000 and 9440 are the native protocol's. A wrong port or
+  interface fails with "Nothing answers on" or "answers plain HTTP, not HTTPS".
 - **Upserts**: `export(df, 'orders', unique_constraints=['id'], unique_conflict_method='UPDATE')`
   replaces the rows of the frame's keys (IGNORE keeps them); a rerun changes nothing. A
   table it creates is a `ReplacingMergeTree` ordered by the key.

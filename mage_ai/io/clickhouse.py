@@ -2,6 +2,7 @@ import uuid
 from typing import Dict, List, Optional, Union
 
 import clickhouse_connect
+from clickhouse_connect.driver.exceptions import OperationalError
 from pandas import DataFrame, Series
 
 from mage_ai.io import clickhouse_types
@@ -27,6 +28,40 @@ CHAIN_VIEW_COMMENT = 'MageML compiled chain view'
 TZ_MODE = 'schema'
 
 
+def connection_hint(error: str, settings: Dict) -> Optional[str]:
+    """
+    What to change in a profile when ClickHouse could not be reached (CH-6):
+    clickhouse-connect's "Max retries exceeded ... Connection refused" or "SSL:
+    WRONG_VERSION_NUMBER" did not name the setting. None for other errors.
+    """
+    host = settings.get('host') or 'localhost'
+    port = settings.get('port')
+    https = str(settings.get('interface') or '').lower() == 'https' or bool(
+        settings.get('secure'))
+    where = f'{host}:{port}' if port else host
+    if 'WRONG_VERSION_NUMBER' in error or 'wrong version number' in error:
+        return (
+            f'{where} answers plain HTTP, not HTTPS: set CLICKHOUSE_INTERFACE to http, or use '
+            "the server's HTTPS port (8443 by default)"
+        )
+    if 'NameResolutionError' in error or 'nodename nor servname' in error or \
+            'Name or service not known' in error:
+        return f'{host} is not a known host: check CLICKHOUSE_HOST'
+    if 'Connection refused' in error or 'NewConnectionError' in error:
+        return (
+            f'Nothing answers on {where}: MageML talks to ClickHouse over HTTP, on port 8123 '
+            '(8443 with CLICKHOUSE_INTERFACE https); 9000 and 9440 are the native protocol\'s, '
+            'which it does not use'
+        )
+    if not https and ('RemoteDisconnected' in error or 'Connection reset' in error
+                      or 'plain HTTP request was sent to HTTPS port' in error):
+        return (
+            f'{where} closed the connection: if it is an HTTPS port, set '
+            'CLICKHOUSE_INTERFACE to https'
+        )
+    return None
+
+
 class ClickHouse(BaseSQLDatabase):
     """
     Handles data transfer between a ClickHouse data warehouse and the Mage app.
@@ -49,7 +84,13 @@ class ClickHouse(BaseSQLDatabase):
         # naive_utc, dropped the zone of UTC columns only.
         kwargs.setdefault('tz_mode', TZ_MODE)
         with self.printer.print_msg('Connecting to ClickHouse'):
-            self.client = clickhouse_connect.get_client(**kwargs)
+            try:
+                self.client = clickhouse_connect.get_client(**kwargs)
+            except OperationalError as error:
+                hint = connection_hint(str(error), kwargs)
+                if hint is None:
+                    raise
+                raise OperationalError(f'{hint} ({error})') from error
 
     @classmethod
     def with_config(cls, config: BaseConfigLoader) -> 'ClickHouse':
