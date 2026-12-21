@@ -246,6 +246,19 @@ class PublishWorkflowTest(unittest.TestCase):
                                 f'{name} runs after a job that can be skipped: {condition!r}')
         self.assertIn('publish', before('pypi') & before('pages'))
 
+    def test_a_job_that_runs_after_a_skipped_job_refuses_a_cancelled_one(self):
+        # !cancelled() lets a job run after a skipped one, and its other conditions must then
+        # refuse every result but success and skipped. Qualify refused only 'failure': GitHub
+        # cancels a job that waits 15 minutes for a macOS runner, and the release qualified
+        # and offered to publish without the macOS mageml-cli wheel.
+        _, workflow = self.workflow('release.yml')
+        for name, job in workflow['jobs'].items():
+            condition = str(job.get('if', ''))
+            if '!cancelled()' not in condition or 'contains(needs.*.result' not in condition:
+                continue
+            for result in ('failure', 'cancelled'):
+                self.assertIn(f"!contains(needs.*.result, '{result}')", condition, name)
+
     def test_the_release_neither_restores_nor_saves_a_cache(self):
         """A cache saved under a release tag serves no later run, and a release built from a
         restored cache ships what the cache held (I-820)."""

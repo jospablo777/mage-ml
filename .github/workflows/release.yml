@@ -404,7 +404,11 @@ jobs:
     # wheels come from its build jobs or, unchanged, from the reused job; the other is
     # skipped, which is not a failure.
     needs: [contract, python, native, cli, engine, reused]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
+    # A cancelled job is no failure: GitHub cancels a job that waits 15 minutes for a macOS
+    # runner, and qualifying without its wheels let the release publish without them.
+    if: >-
+      ${{ !cancelled() && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled') }}
     strategy:
       fail-fast: false
       matrix:
