@@ -1,5 +1,6 @@
 import datetime as dt
 import decimal
+import ipaddress
 import uuid
 
 import pandas as pd
@@ -89,3 +90,24 @@ class ValuesForInsertTest(TestCase):
         values = clickhouse_types.values_for_insert(series, 'Nullable(Date32)')
 
         self.assertEqual(values.tolist(), [dt.date(2024, 1, 1), None])
+
+
+class ObjectColumnTypeTest(TestCase):
+    def test_addresses_and_tuples_keep_their_types(self):
+        # Read from IPv4, IPv6 and Tuple columns, they were exported as text (CH-2).
+        cases = [
+            ('IPv4', [ipaddress.IPv4Address('10.0.0.1'), None]),
+            ('IPv6', [ipaddress.IPv6Address('::1')]),
+            ('Tuple(Int64, String)', [(1, 'a'), (2, 'b')]),
+            ('Tuple(Int64, Nullable(String))', [(1, None), (2, 'b')]),
+            # Lists stay arrays; tuples of other lengths, or with a null, are not Tuples.
+            ('Array(Int64)', [[1, 2], [3]]),
+            ('Array(Int64)', [(1, 2), (3,)]),
+            ('String', [(1, 'a'), None]),
+        ]
+        for expected, values in cases:
+            with self.subTest(expected=expected, values=values):
+                self.assertEqual(
+                    clickhouse_types.column_type(pd.Series(values, dtype=object)), expected)
+        self.assertEqual(clickhouse_types.nullable('Tuple(Int64, String)'),
+                         'Tuple(Int64, String)')
