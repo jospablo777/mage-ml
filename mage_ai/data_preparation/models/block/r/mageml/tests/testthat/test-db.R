@@ -118,6 +118,21 @@ test_that("db_connect applies DUCKDB_SETTINGS to the DuckDB connection", {
   expect_equal(as.integer(threads), 3L)
 })
 
+# A configured ClickHouse that does not answer (a CI job without the service).
+skip_if_no_clickhouse <- function(host) {
+  port <- as.integer(Sys.getenv("MAGE_TEST_CLICKHOUSE_PORT", "8123"))
+  reachable <- tryCatch(
+    {
+      connection <- socketConnection(host, port, timeout = 2, open = "r+")
+      close(connection)
+      TRUE
+    },
+    error = function(e) FALSE,
+    warning = function(w) FALSE
+  )
+  testthat::skip_if(!reachable, "ClickHouse does not answer")
+}
+
 test_that("ClickHouse settings become ClickHouseHTTP arguments", {
   config <- list(
     CLICKHOUSE_HOST = "ch", CLICKHOUSE_PORT = "8443", CLICKHOUSE_USERNAME = "u",
@@ -139,6 +154,7 @@ test_that("db_connect reads ClickHouse unsigned integers as integers", {
   skip_if_not_installed("ClickHouseHTTP")
   host <- Sys.getenv("MAGE_TEST_CLICKHOUSE_HOST")
   skip_if(!nzchar(host), "ClickHouse is not configured")
+  skip_if_no_clickhouse(host)
   state$io_config <- list(default = list(
     CLICKHOUSE_HOST = host,
     CLICKHOUSE_PORT = Sys.getenv("MAGE_TEST_CLICKHOUSE_PORT", "8123"),
@@ -162,6 +178,7 @@ test_that("read_sql reads ClickHouse", {
   skip_if_not_installed("ClickHouseHTTP")
   host <- Sys.getenv("MAGE_TEST_CLICKHOUSE_HOST")
   skip_if(!nzchar(host), "ClickHouse is not configured")
+  skip_if_no_clickhouse(host)
   state$io_config <- list(default = list(
     CLICKHOUSE_HOST = host,
     CLICKHOUSE_PORT = Sys.getenv("MAGE_TEST_CLICKHOUSE_PORT", "8123"),

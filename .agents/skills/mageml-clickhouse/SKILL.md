@@ -1,6 +1,6 @@
 ---
 name: mageml-clickhouse
-description: Uses ClickHouse from SQL, Python, R and Rust blocks, as a sync source and destination and a change-capture mirror. Use when a pipeline reads or writes ClickHouse, a table needs the right engine, or a mirror must follow a database.
+description: Uses ClickHouse from SQL, Python, R and Rust blocks, as a sync source, destination and change-capture mirror. Use when a pipeline reads or writes ClickHouse, a table needs the right engine, or a mirror must follow a database.
 ---
 
 # ClickHouse in MageML

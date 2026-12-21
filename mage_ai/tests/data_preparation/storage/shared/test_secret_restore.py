@@ -11,7 +11,12 @@ import tempfile
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from mage_ai.data_preparation.shared.secrets import create_secret, get_secret_value
+from mage_ai.data_preparation.shared.secrets import (
+    create_secret,
+    get_secret_value,
+    get_secrets_dir,
+)
+from mage_ai.orchestration.constants import Entity
 from mage_ai.orchestration.db.models.secrets import Secret
 from mage_ai.tests.base_test import DBTestCase
 
@@ -28,7 +33,8 @@ class SecretRestoreTest(DBTestCase):
         self.addCleanup(patcher.stop)
         Secret.query.delete()
         create_secret('warehouse_password', 's3cret')
-        self.secrets = os.path.join(self.data, 'secrets')
+        # Where the key is, as get_secrets_dir finds it (each test worker has its own).
+        self.secrets = get_secrets_dir(Entity.GLOBAL)
 
     def read(self):
         printed = io.StringIO()
