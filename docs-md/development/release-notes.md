@@ -29,7 +29,9 @@
   9000 is the native protocol's, which MageML does not use), `CLICKHOUSE_INTERFACE` or
   `CLICKHOUSE_HOST`, with the driver's message after it (CH-6).
 - ClickHouse: `export()` creates `IPv4` and `IPv6` columns for addresses read from such
-  columns; they were `String` columns of their text (CH-2).
+  columns, and `Tuple(...)` columns for tuples of one length, as read from `Tuple` columns.
+  Addresses were `String` columns of their text, and tuples JSON text, or arrays when their
+  elements shared a type (CH-2).
 - An older MageML stops on a metadata database a newer one upgraded. 0.9.6 started on a
   database 0.9.7 had migrated: the start printed alembic's "Can't locate revision" traceback
   and went on, and `mage run` ran pipelines, on a schema the older code did not know. The

@@ -221,6 +221,20 @@ def test_ip_addresses_and_uuids_keep_their_types(mage_clickhouse, ch):
     assert rows(ch, 'addresses_copy') == rows(ch, 'addresses')
 
 
+def test_tuples_keep_their_types(mage_clickhouse, ch):
+    """Tuples read from Tuple columns were exported as JSON text ('[1, "a"]'), or as arrays
+    when their elements shared a type (CH-2)."""
+    ch.command('DROP TABLE IF EXISTS pairs')
+    ch.command('CREATE TABLE pairs (id Int32, t Tuple(Int32, String), '
+               'same Tuple(Int64, Int64)) ENGINE = MergeTree ORDER BY id')
+    ch.command("INSERT INTO pairs VALUES (1, (1, 'a'), (5, 6)), (2, (-2, 'b'), (7, 8))")
+    frame = mage_clickhouse.load('SELECT * FROM pairs', verbose=False)
+    mage_clickhouse.export(frame, 'pairs_copy', if_exists='replace', verbose=False)
+    types = column_types(ch, 'pairs_copy')
+    assert (types['t'], types['same']) == ('Tuple(Int64, String)', 'Tuple(Int64, Int64)'), types
+    assert rows(ch, 'pairs_copy') == [(1, (1, 'a'), (5, 6)), (2, (-2, 'b'), (7, 8))]
+
+
 def test_a_replace_swaps_the_table_at_once_and_a_failed_one_changes_nothing(
     mage_clickhouse, ch,
 ):

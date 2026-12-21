@@ -142,7 +142,24 @@ def _element_type(values: List[Any], depth: int = 0) -> Optional[str]:
     return f'Nullable({inner})' if len(present) != len(values) else inner
 
 
+def _tuple_type(present: List[Any]) -> Optional[str]:
+    """Tuple(T1, T2, ...) for Python tuples of one length, as read from Tuple columns; they
+    were JSON text, or arrays when their elements shared a type (CH-2). None otherwise."""
+    if not all(isinstance(v, tuple) for v in present):
+        return None
+    lengths = {len(v) for v in present}
+    if len(lengths) != 1 or 0 in lengths:
+        return None
+    parts = [_element_type([v[at] for v in present]) for at in range(lengths.pop())]
+    if any(part is None for part in parts):
+        return None
+    return f'Tuple({", ".join(parts)})'
+
+
 def _composite_type(present: List[Any]) -> Optional[str]:
+    tuple_type = _tuple_type(present)
+    if tuple_type:
+        return tuple_type
     if all(isinstance(v, (list, tuple, np.ndarray)) for v in present):
         inner = _element_type([e for v in present for e in list(v)])
         return f'Array({inner})' if inner else None
@@ -183,8 +200,8 @@ def column_type(series: pd.Series) -> str:
 
 
 def nullable(clickhouse_type: str) -> str:
-    if clickhouse_type.startswith(('Array(', 'Map(')):
-        # Arrays and maps cannot be Nullable in ClickHouse.
+    if clickhouse_type.startswith(('Array(', 'Map(', 'Tuple(')):
+        # Arrays, maps and tuples cannot be Nullable in ClickHouse.
         return clickhouse_type
     return f'Nullable({clickhouse_type})'
 
@@ -238,6 +255,13 @@ def values_for_insert(series: pd.Series, clickhouse_type: Optional[str]) -> pd.S
         empty = [] if clickhouse_type.startswith('Array(') else {}
         return pd.Series(
             [empty if _is_missing(v) else _plain_value(v) for v in series.tolist()],
+            index=series.index,
+            dtype=object,
+        )
+    if clickhouse_type.startswith('Tuple('):
+        # Tuples as tuples of plain values (a Tuple column has no null).
+        return pd.Series(
+            [tuple(_plain_value(e) for e in v) for v in series.tolist()],
             index=series.index,
             dtype=object,
         )
