@@ -51,6 +51,9 @@ def run_server(tmp_path_factory, **extra_env):
     env = dict(
         os.environ, MAGE_GATEWAY='on', MAGE_ENGINE_PATH=str(engine),
         DISABLE_AUTO_BROWSER_OPEN='true', MAGE_DATA_DIR=str(folder / 'data'),
+        # Its own metadata database in its folder, not the test run's (MAGE_TEST_DB, which
+        # the conftest sets and the server would inherit).
+        MAGE_TEST_DB=str(folder / 'test.db'),
         # The tests count every comparison; none may be skipped on a slow runner.
         MAGE_GATEWAY_SHADOW_CONCURRENCY='64',
         # The tests sign in as admin; in a container the owner gets a random password.
