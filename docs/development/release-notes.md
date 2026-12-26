@@ -1,6 +1,6 @@
 # Release notes
 
-## MageML 0.9.9 (unreleased)
+## MageML 0.9.9 (2026-12-26)
 
 Fixes for streams: building a streaming service on 0.9.8.1 turned up 21 problems. 19 are fixed,
 each with a test; four of those lost good messages or stopped a stream for good. The other two

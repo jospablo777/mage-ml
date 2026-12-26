@@ -674,6 +674,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [v0.9.7](development/releases/v0.9.7.md)
 - [v0.9.8](development/releases/v0.9.8.md)
 - [v0.9.8.1](development/releases/v0.9.8.1.md)
+- [Kafka sink](development/releases/v0.9.9.md)
 - [Releasing MageML](development/releasing.md)
 - [Resource-aware scheduling](development/resource-scheduling.md)
 - [Rust run engine for triggered runs](development/run-engine.md)
