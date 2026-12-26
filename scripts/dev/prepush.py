@@ -201,7 +201,9 @@ def services_of(folder: str) -> str:
             path.read_text(encoding='utf-8', errors='replace').lower()
             for path in (ROOT / 'integration_tests' / folder).rglob('*.py')
         )
-        named = [n for n in wanted if n.replace('-', '_') in code or n in code]
+        # The Iceberg tests name their catalog's address, not its service (iceberg-rest).
+        named = [n for n in wanted
+                 if n.replace('-', '_') in code or n in code or folder in n.split('-')]
         wanted = named or wanted or ['?']
     # A folder named for one service whose tests use another's database (a ClickHouse
     # source syncing into PostgreSQL) skipped those tests without it.

@@ -31,6 +31,8 @@ class ServicesOfTest(unittest.TestCase):
                 self.assertNotIn('?', services)
                 self.assertTrue(services)
         self.assertIn('minio', prepush.services_of('s3').split())
+        # Without its catalog, every Iceberg test was skipped.
+        self.assertIn('iceberg-rest', prepush.services_of('iceberg').split())
 
     def test_an_unknown_folder_says_so(self):
         self.assertEqual(prepush.services_of('no_such_folder'), '?')

@@ -21,6 +21,9 @@ the engine's memory on a small machine (L-321). No schema migration.
   lost the fields around it.
 - Connectors write their lines to the service's log on standard output, one line each. They
   went to standard error, and lines of several streams could mix.
+- **`mageml_stream_positions` has one more row per partition of an exactly-once Kafka
+  stream**: the topic's id, under a partition name that ends in `#topic`. Leave those rows out
+  of a query that adds up or compares `next_offset`.
 
 ### New
 

@@ -168,7 +168,9 @@ def positions_kept(env, table, stream):
     except (NoSuchTableError, NoSuchNamespaceError):
         return 0
     prefix = f'mageml.stream.{stream}.position.'
-    return sum(int(v) for k, v in properties.items() if k.startswith(prefix))
+    # A name that ends in #topic keeps the topic's id, not an offset.
+    return sum(int(v) for k, v in properties.items()
+               if k.startswith(prefix) and not k.endswith('#topic'))
 
 
 def test_exactly_once_keeps_each_message_once_through_killed_engines(

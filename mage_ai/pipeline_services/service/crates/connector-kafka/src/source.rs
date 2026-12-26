@@ -1120,7 +1120,14 @@ impl KafkaSource {
         }
         let until = *self.full_since.get_or_insert(now) + HOLD;
         if now < until && !self.one_waits_for_messages() {
-            return Some(until.min(now + ROOM_EVERY));
+            // The poll thread, which reads the answers to the commits, waits on the full
+            // channel: a partition at its unconfirmed limit waited for one until HOLD.
+            let confirmed = self.committer.drain(&self.table);
+            return Some(if confirmed {
+                now
+            } else {
+                until.min(now + ROOM_EVERY)
+            });
         }
         self.pause_overfull();
         None

@@ -12,8 +12,8 @@ pub(crate) struct Committer {
     consumer: Arc<KafkaConsumer>,
 }
 
-// SAFETY: a librdkafka queue is thread safe: the stream's task commits through it and the
-// poll thread drains it.
+// SAFETY: a librdkafka queue is thread safe: the stream's task commits through it, and
+// the poll thread drains it, or the stream's task while that thread waits.
 unsafe impl Send for Committer {}
 
 // SAFETY: as for Send: librdkafka locks the queue itself, and the Rust side only reads the

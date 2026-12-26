@@ -71,7 +71,8 @@ def kept(pg, schema, stream):
             return 0
         cursor.execute(
             f'SELECT coalesce(sum(next_offset), 0) FROM {schema}.mageml_stream_positions '
-            'WHERE stream = %s', (stream,),
+            # A name that ends in #topic keeps the topic's id, not an offset.
+            "WHERE stream = %s AND source_partition NOT LIKE '%%#topic'", (stream,),
         )
         found = int(cursor.fetchone()[0])
     pg.rollback()

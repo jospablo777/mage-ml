@@ -466,6 +466,8 @@ then gets each message's rows once, through crashes, restarts and rebalances.
 - The topic's id is kept with its offsets. When the topic was deleted and created again
   under the same name, the stream says so in the log and starts it as `auto_offset_reset`
   says, instead of going on from an offset of the old topic.
+  The id is one more row per partition, whose partition name ends in `#topic`: leave those
+  rows out of a query that adds up or compares offsets.
 - Taking a partition raises its epoch in the table, and a commit updates a partition's
   offset only at the epoch its instance took it: an instance that lost a partition to
   another commits nothing of it, and stops.
