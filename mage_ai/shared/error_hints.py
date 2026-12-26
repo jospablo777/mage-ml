@@ -195,6 +195,24 @@ def _project_module_hint(name: str, repo_path: Optional[str]) -> Optional[str]:
     )
 
 
+def _project_name_hint(name: str, repo_path: Optional[str]) -> Optional[str]:
+    """The hint for the project's own name missing: no package of that name is meant."""
+    project = _project_path(repo_path)
+    if not project:
+        return None
+    project = os.path.realpath(project)
+    top = name.split('.')[0]
+    if top != os.path.basename(project) or _module_location(top) is not None:
+        return None
+    return (
+        f'{top} is this project, and the folder it is in ({os.path.dirname(project)}) is not '
+        "on Python's import path, so its modules are not found by the project's name. "
+        'MageML puts it there where it runs blocks; a program of your own has to do it (for '
+        f'example with PYTHONPATH). Do not install a package named {package_for(name)} from '
+        'PyPI: it is not this code.'
+    )
+
+
 def _data_folder(repo_path: Optional[str]) -> Optional[str]:
     """The folder block outputs go to, or None when it cannot be found."""
     try:
@@ -228,7 +246,8 @@ def hint_for(error: BaseException, repo_path: Optional[str] = None) -> Optional[
             hint = _missing_submodule_hint(error.name, repo_path)
             if hint:
                 return hint
-        hint = _project_module_hint(error.name, repo_path)
+        hint = (_project_module_hint(error.name, repo_path)
+                or _project_name_hint(error.name, repo_path))
         if hint:
             return hint
         package = package_for(error.name)

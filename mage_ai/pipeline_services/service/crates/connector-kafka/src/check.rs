@@ -8,11 +8,12 @@ use mage_stream_ports::check::{ConnectionReport, human_duration};
 use rdkafka::admin::{AdminClient, AdminOptions, ResourceSpecifier};
 use rdkafka::client::DefaultClientContext;
 use rdkafka::consumer::{BaseConsumer, Consumer};
-use rdkafka::error::{KafkaError, RDKafkaErrorCode};
+use rdkafka::error::{KafkaError, KafkaResult, RDKafkaErrorCode};
 use rdkafka::{Offset, TopicPartitionList};
 use serde_json::Value;
 
 use crate::oauth::{self, OAuth};
+use crate::start::coordinator_not_ready;
 use crate::{client_config, text};
 
 const WITHIN: Duration = Duration::from_secs(10);
@@ -213,7 +214,7 @@ fn check_topic(
     for &partition in &partitions {
         list.add_partition(topic, partition);
     }
-    let committed = match consumer.committed_offsets(list, WITHIN) {
+    let committed = match committed_offsets(consumer, &list) {
         Ok(committed) => committed,
         Err(error) => {
             return match refused(&error) {
@@ -249,6 +250,24 @@ fn check_topic(
             ));
         }
         report
+    }
+}
+
+/// The group's committed positions, asked again while the brokers choose the group's
+/// coordinator: for the first seconds after a broker starts they answer that none of them
+/// is it, and the check called a healthy broker failed.
+fn committed_offsets(
+    consumer: &BaseConsumer,
+    list: &TopicPartitionList,
+) -> KafkaResult<TopicPartitionList> {
+    let deadline = std::time::Instant::now() + WITHIN;
+    loop {
+        match consumer.committed_offsets(list.clone(), WITHIN) {
+            Err(error) if coordinator_not_ready(&error) && std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            answer => return answer,
+        }
     }
 }
 

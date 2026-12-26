@@ -28,5 +28,6 @@ Triggered runs, the editor, and [exported services](/production/stream-services#
 write the table with the engine's [Delta Lake sink](/production/stream-services#delta-lake):
 `table_uri` is its `table`, and the account's name and key its Azure storage options. A
 missing table is made from the first batch, as `write_deltalake` makes it. A stream appends:
-`mode` is `append`, and `file_type` is `delta`. Write `access_key` as
+`mode` is `append`, and `file_type` is `delta`. For numbers in time columns, set
+[`timestamp_unit`](/guides/streaming/destinations/delta). Write `access_key` as
 `"{{ env_var('NAME') }}"`; a key written in the file stops the export.

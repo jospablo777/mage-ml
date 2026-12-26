@@ -430,7 +430,7 @@ impl TransformSession for PythonStreamSession {
             }) = self
                 .state
                 .admit(&envelopes)
-                .map_err(TransformError::Crash)?
+                .map_err(TransformError::NotReady)?
             else {
                 // Every message was held already, or a timer batch has nothing due: the
                 // worker is not asked.
@@ -504,7 +504,8 @@ impl TransformSession for PythonStreamSession {
                 .await
                 .map_err(|error| match error {
                     WorkerError::Timeout(_) => TransformError::Timeout(error.to_string()),
-                    WorkerError::Crashed(_) | WorkerError::Start(_) | WorkerError::Cancelled => {
+                    WorkerError::Start(_) => TransformError::NotReady(error.to_string()),
+                    WorkerError::Crashed(_) | WorkerError::Cancelled => {
                         TransformError::Crash(error.to_string())
                     }
                     WorkerError::Protocol(_) => TransformError::Protocol(error.to_string()),
@@ -522,7 +523,12 @@ impl TransformSession for PythonStreamSession {
                 if !details.is_empty() {
                     self.log.error(Some(block), details);
                 }
-                return Err(TransformError::User(format!("{block}: {message}")));
+                let error = format!("{block}: {message}");
+                return Err(if reply.error["phase"] == "load" {
+                    TransformError::NotReady(error)
+                } else {
+                    TransformError::User(error)
+                });
             }
             self.state
                 .apply(
@@ -531,7 +537,7 @@ impl TransformSession for PythonStreamSession {
                     &reply.state_updates,
                     &reply.timer_updates,
                 )
-                .map_err(TransformError::Crash)?;
+                .map_err(TransformError::NotReady)?;
             let mut outputs = BTreeMap::new();
             for (block, messages) in &reply.outputs {
                 outputs.insert(block.clone(), to_batch(messages, partition)?);

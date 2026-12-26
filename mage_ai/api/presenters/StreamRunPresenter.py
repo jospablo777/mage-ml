@@ -18,6 +18,7 @@ class StreamRunPresenter(BasePresenter):
         'late',
         'lag_history',
         'last_error',
+        'last_error_at',
         'logs',
         'messages_in',
         'messages_out',

@@ -4,7 +4,7 @@ inferred from its first rows, and rows as a table's Arrow columns. The engine's 
 read messages the same way.
 """
 import json
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from mage_ai.streaming.sinks.base import MESSAGE_FORMAT_V2_KEYS
 
@@ -64,7 +64,47 @@ def inferred_columns(rows: List[Dict], declared: Dict, sink: str) -> Dict[str, s
     return seen
 
 
-def arrow_rows(rows: List[Dict], schema):
+# What a number in a time column counts since 1970 (`timestamp_unit`), in nanoseconds.
+TIMESTAMP_UNITS = {'s': 1_000_000_000, 'ms': 1_000_000, 'us': 1_000, 'ns': 1}
+
+
+def check_timestamp_unit(unit: Optional[str], sink: str) -> None:
+    if unit is not None and unit not in TIMESTAMP_UNITS:
+        raise ValueError(
+            f'{sink} timestamp_unit is s, ms, us or ns (what a number in a timestamp column '
+            f'counts since 1970), not {unit}.'
+        )
+
+
+def _times(values: List, column, unit: Optional[str], sink: str) -> List:
+    """
+    A date or timestamp column's values with its numbers as times. Arrow takes a number for
+    the column's own unit (microseconds), so without `timestamp_unit` one is refused.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    import pyarrow as pa
+
+    found = []
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            found.append(value)
+            continue
+        if unit is None:
+            raise ValueError(
+                f'{sink}: column {column.name} is a time and a message has the number {value}, '
+                "which does not say what it counts. Set timestamp_unit in the sink's settings "
+                "(ms for a Kafka message's time), or send ISO 8601 text."
+            )
+        nanos = TIMESTAMP_UNITS[unit]
+        micros = value * nanos // 1000 if isinstance(value, int) else round(value * nanos / 1000)
+        time = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=micros)
+        found.append(time.date() if pa.types.is_date(column.type) else time.isoformat())
+    return found
+
+
+def arrow_rows(rows: List[Dict], schema, sink: str = 'The table sink',
+               timestamp_unit: Optional[str] = None):
     """
     The rows as a pyarrow table of `schema`: fields it does not have are left out, columns a
     row does not have are null, and text columns take other values as their JSON text.
@@ -80,6 +120,8 @@ def arrow_rows(rows: List[Dict], schema):
             values = [v if v is None or isinstance(v, str) else json.dumps(v) for v in values]
             arrays.append(pa.array(values, type=column.type))
             continue
+        if pa.types.is_timestamp(column.type) or pa.types.is_date(column.type):
+            values = _times(values, column, timestamp_unit, sink)
         try:
             arrays.append(pa.array(values, type=column.type))
         except (pa.ArrowInvalid, pa.ArrowTypeError, TypeError):

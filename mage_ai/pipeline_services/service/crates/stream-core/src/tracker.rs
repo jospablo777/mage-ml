@@ -249,6 +249,16 @@ impl AckTracker {
         }
     }
 
+    /// How many messages the batch holds; None when it is not in flight.
+    pub fn records(&self, id: BatchId) -> Option<u32> {
+        self.partitions
+            .get(&id.partition)?
+            .in_flight
+            .iter()
+            .find(|batch| batch.meta.id == id)
+            .map(|batch| batch.meta.records)
+    }
+
     /// The batch also needs a confirmation from `sink` before it is done (its rejected
     /// messages written to the dead-letter sink).
     pub fn require(&mut self, id: BatchId, sink: SinkId) -> bool {

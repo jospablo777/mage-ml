@@ -1,6 +1,7 @@
 """Errors that name the failed block and say what to do."""
 import os
 import sys
+import tempfile
 import textwrap
 import traceback
 from pathlib import Path
@@ -68,6 +69,16 @@ class HintTest(TestCase):
         self.assertIn('The project folder json has the name of', hint)
         self.assertIn(os.path.dirname(json.__file__), hint)
         self.assertIn('Rename the project folder', hint)
+
+    def test_the_projects_own_name_is_not_offered_as_a_package(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = os.path.join(folder, 'corner_shop')
+            os.mkdir(project)
+            for name in ('corner_shop', 'corner_shop.utils'):
+                hint = error_hints.hint_for(
+                    ModuleNotFoundError(f"No module named '{name}'", name=name), project)
+                self.assertIn('corner_shop is this project', hint)
+                self.assertNotIn('uv pip install', hint)
 
     def test_a_missing_submodule_of_an_installed_package_is_not_an_install(self):
         hint = error_hints.hint_for(

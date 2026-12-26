@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use arrow_array::RecordBatch;
-use arrow_schema::{DataType, SchemaRef};
+use arrow_schema::{DataType, SchemaRef, TimeUnit};
 use iceberg::arrow::{RecordBatchPartitionSplitter, schema_to_arrow_schema};
 use iceberg::memory::{MEMORY_CATALOG_WAREHOUSE, MemoryCatalogBuilder};
 use iceberg::spec::{
@@ -24,7 +24,7 @@ use iceberg::writer::partitioning::fanout_writer::FanoutWriter;
 use iceberg::writer::{IcebergWriter, IcebergWriterBuilder};
 use iceberg::{Catalog, CatalogBuilder, ErrorKind, TableCreation, TableIdent};
 use iceberg_catalog_rest::RestCatalogBuilder;
-use mage_stream_ports::ConnectorError;
+use mage_stream_ports::{ConnectorError, times};
 use parquet::basic::{Compression, ZstdLevel};
 use parquet::file::properties::WriterProperties;
 use serde_json::Value;
@@ -56,6 +56,8 @@ pub(crate) struct Settings {
     pub rescue: Option<String>,
     /// `schema_evolution: add_columns`: a field the table lacks becomes a column.
     pub add_columns: bool,
+    /// `timestamp_unit`: what a number in a date or timestamp column counts.
+    pub timestamp_unit: Option<times::Unit>,
 }
 
 /// `expire_snapshots: {older_than: 1d, keep: 100, every: 10m}`: after a commit, at most once
@@ -253,6 +255,7 @@ impl Settings {
             columns,
             partition_by,
             rescue: mage_stream_ports::rescue::setting(config, "Iceberg")?,
+            timestamp_unit: times::setting(config, "Iceberg")?,
             add_columns: match config.get("schema_evolution").and_then(Value::as_str) {
                 None | Some("none") => false,
                 Some("add_columns") => true,
@@ -410,10 +413,39 @@ pub(crate) struct Version {
     splitter: Option<Arc<RecordBatchPartitionSplitter>>,
     /// Text columns: a list or an object in one is written as its JSON text.
     text_columns: Vec<String>,
+    time_columns: Vec<times::TimeColumn>,
+    timestamp_unit: Option<times::Unit>,
+}
+
+/// The table's date and timestamp columns.
+fn time_columns(schema: &SchemaRef) -> Vec<times::TimeColumn> {
+    schema
+        .fields()
+        .iter()
+        .filter_map(|field| {
+            let step_nanos = match field.data_type() {
+                DataType::Date32 => times::DAY_NANOS,
+                DataType::Timestamp(unit, _) => match unit {
+                    TimeUnit::Second => 1_000_000_000,
+                    TimeUnit::Millisecond => 1_000_000,
+                    TimeUnit::Microsecond => 1_000,
+                    TimeUnit::Nanosecond => 1,
+                },
+                _ => return None,
+            };
+            Some(times::TimeColumn {
+                name: field.name().clone(),
+                step_nanos,
+            })
+        })
+        .collect()
 }
 
 impl Version {
-    pub fn new(table: Table) -> Result<Version, ConnectorError> {
+    pub fn new(
+        table: Table,
+        timestamp_unit: Option<times::Unit>,
+    ) -> Result<Version, ConnectorError> {
         let schema = table.metadata().current_schema().clone();
         let arrow = Arc::new(
             schema_to_arrow_schema(&schema)
@@ -445,6 +477,8 @@ impl Version {
             .collect();
         Ok(Version {
             table,
+            time_columns: time_columns(&arrow),
+            timestamp_unit,
             arrow,
             splitter,
             text_columns,
@@ -458,6 +492,8 @@ impl Version {
             arrow: self.arrow.clone(),
             splitter: self.splitter.clone(),
             text_columns: self.text_columns.clone(),
+            time_columns: self.time_columns.clone(),
+            timestamp_unit: self.timestamp_unit,
         }
     }
 
@@ -498,6 +534,12 @@ impl Version {
                 let Some(arrow) = self.arrow.field_with_name(name).ok() else {
                     return false;
                 };
+                if field.is_number()
+                    && self.timestamp_unit.is_none()
+                    && self.time_columns.iter().any(|c| c.name == name)
+                {
+                    return true;
+                }
                 let alone = Arc::new(arrow_schema::Schema::new(vec![
                     arrow.clone().with_nullable(true),
                 ]));
@@ -529,6 +571,9 @@ impl Version {
             .map_err(|e| fatal(format!("Iceberg: {e}")))?;
         let mut text = Vec::with_capacity(values.iter().map(|v| v.len() + 1).sum());
         for value in values {
+            let timed =
+                times::in_column_units(value, &self.time_columns, self.timestamp_unit, "Iceberg")?;
+            let value = timed.as_deref().unwrap_or(value);
             match self.nested_as_text(value)? {
                 Some(rewritten) => text.extend_from_slice(&rewritten),
                 None => text.extend_from_slice(value),

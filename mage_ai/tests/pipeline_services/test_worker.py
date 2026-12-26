@@ -1,3 +1,4 @@
+import copy
 import io
 import json
 import logging
@@ -8,6 +9,7 @@ import tempfile
 import textwrap
 import unittest
 from datetime import datetime
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -1160,6 +1162,82 @@ class StreamStateTest(WorkerTestCase):
         self.assertEqual([f['row'] for f in result['failures']], [1])
         # a was counted twice, by the messages that ran; b's failed message left no trace.
         self.assertEqual(result['state_updates'], {'count': {'a': 3}})
+
+    def test_a_key_that_is_not_text_finds_what_it_stored_in_the_batch_before(self):
+        # The engine's keys are text: 5 is '5' and a missing one 'null'. state.get(5) found
+        # nothing in the next batch, and each count started again.
+        first = self.stream([{'card': 5}, {'card': None}, {'card': True}], {})
+        kept = first['state_updates']['count']
+        self.assertEqual(kept, {'5': 1, 'null': 1, 'true': 1})
+        second = self.stream([{'card': 5}, {'card': None}, {'card': True}], kept)
+        self.assertEqual([m['seen'] for m in second['outputs']['count']], [2, 2, 2])
+
+    def test_splitting_a_batch_copies_only_the_state_it_reads(self):
+        # Each attempt copied the state of every key of the batch: 22 attempts for one bad
+        # message in 2,000.
+        block = self.block('''
+            @transformer
+            def f(messages, *args, **kwargs):
+                state = kwargs['state']
+                for m in messages:
+                    if m.get('fail'):
+                        raise ValueError('a bad message')
+                    state[m['card']]['seen'].append(m['n'])
+                return messages
+        ''', name='count')
+        keys = [f'c{n}' for n in range(256)]
+        messages = [dict(card=key, n=n, fail=n == 200) for n, key in enumerate(keys)]
+        state = {key: {'seen': [-1]} for key in keys}
+        with patch.object(worker, '_copied', side_effect=lambda v: copy.deepcopy(v)) as copied:
+            result = worker.run_stream_batch(dict(
+                chain=[block], messages=messages, isolate=True, kwargs={},
+                state={'count': state}))
+        self.assertEqual([f['row'] for f in result['failures']], [200])
+        updates = result['state_updates']['count']
+        self.assertEqual(len(updates), 255)
+        self.assertEqual(updates['c7'], {'seen': [-1, 7]})
+        self.assertEqual(state['c7'], {'seen': [-1]})
+        # The 200 before the bad one, then halves: far from 17 attempts times 256 keys.
+        self.assertLess(copied.call_count, 800)
+
+    def test_state_is_a_dict_whose_values_are_the_attempts_own(self):
+        original = {'a': [1], 'b': {'n': 1}, 'c': [3]}
+
+        def values():
+            return worker.KeyedValues(original)
+
+        reads = {
+            'get': lambda s: s.get('a'),
+            'item': lambda s: s['a'],
+            'items': lambda s: dict(s.items())['a'],
+            'values': lambda s: next(iter(s.values())),
+            'dict': lambda s: dict(s)['a'],
+            'unpacked': lambda s: {**s}['a'],
+            'copy': lambda s: s.copy()['a'],
+            'copy.copy': lambda s: copy.copy(s)['a'],
+            'or': lambda s: (s | {})['a'],
+            'ror': lambda s: ({} | s)['a'],
+            'setdefault': lambda s: s.setdefault('a', []),
+            'pop': lambda s: s.pop('a'),
+            'deepcopy': lambda s: copy.deepcopy(s)['a'],
+        }
+        for name, read in reads.items():
+            with self.subTest(name):
+                read(values()).append(2)
+                self.assertEqual(original, {'a': [1], 'b': {'n': 1}, 'c': [3]})
+        state = values()
+        self.assertIsInstance(state, dict)
+        self.assertEqual(json.loads(json.dumps(state)), original)
+        state.popitem()[1].append(4)
+        self.assertEqual(original['c'], [3])
+        state['a'].append(2)
+        state.update({7: 'x'}, d=1)
+        state |= {'e': 2}
+        self.assertIn(7, state)
+        self.assertEqual(state.changes(original),
+                         {'a': [1, 2], '7': 'x', 'd': 1, 'e': 2, 'c': None})
+        del state[7]
+        self.assertNotIn('7', state)
 
     def test_without_state_there_are_no_state_updates(self):
         plain = self.block('''

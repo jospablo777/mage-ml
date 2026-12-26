@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use mage_stream_core::{
     BatchId, BatchMeta, Effect, Event, FailureKind, Operation, RunnerConfig, RunnerMachine, SinkId,
-    StopReason,
+    StopReason, Verdict,
 };
 use mage_stream_ports::unwind::{connector_call, unwinding};
 use mage_stream_ports::{
@@ -48,6 +48,8 @@ pub struct StreamStatus {
     /// committed positions agree, so a savepoint can be taken while it runs.
     pub settled: bool,
     pub last_error: Option<String>,
+    /// When `last_error` came (UTC): one from before the stream recovered stays.
+    pub last_error_at: Option<String>,
     /// Per partition: the last acknowledged position, as text.
     pub acknowledged: BTreeMap<u32, String>,
     /// Per partition this instance reads: messages behind the end, where the source knows.
@@ -199,6 +201,15 @@ pub enum StreamState {
     Finished,
 }
 
+impl StreamStatus {
+    /// Keeps an error as the stream's last one, with its time.
+    pub fn set_error(&mut self, message: impl Into<String>) {
+        self.last_error = Some(message.into());
+        self.last_error_at =
+            Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+    }
+}
+
 pub type SharedStatus = Arc<Mutex<StreamStatus>>;
 
 pub struct StreamParts {
@@ -211,6 +222,10 @@ pub struct StreamParts {
     pub transform: Option<Box<dyn TransformSession>>,
     pub config: RunnerConfig,
     pub shutdown_deadline: Duration,
+    /// Stops the blocks' work. The driver cancels it when the stream ends (every batch done,
+    /// the shutdown deadline, an error), never when it is only asked to stop: the batches in
+    /// flight finish first.
+    pub cancel: CancellationToken,
     /// Paused from the API or the console: the source stops fetching while batches in flight
     /// finish and commit. None for a stream nobody pauses.
     pub pause: Option<tokio::sync::watch::Receiver<bool>>,
@@ -545,8 +560,9 @@ pub enum RunEnd {
     /// Finished, stopped with the service, or stopped by an error that needs a person.
     Stopped,
     /// Its exactly-once transaction was aborted by a failure that may pass on its own (a lost
-    /// connection to the database or the broker, a revoke): nothing past the last commit is
-    /// visible, so starting again from there loses and repeats nothing (I-946).
+    /// connection to the database or the broker, a revoke), or the positions it starts from
+    /// could not be read for such a reason: nothing past the last commit is visible, so
+    /// starting again from there loses and repeats nothing (I-946).
     TransactionLost,
 }
 
@@ -567,7 +583,7 @@ pub async fn run(
     // Only a session that keeps state is asked before a commit: the question waits in the
     // lane behind the transform in progress, which delayed every commit by one.
     let keeps_state = transform.as_ref().is_some_and(|s| s.keeps_state());
-    let (lane_tx, lane) = spawn_lane(transform, tx.clone());
+    let (lane_tx, lane) = spawn_lane(transform, tx.clone(), parts.cancel.clone());
     let mut pause = parts.pause.take();
     let user_paused = pause.as_ref().is_some_and(|p| *p.borrow());
     let mut driver = Driver::new(parts, status, tx, lane_tx, keeps_state, user_paused);
@@ -622,15 +638,17 @@ async fn pause_changed(
 
 /// The transform lane: one task that transforms batches in order and answers the stream's
 /// questions about state between them. It ends when the stream drops its sender, closing
-/// the session.
+/// the session; batches still waiting when `cancel` fires are left.
 fn spawn_lane(
     mut transform: Option<Box<dyn TransformSession>>,
     events: mpsc::UnboundedSender<Internal>,
+    cancel: CancellationToken,
 ) -> (mpsc::UnboundedSender<LaneJob>, tokio::task::JoinHandle<()>) {
     let (lane_tx, mut lane_rx) = mpsc::unbounded_channel::<LaneJob>();
     let lane = tokio::spawn(async move {
         while let Some(job) = lane_rx.recv().await {
             let (id, batch) = match job {
+                LaneJob::Transform(..) if cancel.is_cancelled() => continue,
                 LaneJob::Transform(id, batch) => (id, batch),
                 LaneJob::Committed(commits, reply) => {
                     let saved = match transform.as_mut() {
@@ -737,6 +755,50 @@ struct Driver {
     /// consistent is never read, so Running before that lost changes (I-360).
     connected: bool,
     end: RunEnd,
+    dead_letters: DeadLetterLog,
+    /// The sinks know that the source's messages have keys.
+    keys_told: bool,
+}
+
+/// Whether a message of the batch has a key.
+fn has_keys(batch: &RecordBatch) -> bool {
+    batch
+        .column_by_name("key")
+        .is_some_and(|keys| keys.null_count() < keys.len())
+}
+
+/// The log lines of dead letters: the first at once, then at most one every
+/// [`ERROR_LOG_EVERY`] with how many went since. They were only counted in the status, and a
+/// topic went to its dead letters without a word in the log.
+#[derive(Default)]
+struct DeadLetterLog {
+    written: Option<std::time::Instant>,
+    waiting: u64,
+}
+
+impl DeadLetterLog {
+    /// The messages to report now, those since the last line included; None while the last
+    /// line is recent.
+    fn due(&mut self, messages: u64, now: std::time::Instant) -> Option<u64> {
+        self.waiting += messages;
+        if self
+            .written
+            .is_some_and(|at| now.duration_since(at) < ERROR_LOG_EVERY)
+        {
+            return None;
+        }
+        self.written = Some(now);
+        Some(std::mem::take(&mut self.waiting))
+    }
+
+    fn note(&mut self, stream: &str, messages: u64, error: &str, now: std::time::Instant) {
+        if let Some(messages) = self.due(messages, now) {
+            crate::log::warn(&format!(
+                "Stream {stream}: {messages} message(s) to the dead-letter sink; the last \
+                 error: {error}"
+            ));
+        }
+    }
 }
 
 impl Driver {
@@ -815,6 +877,8 @@ impl Driver {
             source,
             connected: false,
             end: RunEnd::Stopped,
+            dead_letters: DeadLetterLog::default(),
+            keys_told: false,
         }
     }
 
@@ -876,12 +940,13 @@ impl Driver {
                     .transform_finished(id, Some(&error.to_string()));
                 let kind = match error {
                     TransformError::User(_) | TransformError::Protocol(_) => FailureKind::User,
+                    TransformError::NotReady(_) => FailureKind::NotReady,
                     TransformError::Crash(_) => FailureKind::Crash,
                     TransformError::Timeout(_) => FailureKind::Timeout,
                 };
                 record_error(&self.status, &self.parts.name, &error.to_string());
                 // A block's error reads "<block>: <message>".
-                if let TransformError::User(message) = &error
+                if let TransformError::User(message) | TransformError::NotReady(message) = &error
                     && let Some((block, _)) = message.split_once(": ")
                 {
                     count(&self.status, |s| {
@@ -938,6 +1003,33 @@ impl Driver {
         });
         self.outputs.insert(id, output.outputs);
         let mut row_errors = output.row_errors;
+        if !id.is_timer() {
+            // What the blocks were handed: late messages went past them.
+            let handed = self.on_time.get(&id).map_or_else(
+                || {
+                    self.inputs
+                        .get(&id)
+                        .map_or(0, |(batch, _)| batch.num_rows())
+                },
+                |(kept, _, _)| kept.num_rows(),
+            );
+            if handed > 0 {
+                let refused = row_errors.len() >= handed;
+                events.push(Event::Judged {
+                    id,
+                    verdict: if refused {
+                        Verdict::Refused(u32::try_from(handed).unwrap_or(u32::MAX))
+                    } else {
+                        Verdict::Taken
+                    },
+                    error: row_errors
+                        .first()
+                        .filter(|_| refused)
+                        .map(|e| e.error.clone())
+                        .unwrap_or_default(),
+                });
+            }
+        }
         if let Some((_, kept, late)) = self.on_time.get(&id) {
             // The blocks saw the on-time messages: their rows, back to the batch's.
             for error in &mut row_errors {
@@ -1207,6 +1299,12 @@ impl Driver {
                     Internal::Event(Event::RevokeDeadline { partition, epoch }),
                 );
             }
+            SourceEvent::StartAgain(error) => {
+                if error.retryable {
+                    self.end = RunEnd::TransactionLost;
+                }
+                self.fail(&format!("stopped: {error}")).await;
+            }
             SourceEvent::Idle => {
                 events.push(Event::Tick);
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1245,6 +1343,12 @@ impl Driver {
                 ),
             }
         }
+        if !self.keys_told && has_keys(&batch) {
+            self.keys_told = true;
+            for (sink, _) in &self.parts.sinks {
+                sink.source_has_keys();
+            }
+        }
         self.inputs.insert(meta.id, (batch, meta.clone()));
         self.batch_traces.read(&meta);
         events.push(Event::BatchRead(meta));
@@ -1268,7 +1372,9 @@ impl Driver {
             self.fail(&message).await;
         } else {
             record_error(&self.status, &self.parts.name, &message);
-            tokio::time::sleep(source_retry_wait(self.source_failures)).await;
+            if !(error.retryable && self.source.reconnects()) {
+                tokio::time::sleep(source_retry_wait(self.source_failures)).await;
+            }
         }
     }
 
@@ -1381,12 +1487,18 @@ impl Driver {
     }
 
     fn dead_letter(&mut self, id: BatchId, error: &str) {
-        count(&self.status, |s| s.dead_lettered_batches += 1);
         let (Some((batch, meta)), Some((jobs, _))) =
             (self.inputs.get(&id), &self.dead_letter_writer)
         else {
             return;
         };
+        let messages = batch.num_rows() as u64;
+        count(&self.status, |s| {
+            s.dead_lettered_batches += 1;
+            s.dead_lettered_messages += messages;
+        });
+        self.dead_letters
+            .note(&self.parts.name, messages, error, std::time::Instant::now());
         match dead_letter_batch(batch, &self.parts.name, error) {
             Ok(copy) => {
                 let _ = jobs.send(WriteJob {
@@ -1408,9 +1520,11 @@ impl Driver {
         ) else {
             return;
         };
-        count(&self.status, |s| {
-            s.dead_lettered_messages += errors.len() as u64;
-        });
+        let messages = errors.len() as u64;
+        count(&self.status, |s| s.dead_lettered_messages += messages);
+        let first = errors.first().map_or("", |e| e.error.as_str());
+        self.dead_letters
+            .note(&self.parts.name, messages, first, std::time::Instant::now());
         match rejected_rows(batch, &self.parts.name, errors) {
             Ok(copy) => {
                 let _ = jobs.send(WriteJob {
@@ -1572,6 +1686,16 @@ impl Driver {
                 "stopped: {id} failed in every attempt and the stream has no dead-letter sink \
                  (or stops on poison messages): {error}"
             ),
+            StopReason::NotReady { id, error } => format!(
+                "stopped: the blocks could not run, so no message went to the dead-letter \
+                 sink: {error} ({id})"
+            ),
+            StopReason::AllRefused { id, refused, error } => format!(
+                "stopped: the blocks refused {refused} messages in a row, which is a problem \
+                 of the code or of what it calls more often than of the messages; {id} and \
+                 what follows it did not go to the dead-letter sink (stop_after_refused on that \
+                 sink sets the limit, 0 for none): {error}"
+            ),
             StopReason::SinkRejected { id, sink, error } => {
                 format!("stopped: sink {} rejected {id}: {error}", sink.0)
             }
@@ -1610,6 +1734,7 @@ impl Driver {
     /// the hook; the other parts still close.
     async fn close(self, lane: tokio::task::JoinHandle<()>) -> RunEnd {
         drop(self.lane_tx);
+        self.parts.cancel.cancel();
         let _ = lane.await;
         for (sink, _) in &self.parts.sinks {
             let _ = unwinding(async { sink.flush().await }).await;
@@ -1665,7 +1790,7 @@ fn count(status: &SharedStatus, update: impl FnOnce(&mut StreamStatus)) {
 fn record_error(status: &SharedStatus, name: &str, message: &str) {
     let write = match status.lock() {
         Ok(mut s) => {
-            s.last_error = Some(message.to_string());
+            s.set_error(message);
             let due = match &s.error_logged {
                 Some((last, at)) => last != message || at.elapsed() >= ERROR_LOG_EVERY,
                 None => true,
@@ -1685,7 +1810,7 @@ fn record_error(status: &SharedStatus, name: &str, message: &str) {
 /// Keeps the error in the stream's status only, for one the caller already logged.
 fn keep_error(status: &SharedStatus, message: &str) {
     if let Ok(mut s) = status.lock() {
-        s.last_error = Some(message.to_string());
+        s.set_error(message);
     }
 }
 
@@ -1765,6 +1890,7 @@ mod tests {
             has_dead_letter,
             alert_after: 3,
             exactly_once: false,
+            max_refused_in_a_row: 100,
         }
     }
 
@@ -1801,6 +1927,7 @@ mod tests {
             transform: None,
             config: config(2, false, PoisonPolicy::Stop),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -1854,6 +1981,7 @@ mod tests {
             transform: None,
             config: config(1, true, PoisonPolicy::DeadLetter),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: Some(crate::stream_time::Lateness::new(
@@ -1947,6 +2075,7 @@ mod tests {
                 transform: None,
                 config: config(1, false, PoisonPolicy::Stop),
                 shutdown_deadline: Duration::from_secs(5),
+                cancel: CancellationToken::new(),
                 pause: None,
                 tap: false,
                 time: None,
@@ -2025,6 +2154,7 @@ mod tests {
                 transform: None,
                 config: config(1, false, PoisonPolicy::Stop),
                 shutdown_deadline: Duration::from_secs(5),
+                cancel: CancellationToken::new(),
                 pause: None,
                 tap: false,
                 time: None,
@@ -2058,6 +2188,7 @@ mod tests {
                 transform: None,
                 config: config(1, false, PoisonPolicy::Stop),
                 shutdown_deadline: Duration::from_secs(5),
+                cancel: CancellationToken::new(),
                 pause: Some(receiver),
                 tap: false,
                 time: None,
@@ -2111,6 +2242,7 @@ mod tests {
                 transform: None,
                 config: config(1, false, PoisonPolicy::Stop),
                 shutdown_deadline: Duration::from_secs(5),
+                cancel: CancellationToken::new(),
                 pause: Some(receiver),
                 tap: false,
                 time: None,
@@ -2273,6 +2405,7 @@ mod tests {
                 })),
                 config: config(1, false, PoisonPolicy::Stop),
                 shutdown_deadline: Duration::from_secs(5),
+                cancel: CancellationToken::new(),
                 pause: None,
                 tap: false,
                 time: None,
@@ -2308,6 +2441,7 @@ mod tests {
             transform: Some(Box::new(Timed)),
             config: config(1, false, PoisonPolicy::Stop),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -2339,6 +2473,7 @@ mod tests {
             transform: Some(Box::new(Timed)),
             config: config(1, false, PoisonPolicy::Stop),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: true,
             time: None,
@@ -2365,6 +2500,7 @@ mod tests {
             transform: None,
             config: config(1, false, PoisonPolicy::Stop),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -2431,6 +2567,7 @@ mod tests {
             transform: Some(Box::new(RejectsSome(5))),
             config: config(1, true, PoisonPolicy::DeadLetter),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -2450,6 +2587,128 @@ mod tests {
         assert_eq!(sink.received().len(), 9);
         assert_eq!(status.dead_lettered_messages, 3);
         assert_eq!(status.dead_lettered_batches, 0);
+    }
+
+    /// Takes `takes` for each batch, and fails at once when its token is cancelled, as the
+    /// Python and Rust workers do.
+    struct Worker {
+        takes: Duration,
+        cancel: CancellationToken,
+    }
+
+    impl TransformSession for Worker {
+        fn transform(
+            &mut self,
+            batch: RecordBatch,
+        ) -> BoxFuture<'_, Result<TransformOutput, TransformError>> {
+            Box::pin(async move {
+                tokio::select! {
+                    () = self.cancel.cancelled() => Err(TransformError::User(
+                        "the worker was stopped".into(),
+                    )),
+                    () = tokio::time::sleep(self.takes) => Ok(TransformOutput {
+                        outputs: [("t".to_string(), batch)].into(),
+                        row_errors: vec![],
+                        blocks: Vec::new(),
+                        broadcast: None,
+                    }),
+                }
+            })
+        }
+
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    /// Stops a stream while its worker has the first of several batches, and returns what
+    /// was committed, written and dead lettered, with the status.
+    async fn stopped_in_flight(
+        takes: Duration,
+        deadline: Duration,
+    ) -> (Vec<usize>, usize, usize, StreamStatus) {
+        let source = MemorySource::new(vec![messages(40)], 4, false);
+        let handle = source.handle();
+        let (sink, dead) = (MemorySink::new(), MemorySink::new());
+        let (cancel, shutdown) = (CancellationToken::new(), CancellationToken::new());
+        let status = SharedStatus::default();
+        let stream = tokio::spawn(run(
+            StreamParts {
+                name: "orders".into(),
+                source: Box::new(source),
+                sinks: vec![(Arc::new(sink.clone()), Some("t".into()))],
+                dead_letter: Some(Arc::new(dead.clone())),
+                transform: Some(Box::new(Worker {
+                    takes,
+                    cancel: cancel.clone(),
+                })),
+                config: config(1, true, PoisonPolicy::DeadLetter),
+                shutdown_deadline: deadline,
+                cancel,
+                pause: None,
+                tap: false,
+                time: None,
+                transaction: None,
+            },
+            status.clone(),
+            shutdown.clone(),
+        ));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        shutdown.cancel();
+        tokio::time::timeout(Duration::from_secs(5), stream)
+            .await
+            .expect("the stream ends at its deadline")
+            .unwrap();
+        let status = status.lock().unwrap().clone();
+        (
+            handle.committed(),
+            sink.received().len(),
+            dead.received().len(),
+            status,
+        )
+    }
+
+    #[tokio::test]
+    async fn a_stop_finishes_the_batches_in_flight_and_dead_letters_none() {
+        let (committed, written, dead, status) =
+            stopped_in_flight(Duration::from_millis(150), Duration::from_secs(4)).await;
+        assert_eq!(dead, 0, "{status:?}");
+        assert!(written >= 4, "{written}");
+        assert_eq!(committed, vec![written]);
+    }
+
+    #[tokio::test]
+    async fn a_block_longer_than_the_deadline_leaves_its_batch_for_the_next_start() {
+        let (committed, written, dead, status) =
+            stopped_in_flight(Duration::from_mins(10), Duration::from_millis(200)).await;
+        assert_eq!((written, dead), (0, 0), "{status:?}");
+        assert!(committed.iter().all(|c| *c == 0), "{committed:?}");
+    }
+
+    #[tokio::test]
+    async fn a_block_that_refuses_every_message_stops_the_stream() {
+        let source = MemorySource::new(vec![messages(2_000)], 50, true);
+        let (sink, dead) = (MemorySink::new(), MemorySink::new());
+        let status = drive(StreamParts {
+            name: "orders".into(),
+            source: Box::new(source),
+            sinks: vec![(Arc::new(sink.clone()), Some("t".to_string()))],
+            dead_letter: Some(Arc::new(dead.clone())),
+            transform: Some(Box::new(RejectsSome(1))),
+            config: config(1, true, PoisonPolicy::DeadLetter),
+            shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
+            pause: None,
+            tap: false,
+            time: None,
+            transaction: None,
+        })
+        .await;
+        assert_eq!(status.state, StreamState::Failed, "{status:?}");
+        let error = status.last_error.unwrap_or_default();
+        assert!(error.contains("stop_after_refused"), "{error}");
+        assert!(status.last_error_at.is_some());
+        assert!(dead.received().len() < 300, "{}", dead.received().len());
     }
 
     #[tokio::test]
@@ -2599,6 +2858,7 @@ mod tests {
                 transform: None,
                 config: config(1, false, PoisonPolicy::Stop),
                 shutdown_deadline: Duration::from_secs(5),
+                cancel: CancellationToken::new(),
                 pause: None,
                 tap: false,
                 time: None,
@@ -2742,6 +3002,7 @@ mod tests {
             transform: None,
             config: config(1, false, PoisonPolicy::Stop),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -2780,6 +3041,7 @@ mod tests {
             transform: None,
             config: config(1, false, PoisonPolicy::Stop),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -2829,6 +3091,7 @@ mod tests {
             transform: None,
             config: config(1, false, PoisonPolicy::DeadLetter),
             shutdown_deadline: Duration::from_millis(200),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -2876,6 +3139,7 @@ mod tests {
                 transform: None,
                 config: config(1, false, PoisonPolicy::DeadLetter),
                 shutdown_deadline: Duration::from_secs(3600),
+                cancel: CancellationToken::new(),
                 pause: None,
                 tap: false,
                 time: None,
@@ -2910,6 +3174,7 @@ mod tests {
             transform: None,
             config: config(1, false, PoisonPolicy::DeadLetter),
             shutdown_deadline: Duration::from_millis(200),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -2936,6 +3201,7 @@ mod tests {
             transform: Some(Box::new(RejectsSome(5))),
             config: config(1, false, PoisonPolicy::DeadLetter),
             shutdown_deadline: Duration::from_millis(200),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -2990,6 +3256,7 @@ mod tests {
             transform: Some(Box::new(PanicsOn(4))),
             config: config(1, true, PoisonPolicy::DeadLetter),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -3049,6 +3316,133 @@ mod tests {
         assert_eq!(source_retry_wait(u32::MAX), Duration::from_secs(30));
     }
 
+    /// Reports errors that wait in its queue before the messages, as librdkafka does after
+    /// the broker is back.
+    struct ReportsErrorsFirst(MemorySource, u32, bool);
+
+    impl Source for ReportsErrorsFirst {
+        fn next_event(&mut self) -> BoxFuture<'_, Result<SourceEvent, ConnectorError>> {
+            if self.1 > 0 {
+                self.1 -= 1;
+                return Box::pin(async { Err(ConnectorError::retryable("disconnected")) });
+            }
+            self.0.next_event()
+        }
+        fn commit<'a>(
+            &'a mut self,
+            commits: &'a [mage_stream_ports::Commit],
+        ) -> BoxFuture<'a, CommitOutcome> {
+            self.0.commit(commits)
+        }
+        fn pause(&mut self, partition: PartitionId) {
+            self.0.pause(partition);
+        }
+        fn resume(&mut self, partition: PartitionId) {
+            self.0.resume(partition);
+        }
+        fn reconnects(&self) -> bool {
+            self.2
+        }
+        fn capabilities(&self) -> mage_stream_ports::SourceCapabilities {
+            self.0.capabilities()
+        }
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            self.0.close()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn errors_of_a_source_that_reconnects_do_not_hold_back_its_messages() {
+        for (reconnects, wait) in [(true, 0), (false, 7500)] {
+            let source = MemorySource::new(vec![messages(3)], 3, true);
+            let began = tokio::time::Instant::now();
+            let status = drive(StreamParts {
+                name: "orders".into(),
+                source: Box::new(ReportsErrorsFirst(source, 4, reconnects)),
+                sinks: vec![(Arc::new(MemorySink::new()), None)],
+                dead_letter: None,
+                transform: None,
+                config: config(1, false, PoisonPolicy::DeadLetter),
+                shutdown_deadline: Duration::from_millis(200),
+                cancel: CancellationToken::new(),
+                pause: None,
+                tap: false,
+                time: None,
+                transaction: None,
+            })
+            .await;
+            assert_eq!(status.state, StreamState::Finished, "{status:?}");
+            let waited = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+            assert!((wait..wait + 400).contains(&waited), "{waited} ms");
+        }
+    }
+
+    /// Could not read its kept positions, so it started no partition and stays quiet.
+    struct StartsNothing(Option<ConnectorError>);
+
+    impl Source for StartsNothing {
+        fn next_event(&mut self) -> BoxFuture<'_, Result<SourceEvent, ConnectorError>> {
+            let event = self
+                .0
+                .take()
+                .map_or(SourceEvent::Idle, SourceEvent::StartAgain);
+            Box::pin(async { Ok(event) })
+        }
+        fn commit<'a>(
+            &'a mut self,
+            _: &'a [mage_stream_ports::Commit],
+        ) -> BoxFuture<'a, CommitOutcome> {
+            Box::pin(async { CommitOutcome::Committed })
+        }
+        fn pause(&mut self, _: PartitionId) {}
+        fn resume(&mut self, _: PartitionId) {}
+        fn capabilities(&self) -> mage_stream_ports::SourceCapabilities {
+            MemorySource::new(vec![], 1, true).capabilities()
+        }
+        fn close(&mut self) -> BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_could_not_read_its_positions_ends_its_run() {
+        for (error, end) in [
+            (
+                ConnectorError::retryable("connection refused"),
+                RunEnd::TransactionLost,
+            ),
+            (ConnectorError::fatal("permission denied"), RunEnd::Stopped),
+        ] {
+            let status = SharedStatus::default();
+            let parts = StreamParts {
+                name: "orders".into(),
+                source: Box::new(StartsNothing(Some(error.clone()))),
+                sinks: vec![(Arc::new(MemorySink::new()), None)],
+                dead_letter: None,
+                transform: None,
+                config: config(1, false, PoisonPolicy::DeadLetter),
+                shutdown_deadline: Duration::from_millis(200),
+                cancel: CancellationToken::new(),
+                pause: None,
+                tap: false,
+                time: None,
+                transaction: None,
+            };
+            let ended = tokio::time::timeout(
+                Duration::from_secs(5),
+                run(parts, status.clone(), CancellationToken::new()),
+            )
+            .await
+            .expect("the run ends");
+
+            assert_eq!(ended, end);
+            let status = status.lock().unwrap().clone();
+            assert_eq!(status.state, StreamState::Failed);
+            let reason = status.last_error.unwrap_or_default();
+            assert!(reason.contains(&error.message), "{reason}");
+        }
+    }
+
     #[tokio::test]
     async fn a_source_that_panics_stops_the_stream_saying_why() {
         let source = MemorySource::new(vec![messages(3), messages(3)], 3, true);
@@ -3060,6 +3454,7 @@ mod tests {
             transform: None,
             config: config(1, false, PoisonPolicy::DeadLetter),
             shutdown_deadline: Duration::from_millis(200),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -3088,6 +3483,7 @@ mod tests {
             transform: Some(Box::new(Failing(4))),
             config: config(1, true, PoisonPolicy::DeadLetter),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -3121,6 +3517,7 @@ mod tests {
             transform: Some(Box::new(Failing(4))),
             config: config(1, false, PoisonPolicy::Stop),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -3148,6 +3545,7 @@ mod tests {
             transform: None,
             config: config(1, false, PoisonPolicy::Stop),
             shutdown_deadline: Duration::from_secs(5),
+            cancel: CancellationToken::new(),
             pause: None,
             tap: false,
             time: None,
@@ -3182,6 +3580,7 @@ mod tests {
                 transform: None,
                 config: config(1, false, PoisonPolicy::Stop),
                 shutdown_deadline: Duration::from_millis(50),
+                cancel: CancellationToken::new(),
                 pause: None,
                 tap: false,
                 time: None,
@@ -3213,6 +3612,7 @@ mod tests {
                 transform: None,
                 config: config(1, false, PoisonPolicy::Stop),
                 shutdown_deadline: Duration::from_secs(5),
+                cancel: CancellationToken::new(),
                 pause: None,
                 tap: false,
                 time: None,

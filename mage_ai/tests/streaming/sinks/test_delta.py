@@ -28,6 +28,24 @@ class DeltaSinkTest(TestCase):
         table = DeltaTable(self.uri(name)).to_pyarrow_table(engine='datafusion')
         return sorted(table.to_pylist(), key=lambda r: r['id'])
 
+    def test_a_number_in_a_time_column_needs_its_unit(self):
+        # Arrow read epoch milliseconds as microseconds: today became January 1970.
+        settings = dict(table=self.uri('timed'), create_table=True,
+                        columns=dict(at='timestamp', day='date'))
+        messages = [
+            dict(id=1, at=1766700000123, day=1766700000123),
+            dict(id=2, at='2025-12-25T22:00:00Z', day='2025-12-25'),
+        ]
+        with self.assertRaisesRegex(ValueError, 'column at is a time .* Set timestamp_unit'):
+            self.sink(**settings).batch_write(messages)
+        self.sink(**settings, timestamp_unit='ms').batch_write(messages)
+        rows = self.rows('timed')
+        self.assertEqual([r['at'].isoformat() for r in rows],
+                         ['2025-12-25T22:00:00.123000+00:00', '2025-12-25T22:00:00+00:00'])
+        self.assertEqual([r['day'].isoformat() for r in rows], ['2025-12-25', '2025-12-25'])
+        with self.assertRaisesRegex(ValueError, 'timestamp_unit is s, ms, us or ns'):
+            self.sink(**settings, timestamp_unit='minutes')
+
     def test_a_table_is_created_from_the_first_batch_and_appended_to(self):
         from deltalake import DeltaTable
 

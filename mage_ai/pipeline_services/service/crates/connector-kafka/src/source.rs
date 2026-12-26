@@ -37,6 +37,9 @@ pub(crate) const CHUNK: usize = 1024;
 /// pause (see [`KafkaSource::pause`]).
 pub(crate) const HOLD: Duration = Duration::from_secs(5);
 
+/// How often a full source looks whether there is room again.
+const ROOM_EVERY: Duration = Duration::from_millis(5);
+
 /// (topic, partition) to the stream's partition ids, and each one's current epoch.
 #[derive(Debug, Default)]
 pub(crate) struct Table {
@@ -57,6 +60,14 @@ pub(crate) struct Table {
     pub(crate) confirmed: BTreeMap<u32, i64>,
     /// The next offset after the last one read, per partition.
     pub(crate) read_next: BTreeMap<u32, i64>,
+    /// The next offset after the last one the poll thread took from librdkafka, per
+    /// partition: up to there, messages wait in the channel or in `carry`.
+    pub(crate) polled_next: BTreeMap<u32, i64>,
+    /// The offset each partition was started at, where it is known before a message came:
+    /// what the lag counts from until then.
+    pub(crate) starts: BTreeMap<u32, i64>,
+    /// The topics' ids, kept with the positions where a sink keeps those.
+    pub(crate) topic_ids: BTreeMap<String, i64>,
 }
 
 impl Table {
@@ -84,6 +95,39 @@ impl Table {
         match (self.read_next.get(&id), self.confirmed.get(&id)) {
             (Some(read), Some(confirmed)) => (read - confirmed).max(0),
             _ => 0,
+        }
+    }
+
+    /// Messages of the partition that are not done, given its end and the consumer's
+    /// position. The position alone counts what waits here in memory as done: a stream
+    /// that had read its whole backlog and processed a third of it reported a lag of 0.
+    pub(crate) fn behind(&self, id: u32, end: i64, position: i64) -> i64 {
+        let all_read = match (self.polled_next.get(&id), self.read_next.get(&id)) {
+            (Some(polled), read) => read == Some(polled),
+            (None, _) => true,
+        };
+        let from = match self.confirmed.get(&id) {
+            Some(confirmed) if !all_read || self.unconfirmed(id) > 0 => *confirmed,
+            // The position moved past transaction markers, which carry no message.
+            _ => position,
+        };
+        (end - from).max(0)
+    }
+
+    /// Records how far the poll thread is with these messages' partitions.
+    fn note_polled(&mut self, chunk: &[Fetched]) {
+        let mut rest = chunk;
+        while let Some(first) = rest.first() {
+            // Messages come in runs of one partition.
+            let same = |f: &&Fetched| {
+                f.message.partition() == first.message.partition()
+                    && f.message.topic() == first.message.topic()
+            };
+            let run = rest.iter().take_while(same).count();
+            let next = rest[run - 1].message.offset() + 1;
+            let id = self.id(first.message.topic(), first.message.partition());
+            self.polled_next.insert(id, next);
+            rest = &rest[run..];
         }
     }
 
@@ -130,8 +174,6 @@ pub(crate) enum Polled {
     Confirmed,
     Event(SourceEvent),
     Error(KafkaError),
-    /// A failure that stops the stream, such as kept positions that could not be read.
-    Fatal(String),
     /// A bounded stream's partition (by number) was read to the end it had when fetched:
     /// sent after that partition's messages, in the same channel.
     PartitionEnd(i32),
@@ -173,6 +215,23 @@ impl Fetched {
             value,
             error,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn plain(message: rdkafka::message::OwnedMessage) -> Fetched {
+        Fetched {
+            message,
+            value: None,
+            error: None,
+        }
+    }
+
+    /// What the message holds in memory, about: its bytes and this struct.
+    fn size(&self) -> usize {
+        size_of::<Fetched>()
+            + self.message.payload().map_or(0, <[u8]>::len)
+            + self.message.key().map_or(0, <[u8]>::len)
+            + self.value.as_ref().map_or(0, Vec::len)
     }
 }
 
@@ -261,6 +320,17 @@ pub fn partition_name(topic: &str, partition: i32) -> String {
     format!("{topic}/{partition}")
 }
 
+/// What the stream hears of an error: nothing yet of a lost connection, which the broker
+/// watch looks into.
+fn failure(consumer: &KafkaConsumer, error: KafkaError) -> Option<Polled> {
+    if connection_lost(&error) {
+        let lost = &consumer.context().disconnected;
+        lost.store(true, Ordering::Relaxed);
+        return None;
+    }
+    Some(Polled::Error(error))
+}
+
 /// Polls the consumer until stopped. Rebalance callbacks run here, so a revoke can wait for
 /// the stream without holding up the stream's own task.
 pub(crate) fn poll_loop(
@@ -308,19 +378,23 @@ pub(crate) fn poll_loop(
                             items.push(Polled::PartitionEnd(partition));
                         }
                         Some(Err(error)) => {
-                            items.push(Polled::Error(error));
+                            items.extend(failure(consumer, error));
                             break;
                         }
                         None => break,
                     }
                 }
+                table
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .note_polled(&chunk);
                 items.insert(0, Polled::Messages(chunk));
             }
             // Only bounded streams turn these on (enable.partition.eof).
             Some(Err(KafkaError::PartitionEOF(partition))) => {
                 items.push(Polled::PartitionEnd(partition));
             }
-            Some(Err(error)) => items.push(Polled::Error(error)),
+            Some(Err(error)) => items.extend(failure(consumer, error)),
             None => {}
         }
         if items
@@ -351,7 +425,7 @@ pub(crate) fn poll_loop(
 }
 
 /// Lag per partition from the high watermarks librdkafka keeps from its fetches (no request
-/// to the broker) and the consumer's position.
+/// to the broker) and what the stream has done (see [`Table::behind`]).
 pub(crate) fn update_lag(consumer: &KafkaConsumer, table: &Mutex<Table>) {
     let Ok(positions) = consumer.position() else {
         return;
@@ -361,18 +435,22 @@ pub(crate) fn update_lag(consumer: &KafkaConsumer, table: &Mutex<Table>) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     for element in positions.elements() {
-        let Some(high) = cached_high_watermark(consumer, element.topic(), element.partition())
-        else {
-            continue;
-        };
         let id = table.id(element.topic(), element.partition());
-        if !table.epochs.contains_key(&id) || high < 0 {
+        if !table.epochs.contains_key(&id) {
             continue;
         }
-        let Offset::Offset(position) = element.offset() else {
-            continue;
+        let position = match element.offset() {
+            Offset::Offset(position) => Some(position),
+            // Nothing read yet: where the partition was started.
+            _ => table.starts.get(&id).copied(),
         };
-        lag.insert(id, (high - position).max(0));
+        let high = cached_high_watermark(consumer, element.topic(), element.partition())
+            .filter(|high| *high >= 0);
+        if let (Some(position), Some(high)) = (position, high) {
+            lag.insert(id, table.behind(id, high, position));
+        } else if let Some(known) = table.lag.get(&id) {
+            lag.insert(id, *known);
+        }
     }
     table.lag = lag;
 }
@@ -427,6 +505,17 @@ pub struct KafkaSource {
     /// Messages polled but not yet in a batch, per partition: a paused partition's wait
     /// here without holding back the other partitions' (I-197).
     pub(crate) carry: BTreeMap<u32, std::collections::VecDeque<Fetched>>,
+    /// Bytes in `carry` per partition, and how many all of them may hold (see
+    /// [`KafkaSource::wait_for_room`]). Without a limit, a partition at its unconfirmed limit (which is not a
+    /// pause) let the loop read on, and a stream started on a backlog of 1.95 million
+    /// messages read them all into 2.6 GB.
+    pub(crate) carried: BTreeMap<u32, usize>,
+    pub(crate) carry_limit: usize,
+    /// Partitions with more than their share of the limit, paused in librdkafka until half
+    /// of the share is left.
+    pub(crate) overfull: BTreeSet<u32>,
+    /// Since when `carry` holds more than the limit.
+    pub(crate) full_since: Option<Instant>,
     /// Paused partitions only held back, since when; the others are paused in librdkafka.
     pub(crate) held: BTreeMap<u32, Instant>,
     pub(crate) stopped: BTreeSet<u32>,
@@ -525,6 +614,7 @@ impl KafkaSource {
             .create_with_context(RebalanceContext {
                 table: table.clone(),
                 polled: tx,
+                disconnected: AtomicBool::new(false),
                 stopped: stop.clone(),
                 starts: starts.cloned(),
                 oauth: oauth.clone(),
@@ -573,8 +663,26 @@ impl KafkaSource {
             topics[0].clone(),
             servers,
             stop.clone(),
-            |consumer: &KafkaConsumer, topic| broker_answers(consumer.client(), topic),
-            |consumer: &KafkaConsumer, servers| add_brokers(consumer.client(), servers),
+            Watched {
+                answers: |consumer: &KafkaConsumer, topic| broker_answers(consumer.client(), topic),
+                add: |consumer, servers| add_brokers(consumer.client(), servers),
+                lost: |consumer| {
+                    let lost = &consumer.context().disconnected;
+                    lost.swap(false, Ordering::Relaxed)
+                },
+                // A full channel has messages for the stream, which it can go on with.
+                report: |consumer| {
+                    let code = RDKafkaErrorCode::BrokerTransportFailure;
+                    let error = Polled::Error(KafkaError::MessageConsumption(code));
+                    let _ = consumer.context().polled.try_send(error);
+                },
+            },
+        )?;
+        watch_partitions(
+            Arc::downgrade(&consumer),
+            table.clone(),
+            text(config, "auto_offset_reset").unwrap_or_else(|| "latest".into()),
+            stop.clone(),
         )?;
         let committer = Arc::new(Committer::new(consumer.clone()));
         let thread = std::thread::Builder::new()
@@ -598,6 +706,10 @@ impl KafkaSource {
             seq: BTreeMap::new(),
             paused: BTreeSet::new(),
             carry: BTreeMap::new(),
+            carried: BTreeMap::new(),
+            carry_limit: usize::try_from(byte_budget).unwrap_or(usize::MAX),
+            overfull: BTreeSet::new(),
+            full_since: None,
             read: ReadPositions::default(),
             held: BTreeMap::new(),
             stopped: BTreeSet::new(),
@@ -614,7 +726,7 @@ impl KafkaSource {
                 // Messages read but not yet in a batch stay with the partition: the next
                 // owner reads them.
                 self.pending.remove(&partition.0);
-                self.carry.remove(&partition.0);
+                self.drop_carry(partition.0);
                 self.paused.remove(&partition.0);
                 self.held.remove(&partition.0);
                 self.stopped.remove(&partition.0);
@@ -622,7 +734,7 @@ impl KafkaSource {
             }
             SourceEvent::Assigned { partition, .. } => {
                 // Messages polled before the assignment belong to an earlier one.
-                self.carry.remove(&partition.0);
+                self.drop_carry(partition.0);
                 self.revoking.remove(&partition.0);
                 self.seq.insert(partition.0, 0);
                 // librdkafka keeps a partition's pause across a revoke: one paused when the
@@ -949,7 +1061,7 @@ impl KafkaSource {
     /// of a paused partition waits, and its other messages with it, while the other
     /// partitions go on. One queue for all held a paused partition's messages in front of
     /// the others', and its batch grew past full one message per wait (I-197).
-    fn take_carry(&mut self) -> Result<Option<SourceEvent>, ConnectorError> {
+    pub(crate) fn take_carry(&mut self) -> Result<Option<SourceEvent>, ConnectorError> {
         let ids: Vec<u32> = self.carry.keys().copied().collect();
         let limit =
             i64::try_from(UNCONFIRMED_BATCHES * self.limits.max_records).unwrap_or(i64::MAX);
@@ -964,8 +1076,12 @@ impl KafkaSource {
                 else {
                     break;
                 };
+                if let Some(bytes) = self.carried.get_mut(&id) {
+                    *bytes = bytes.saturating_sub(message.size());
+                }
                 self.add(message);
             }
+            self.fetch_again(id);
             if self
                 .carry
                 .get(&id)
@@ -978,15 +1094,101 @@ impl KafkaSource {
     }
 
     /// Puts a polled chunk's messages in their partitions' queues.
-    fn carry_chunk(&mut self, chunk: Vec<Fetched>) {
+    pub(crate) fn carry_chunk(&mut self, chunk: Vec<Fetched>) {
         let mut table = self
             .table
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for fetched in chunk {
             let id = table.id(fetched.message.topic(), fetched.message.partition());
+            *self.carried.entry(id).or_default() += fetched.size();
             self.carry.entry(id).or_default().push_back(fetched);
         }
+    }
+
+    /// Until when to leave the polled messages in the channel, as `carry` is full; None to
+    /// read on. While every partition has messages here, leaving them is enough: the channel
+    /// fills, then librdkafka's queue, and the fetching stops. A pause in librdkafka drops
+    /// what it fetched ahead, to be fetched again, which cost a third of the speed on a
+    /// backlog. So the partitions over their share are paused only when another one waits
+    /// for messages that may be behind theirs, or after [`HOLD`], when the poll thread has to
+    /// poll again.
+    pub(crate) fn wait_for_room(&mut self, now: Instant) -> Option<Instant> {
+        if self.carried.values().sum::<usize>() <= self.carry_limit {
+            self.full_since = None;
+            return None;
+        }
+        let until = *self.full_since.get_or_insert(now) + HOLD;
+        if now < until && !self.one_waits_for_messages() {
+            return Some(until.min(now + ROOM_EVERY));
+        }
+        self.pause_overfull();
+        None
+    }
+
+    /// Whether an assigned partition has nothing here while the broker has messages of it.
+    fn one_waits_for_messages(&self) -> bool {
+        let table = self
+            .table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        table.epochs.keys().any(|id| {
+            self.carry
+                .get(id)
+                .is_none_or(std::collections::VecDeque::is_empty)
+                && table.lag.get(id).is_none_or(|lag| *lag > 0)
+        })
+    }
+
+    fn pause_overfull(&mut self) {
+        let share = self.carry_share();
+        let over: Vec<u32> = self
+            .carried
+            .iter()
+            .filter(|(_, bytes)| **bytes > share)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in over {
+            if self.overfull.insert(id)
+                && !self.stopped.contains(&id)
+                && let Some(list) = self.tpl(id)
+            {
+                let _ = self.consumer.pause(&list);
+            }
+        }
+    }
+
+    /// What one partition may hold of the limit when all of them have messages waiting.
+    fn carry_share(&self) -> usize {
+        let assigned = self
+            .table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .epochs
+            .len();
+        self.carry_limit / assigned.max(1)
+    }
+
+    /// Lets librdkafka fetch an overfull partition again once half its share is left, which
+    /// covers the time the next fetch takes (see [`KafkaSource::pause`]).
+    fn fetch_again(&mut self, id: u32) {
+        if !self.overfull.contains(&id)
+            || self.carried.get(&id).copied().unwrap_or(0) > self.carry_share() / 2
+            || !self.overfull.remove(&id)
+            || self.stopped.contains(&id)
+            || self.ended.contains(&id)
+        {
+            return;
+        }
+        if let Some(list) = self.tpl(id) {
+            let _ = self.consumer.resume(&list);
+        }
+    }
+
+    fn drop_carry(&mut self, id: u32) {
+        self.carry.remove(&id);
+        self.carried.remove(&id);
+        self.overfull.remove(&id);
     }
 }
 
@@ -1019,15 +1221,16 @@ impl Source for KafkaSource {
                     tokio::time::sleep_until(until.into()).await;
                     continue;
                 }
+                if let Some(until) = self.wait_for_room(Instant::now()) {
+                    tokio::time::sleep_until(until.into()).await;
+                    continue;
+                }
                 let wait = self.wait();
                 match tokio::time::timeout(wait, self.polled.recv()).await {
                     Ok(Some(Polled::Messages(chunk))) => self.carry_chunk(chunk),
                     Ok(Some(Polled::Confirmed)) => {}
                     Ok(Some(Polled::Event(event))) => return Ok(self.handle(event)),
                     Ok(Some(Polled::Error(error))) => return Err(connector_error(error)),
-                    Ok(Some(Polled::Fatal(message))) => {
-                        return Err(ConnectorError::fatal(format!("Kafka: {message}")));
-                    }
                     Ok(Some(Polled::PartitionEnd(partition))) => self.partition_end(partition),
                     Ok(None) => return Ok(SourceEvent::End),
                     Err(_) => {
@@ -1108,6 +1311,7 @@ impl Source for KafkaSource {
         self.paused.remove(&partition.0);
         self.held.remove(&partition.0);
         if self.stopped.remove(&partition.0)
+            && !self.overfull.contains(&partition.0)
             && let Some(list) = self.tpl(partition.0)
         {
             let _ = self.consumer.resume(&list);
@@ -1133,6 +1337,11 @@ impl Source for KafkaSource {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .lag
             .clone()
+    }
+
+    /// librdkafka does, and reports one lost broker as several errors, one per connection.
+    fn reconnects(&self) -> bool {
+        true
     }
 
     fn capabilities(&self) -> SourceCapabilities {

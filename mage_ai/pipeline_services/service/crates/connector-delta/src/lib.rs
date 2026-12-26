@@ -101,7 +101,7 @@ impl Shared {
             }
             table::writer(&table)?
         };
-        table::write(writer, values, self.settings.rescue.as_deref()).await
+        table::write(writer, values, &self.settings).await
     }
 }
 

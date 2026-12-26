@@ -72,7 +72,8 @@ fn kafka_to_kafka_parts(
         }
     }
     let tap = tap_on();
-    let transform = transform_session(service, pipeline, log, tap)?;
+    let cancel = CancellationToken::new();
+    let transform = transform_session(service, pipeline, log, tap, &cancel)?;
     let starts = from_savepoint(service, pipeline).map_err(|e| e.message)?;
     let source = kafka_source(pipeline, settings(service, &stream.source), starts.as_ref())
         .map_err(|e| e.message)?;
@@ -95,6 +96,7 @@ fn kafka_to_kafka_parts(
         transform,
         tap,
         Some(Arc::new(transaction)),
+        cancel,
     ))
 }
 
@@ -155,7 +157,8 @@ fn into_postgres_parts(
         "mageml_stream_positions says",
     )?;
     let tap = tap_on();
-    let transform = transform_session(service, pipeline, log, tap)?;
+    let cancel = CancellationToken::new();
+    let transform = transform_session(service, pipeline, log, tap, &cancel)?;
     let (source, names) = positioned_source(
         service,
         pipeline,
@@ -171,6 +174,7 @@ fn into_postgres_parts(
         transform,
         tap,
         Some(transaction as Arc<dyn mage_stream_ports::Transaction>),
+        cancel,
     ))
 }
 
@@ -194,7 +198,8 @@ fn into_iceberg_parts(
         "the table's properties say",
     )?;
     let tap = tap_on();
-    let transform = transform_session(service, pipeline, log, tap)?;
+    let cancel = CancellationToken::new();
+    let transform = transform_session(service, pipeline, log, tap, &cancel)?;
     let (source, names) = positioned_source(
         service,
         pipeline,
@@ -210,6 +215,7 @@ fn into_iceberg_parts(
         transform,
         tap,
         Some(transaction as Arc<dyn mage_stream_ports::Transaction>),
+        cancel,
     ))
 }
 
@@ -233,7 +239,8 @@ fn into_delta_parts(
         "the table's log says",
     )?;
     let tap = tap_on();
-    let transform = transform_session(service, pipeline, log, tap)?;
+    let cancel = CancellationToken::new();
+    let transform = transform_session(service, pipeline, log, tap, &cancel)?;
     let (source, names) = positioned_source(
         service,
         pipeline,
@@ -249,6 +256,7 @@ fn into_delta_parts(
         transform,
         tap,
         Some(transaction as Arc<dyn mage_stream_ports::Transaction>),
+        cancel,
     ))
 }
 

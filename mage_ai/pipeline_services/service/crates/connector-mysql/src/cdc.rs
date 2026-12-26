@@ -388,11 +388,11 @@ impl MySqlCdcSource {
             self.gtids = saved.gtids;
             if !added.is_empty() {
                 let names: Vec<String> = added.iter().map(dotted).collect();
-                eprintln!(
+                mage_log::info(&format!(
                     "MySQL stream source on {}: {} named since the last run",
                     self.settings.label(),
                     names.join(", ")
-                );
+                ));
                 let (copy, progress) = self.begin_copy(&mut conn, &saved.position, added).await?;
                 self.copy = Some(copy);
                 self.copy_tables = progress;
@@ -450,13 +450,13 @@ impl MySqlCdcSource {
         }
         let progress = CopyProgress::new(tables);
         let estimate = progress.estimate();
-        eprintln!(
+        mage_log::info(&format!(
             "MySQL stream source on {}: copying {} table(s), about {estimate} rows, then \
              following their changes from {}",
             self.settings.label(),
             names.len(),
             start.text()
-        );
+        ));
         let reader = connect(&self.settings).await?;
         let (send, rows) = tokio::sync::mpsc::channel(READ_AHEAD);
         let at = start.text();
@@ -487,10 +487,10 @@ impl MySqlCdcSource {
                 Ok(None) => {
                     let copied = self.copy_tables.finished(self.delivered);
                     self.copy = None;
-                    eprintln!(
+                    mage_log::info(&format!(
                         "MySQL stream source on {}: copied {copied} rows; following changes",
                         self.settings.label()
-                    );
+                    ));
                     if self.committed < self.delivered {
                         self.copy_last = Some(self.delivered);
                     } else {
@@ -621,7 +621,10 @@ impl Source for MySqlCdcSource {
             match step {
                 Ok(event) => Ok(event),
                 Err(error) if error.retryable => {
-                    eprintln!("MySQL stream source on {}: {error}", self.settings.label());
+                    mage_log::warn(&format!(
+                        "MySQL stream source on {}: {error}",
+                        self.settings.label()
+                    ));
                     Ok(self.lose())
                 }
                 Err(error) => Err(error),
@@ -955,10 +958,10 @@ async fn read_log(
             Some(EventData::QueryEvent(query)) => {
                 for change in ddl::read(&query.query(), &query.schema()) {
                     if let Some(warning) = wanted.warning(&change) {
-                        eprintln!(
-                            "warning: MySQL stream source on {}: {warning}",
+                        mage_log::warn(&format!(
+                            "MySQL stream source on {}: {warning}",
                             settings.label()
-                        );
+                        ));
                     }
                 }
                 if !query.query_raw().eq_ignore_ascii_case(b"BEGIN") && end > 0 {
@@ -1057,10 +1060,10 @@ async fn open_log(
             error
         }
     })?;
-    eprintln!(
+    mage_log::info(&format!(
         "MySQL stream source on {}: reading changes from {from} (replica id {server_id})",
         settings.label(),
-    );
+    ));
     Ok(stream)
 }
 

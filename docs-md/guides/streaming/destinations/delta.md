@@ -31,6 +31,7 @@ partition_by:
 | `columns` | Types of columns when the table is created: `long`, `int`, `short`, `double`, `float`, `string`, `boolean`, `date`, `timestamp`, `binary`, `decimal(10, 2)` |
 | `partition_by` | The new table's partition columns. Delta partitions by a column's values: write the value to partition by (a day, a bucket) as a field of the messages |
 | `rescued_data_column` | A text column for the values the table refuses and the fields it does not have, as JSON; see [Rescued data](#rescued-data) |
+| `timestamp_unit` | What a number in a time column counts: `s`, `ms`, `us` or `ns` since 1970. The Kafka source's `metadata.time` is in `ms`. Without it, a number in a time column is refused; ISO 8601 text always works |
 | `schema_evolution` | `add_columns`: a field the table does not have becomes a column; see [New columns](#new-columns). `none` by default |
 
 On S3, delta-rs commits with S3's conditional writes, so no lock table is needed; MinIO and
@@ -41,7 +42,7 @@ other stores that support `If-None-Match` work the same way.
 Each message is a JSON object, or `{"data": {...}, "metadata": {...}}` with the object in
 `data`. Fields the table does not have are left out and columns a message does not have
 are null (unless `schema_evolution` or `rescued_data_column` keeps them). A list or an object in a text column
-is written as its JSON text. Timestamps are ISO 8601 text.
+is written as its JSON text. Times are ISO 8601 text, or numbers with `timestamp_unit`.
 
 ## Rescued data
 

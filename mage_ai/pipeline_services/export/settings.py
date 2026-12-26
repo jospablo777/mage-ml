@@ -6,7 +6,7 @@ import ast
 import json
 import re
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
 
 import yaml
 
@@ -371,15 +371,30 @@ def _client_reads(path: Path, project: Path) -> List[Tuple[str, bool, bool, str]
     return reads
 
 
-def _imports(path: Path) -> Set[str]:
+def _import_nodes(path: Path) -> List[Union[ast.Import, ast.ImportFrom]]:
     try:
         tree = ast.parse(path.read_text(encoding='utf-8'), str(path))
     except (SyntaxError, UnicodeDecodeError):
-        return set()
+        return []
+    return [node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))]
+
+
+def _imports(path: Path) -> Set[str]:
+    """The modules a file imports."""
     names = set()
-    for node in ast.walk(tree):
+    for node in _import_nodes(path):
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+        elif node.module and node.level == 0:
             names.add(node.module)
     return names
+
+
+def _imported_names(path: Path) -> Set[Tuple[str, str]]:
+    """
+    What a file imports as `from module import name`, as (module, name). The name can be a
+    module itself: `from project import helpers`, `from google.cloud import storage`.
+    """
+    return {(node.module, alias.name) for node in _import_nodes(path)
+            if isinstance(node, ast.ImportFrom) and node.module and node.level == 0
+            for alias in node.names if alias.name != '*'}

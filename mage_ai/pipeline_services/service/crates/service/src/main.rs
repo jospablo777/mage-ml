@@ -160,6 +160,8 @@ fn main() -> ExitCode {
                 savepoint_command(&cli.common, &name, pipeline.as_deref())
             }
             Command::CheckConnections { pipeline, json } => {
+                // Its report is alone on stdout; the connectors' lines go to stderr.
+                log::to_stderr();
                 Box::pin(check_connections(&cli.common, pipeline.as_deref(), json)).await
             }
             Command::Jobs(args) => {

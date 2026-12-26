@@ -647,6 +647,81 @@ class StartupImportsTest(ExportTestCase):
         self.assertNotIn('tabulate', captured.requirements)
         self.assertIn('pyarrow', captured.requirements)
 
+    def test_a_module_imported_by_name_from_its_package_is_exported(self):
+        # `from shop import helpers` left helpers.py and its packages out, and the service
+        # failed at its first run.
+        (self.project / 'helpers.py').write_text('import tabulate\n\nFACTOR = 2\n')
+        self.addCleanup((self.project / 'helpers.py').unlink)
+        self.add('load', 'data_loader', f'''
+            from {self.project.name} import helpers
+            from {self.project.name}.utils.rates import RATE
+            from mage_ai.data_preparation.decorators import data_loader
+
+            @data_loader
+            def load(*args, **kwargs):
+                return {{'n': helpers.FACTOR * RATE}}
+        ''')
+
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+
+        files = {str(p.relative_to(self.project)) for p in captured.files}
+        self.assertTrue({'helpers.py', 'utils/rates.py'} <= files, files)
+        self.assertIn('tabulate', captured.requirements)
+        # RATE and data_loader are names, not modules: nothing about them failed.
+        self.assertFalse([n for n in captured.notes if 'failed in this environment' in n])
+
+    def test_a_submodule_imported_by_name_brings_its_package(self):
+        # A package loaded only when its submodule is imported, as google.cloud.storage.
+        self.add('load', 'data_loader', '''
+            from xml.etree import ElementTree
+            from pyarrow import parquet
+
+            @data_loader
+            def load(*args, **kwargs):
+                return {'n': 1}
+        ''')
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        self.assertIn('pyarrow', captured.requirements)
+        self.assertFalse([n for n in captured.notes if 'failed in this environment' in n])
+
+    def triggers(self, start_time: str):
+        self.add('load', 'data_loader', '''
+            @data_loader
+            def load(*args, **kwargs):
+                return {'n': 1}
+        ''')
+        folder = self.project / 'pipelines' / self.pipeline.uuid
+        (folder / 'triggers.yaml').write_text(textwrap.dedent(f'''
+            triggers:
+            - name: nightly
+              schedule_type: time
+              schedule_interval: "0 2 * * *"
+              start_time: {start_time}
+              status: active
+        '''))
+        captured = export.capture(self.repo_path, [self.pipeline.uuid])
+        json.dumps(captured.manifest)
+        return captured
+
+    def test_a_triggers_start_time_goes_to_the_engine_in_its_format(self):
+        # A date ended the export with a traceback, and text the server reads was refused by
+        # the engine once deployed.
+        for written, start in (
+            ('2026-01-01', '2026-01-01T00:00:00+00:00'),
+            ('"2026-01-01 06:30:00"', '2026-01-01T06:30:00+00:00'),
+            ('2026-01-01 06:30:00', '2026-01-01T06:30:00+00:00'),
+            ('"2026-01-01T06:30:00Z"', '2026-01-01T06:30:00+00:00'),
+            ('"2026-01-01T06:30:00-06:00"', '2026-01-01T06:30:00-06:00'),
+        ):
+            with self.subTest(written):
+                [trigger] = self.triggers(written).manifest['pipelines'][0]['triggers']
+                self.assertEqual(trigger['start_time'], start)
+
+    def test_a_start_time_that_is_no_date_names_its_trigger(self):
+        with self.assertRaisesRegex(
+            export.ExportError, "trigger nightly: start_time 'soon' is not a date and time"):
+            self.triggers('soon')
+
     def test_a_block_importing_a_preloaded_package_still_requires_it(self):
         self.add('load', 'data_loader', '''
             from tabulate import tabulate

@@ -686,7 +686,7 @@ impl Source for FileSource {
             }
             match self.step().await {
                 Err(error) if error.retryable => {
-                    eprintln!("File source on {}: {error}", self.settings.label);
+                    mage_log::warn(&format!("File source on {}: {error}", self.settings.label));
                     // Read again from what every sink took.
                     self.started = false;
                     self.reading = None;

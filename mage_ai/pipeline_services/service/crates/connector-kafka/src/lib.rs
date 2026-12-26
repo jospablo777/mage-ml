@@ -58,23 +58,26 @@ pub mod singer_destination;
 mod sink;
 mod source;
 mod start;
+mod topic_id;
 mod transaction;
 
-use brokers::{add_brokers, broker_answers, watch_brokers};
+use brokers::{Watched, add_brokers, broker_answers, connection_lost, watch_brokers};
 use committer::{Committer, commit_within};
 pub use logs::*;
-use rebalance::{KafkaConsumer, RebalanceContext, claim_starts};
+use rebalance::{KafkaConsumer, RebalanceContext, claim};
 use settings::{MessageDecoder, client_config, connector_error, message_decoder, text};
 pub use sink::*;
 pub use source::*;
-use start::{Bound, all_partitions, assign_from, bounds_of, committed_offsets, stop_at};
+use start::{
+    Bound, all_partitions, assign_from, bounds_of, committed_offsets, stop_at, watch_partitions,
+};
 pub use transaction::*;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::brokers::BrokerChecks;
-    use crate::settings::REBOOTSTRAP_AFTER;
+    use crate::settings::{REBOOTSTRAP_AFTER, RECONNECT_WITHIN};
     use crate::start::{StopAt, coordinator_not_ready};
 
     #[test]
@@ -100,6 +103,99 @@ mod tests {
         assert_eq!(table.unconfirmed(id), 300);
         table.confirm("orders", 0, 950);
         assert_eq!(table.unconfirmed(id), 0);
+    }
+
+    #[test]
+    fn messages_read_but_not_done_count_as_lag() {
+        let mut table = Table::default();
+        let id = table.id("orders", 0);
+        table.assign(id);
+        // Nothing polled yet: all the broker holds after the position.
+        assert_eq!(table.behind(id, 1000, 0), 1000);
+        // All polled, 400 in batches, 100 of them confirmed.
+        table.polled_next.insert(id, 1000);
+        table.confirmed.insert(id, 100);
+        table.read_next.insert(id, 400);
+        assert_eq!(table.behind(id, 1000, 1000), 900);
+        // All in batches, not all confirmed.
+        table.read_next.insert(id, 1000);
+        table.confirm("orders", 0, 700);
+        assert_eq!(table.behind(id, 1000, 1000), 300);
+        // All done; the end counts a transaction marker, which the position is past.
+        table.confirm("orders", 0, 1000);
+        assert_eq!(table.behind(id, 1001, 1001), 0);
+    }
+
+    /// No broker needed: librdkafka connects in the background.
+    #[tokio::test]
+    async fn a_partition_with_a_full_queue_is_not_fetched_until_half_is_taken() {
+        let config = serde_json::json!({
+            "bootstrap_server": "127.0.0.1:1",
+            "topic": "orders",
+            "consumer_group": "billing",
+        });
+        let limits = BatchLimits {
+            max_records: 10,
+            max_wait: Duration::from_millis(1),
+            max_bytes: 1 << 20,
+        };
+        let budget = 100_000;
+        let mut source = KafkaSource::new(&config, limits, budget).unwrap();
+        let id = source.table.lock().unwrap().id("orders", 0);
+        source.table.lock().unwrap().assign(id);
+        let message = |offset| {
+            Fetched::plain(rdkafka::message::OwnedMessage::new(
+                Some(vec![b'x'; 1000]),
+                None,
+                "orders".into(),
+                rdkafka::Timestamp::NotAvailable,
+                0,
+                offset,
+                None,
+            ))
+        };
+        let now = std::time::Instant::now();
+        source.carry_chunk((0..50).map(message).collect());
+        assert!(source.wait_for_room(now).is_none());
+        source.carry_chunk((50..150).map(message).collect());
+        // Every partition has messages: they wait in the channel, and nothing fetched ahead
+        // is dropped.
+        assert!(source.wait_for_room(now).is_some());
+        assert!(source.overfull.is_empty());
+        // Another partition's messages may be behind them.
+        {
+            let mut table = source.table.lock().unwrap();
+            let other = table.id("orders", 1);
+            table.assign(other);
+            table.lag.insert(other, 0);
+        }
+        assert!(
+            source.wait_for_room(now).is_some(),
+            "it has none to wait for"
+        );
+        source.table.lock().unwrap().lag.insert(1, 7);
+        assert!(source.wait_for_room(now).is_none());
+        assert!(source.overfull.contains(&id));
+        source.table.lock().unwrap().epochs.remove(&1);
+        source.overfull.clear();
+        // The poll thread has to poll for the group, however slow the blocks are.
+        assert!(source.wait_for_room(now).is_some());
+        assert!(source.wait_for_room(now + HOLD).is_none());
+        assert!(source.overfull.contains(&id));
+
+        let mut taken = 0;
+        while source.overfull.contains(&id) {
+            assert!(source.take_carry().unwrap().is_some());
+            taken += 10;
+            // The broker's answer, without which reading stops at eight batches.
+            source.table.lock().unwrap().confirm("orders", 0, taken);
+        }
+        let left = source.carried[&id];
+        assert!(left <= 50_000 && left > 30_000, "{left} bytes left");
+        assert_eq!(
+            source.carry[&id].len(),
+            150 - usize::try_from(taken).unwrap()
+        );
     }
 
     #[test]
@@ -193,9 +289,12 @@ mod tests {
         list.add_partition("orders", 0);
         list.add_partition("orders", 1);
 
-        claim_starts(&kept, &mut list).unwrap();
+        crate::rebalance::claim_starts(&kept, &mut list, &BTreeMap::new()).unwrap();
 
-        assert_eq!(*kept.0.lock().unwrap(), vec!["orders/0", "orders/1"]);
+        assert_eq!(
+            *kept.0.lock().unwrap(),
+            vec!["orders/0", "orders/1", "orders/0#topic", "orders/1#topic"]
+        );
         let offsets: Vec<Offset> = list
             .elements()
             .iter()
@@ -203,7 +302,41 @@ mod tests {
             .collect();
         assert_eq!(offsets, vec![Offset::Invalid, Offset::Offset(42)]);
 
-        assert!(claim_starts(&Short, &mut list).is_err());
+        assert!(crate::rebalance::claim_starts(&Short, &mut list, &BTreeMap::new()).is_err());
+    }
+
+    #[test]
+    fn the_positions_of_a_topic_created_again_are_left() {
+        struct Kept(Option<i64>);
+        impl StartPositions for Kept {
+            fn claim(&self, names: &[String]) -> Result<Vec<Option<i64>>, ConnectorError> {
+                Ok(names
+                    .iter()
+                    .map(|n| {
+                        if n.ends_with("#topic") {
+                            self.0
+                        } else {
+                            Some(1600)
+                        }
+                    })
+                    .collect())
+            }
+        }
+        let start = |kept: Option<i64>, now: Option<i64>| {
+            let mut list = TopicPartitionList::new();
+            list.add_partition("orders", 0);
+            let ids = now
+                .map(|id| ("orders".to_string(), id))
+                .into_iter()
+                .collect();
+            crate::rebalance::claim_starts(&Kept(kept), &mut list, &ids).unwrap();
+            list.elements()[0].offset()
+        };
+        assert_eq!(start(Some(7), Some(7)), Offset::Offset(1600));
+        assert_eq!(start(Some(7), Some(8)), Offset::Invalid, "another topic");
+        // Kept before MageML kept ids, or a broker without them: the position stands.
+        assert_eq!(start(None, Some(8)), Offset::Offset(1600));
+        assert_eq!(start(Some(7), None), Offset::Offset(1600));
     }
 
     #[test]
@@ -285,6 +418,32 @@ mod tests {
         assert_eq!(
             tuned.get("metadata.recovery.rebootstrap.trigger.ms"),
             Some("60000")
+        );
+    }
+
+    #[test]
+    fn a_client_looks_for_its_broker_every_second_unless_the_settings_say_otherwise() {
+        let longest_wait = |librdkafka: Value| {
+            client_config(&serde_json::json!({
+                "bootstrap_server": "kafka:9092",
+                "librdkafka": librdkafka,
+            }))
+            .unwrap()
+            .get("reconnect.backoff.max.ms")
+            .map(str::to_string)
+        };
+        assert_eq!(
+            longest_wait(serde_json::json!({})).as_deref(),
+            Some(RECONNECT_WITHIN)
+        );
+        assert_eq!(
+            longest_wait(serde_json::json!({"reconnect.backoff.max.ms": 5000})).as_deref(),
+            Some("5000")
+        );
+        // The first wait alone, longer than ours: librdkafka's own longest wait stays.
+        assert_eq!(
+            longest_wait(serde_json::json!({"reconnect.backoff.ms": 2000})),
+            None
         );
     }
 

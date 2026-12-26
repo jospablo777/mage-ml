@@ -32,7 +32,8 @@ curl -H "Authorization: Bearer $TOKEN" "$SERVICE/v1/streams"
 ```
 
 Per stream: `messages_in`, `messages_out`, `dead_lettered_messages`, each partition's
-acknowledged offset and lag, `last_error`, late messages and the last minute's rate;
+acknowledged offset and lag, `last_error` with `last_error_at` (it stays after a recovery:
+compare the time), late messages and the last minute's rate;
 `/metrics` has the same for Prometheus. In MageML: the editor's **Run** and **Dead
 letters** tabs, and the trigger's runs.
 
@@ -45,6 +46,8 @@ letters** tabs, and the trigger's runs.
 | Duplicates downstream | The sinks and the delivery mode | At least once repeats after a kill: make sinks upsert by a key, or use `delivery: exactly_once` where the sinks allow it (`mageml-kafka`) |
 | Messages missing | `dead_lettered_messages`, the dead-letter sink | A block failed on them; fix it, then replay (below) |
 | Stopped, `last_error` set | The error; the engine's log (`mage service logs <name> --engine`) | A missing environment variable or credential stops it at start, naming it |
+| Stopped, "the blocks refused 100 messages in a row" | The last error, and the change deployed last | Fix the block and start again; the batch it stopped at was not lost. The ones before it are in the dead letters: replay them |
+| Kafka's tools show the whole topic as lag | The delivery mode and the sink | Normal for `exactly_once` into PostgreSQL, Iceberg or Delta: positions live with the table. Use the lag in `/v1/streams` |
 | Paused while the broker is down | The broker | It continues where it was when the broker returns |
 
 ## Dead letters

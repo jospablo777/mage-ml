@@ -106,7 +106,10 @@ dead_letter: true
 - A transformer takes the batch as a list of dicts, or as a table when its first parameter is
   annotated `pl.DataFrame` (one row per message; faster). Rust and R stream transformers:
   `mageml-rust-blocks`, `mageml-r-blocks`.
-- Samples are JSON lines in `pipelines/<pipeline>/samples/<name>.jsonl`.
+- Samples are JSON lines in `pipelines/<pipeline>/samples/<name>.jsonl`. A block's `@test`
+  functions run on its output of each sample (**Run on sample**, `mage service test`), never
+  on live messages.
+- A block's results carry no Kafka key: set `key` on the Kafka sink (`mageml-kafka`).
 - Settings read secrets with `{{ env_var('NAME') }}`; a service gets the same variables.
 
 ## Develop, then run
@@ -140,10 +143,10 @@ Operating details (savepoints, bounded runs, scaling, the service API):
 - **Exactly once**: `delivery: exactly_once` on a Kafka source whose sinks are all Kafka, all
   PostgreSQL, or one Iceberg or Delta table (`mageml-kafka`).
 - **Dead letters**: a sink with `dead_letter: true` takes each message a block fails on, with
-  its error (`mage-error` header), while the rest of the batch flows on. When every message
-  of a batch fails, or a block doesn't load, the batch fails and, after the retries (3), the
-  stream stops where it was: a code problem is fixed, not dead-lettered. The **Dead letters**
-  tab opens them as a sample to fix the block on, then **Replay to** the source topic.
+  its error (`mage-error` header), while the rest of the batch flows on. A block that doesn't
+  load stops the stream after the retries (3), and so do 100 messages refused in a row
+  (`stop_after_refused` on the dead-letter sink; 0 never stops): that is a code problem, to
+  fix rather than dead-letter. The **Dead letters** tab opens them as a sample to fix the block on, then **Replay to** the source topic.
 
 ## Stateful work
 

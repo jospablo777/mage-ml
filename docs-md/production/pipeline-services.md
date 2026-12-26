@@ -952,6 +952,28 @@ them.
 | `MAGE_SERVICE_INSTANCE_ID` | none | A stable name for this replica, such as a Kubernetes StatefulSet pod's name. Kafka streams then join their group as static members (`group.instance.id`), so a restart within the session timeout keeps the replica's partitions instead of moving the group's partitions twice |
 | `MAGE_SERVICE_HEADER_READ_SECONDS` | `30` | How long a client has to send a request's headers; a connection that stalls inside them is closed |
 | `MAGE_SERVICE_BODY_READ_SECONDS` | `30` | How long a client has to send a request's body; past it the request is answered 408. A body declared larger than the route's limit (1 MB; 64 MB for `/v1/streams/<pipeline>/messages`) is answered 413 from its headers, before it is read |
+| `_RJEM_MALLOC_CONF`, `MALLOC_ARENA_MAX` | the allocators' defaults | Settings of the engine's two memory allocators; see [below](#less-memory-on-a-small-machine) |
+
+### Less memory on a small machine
+
+The engine's allocators keep one pool of memory for several threads each, and more pools with
+more CPUs, so part of each stays unused. With few CPUs, fewer pools save memory at the same
+speed:
+
+```dockerfile
+ENV _RJEM_MALLOC_CONF=narenas:2,tcache_max:4096 MALLOC_ARENA_MAX=2
+```
+
+Measured on a scoring stream with keyed state, on Linux (ARM64) with 6 CPUs, over a backlog of
+1.95 million messages:
+
+| Settings | Peak memory | After the backlog | Messages a second |
+| --- | --- | --- | --- |
+| Defaults | 1,118 MiB | 924 to 983 MiB | 24,379 |
+| The two above | 654 MiB | 524 to 540 MiB | 24,713 |
+
+They are not the default: on a machine with many CPUs, threads would wait for each other's
+pool. Measure your own stream before and after.
 
 ### What block code can read
 

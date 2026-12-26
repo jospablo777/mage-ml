@@ -1,10 +1,12 @@
 //! Where a read starts and ends: start positions handed over, committed offsets, and the
 //! bounds of a bounded read (`stop_at`).
 
+use super::topic_id::topic_ids;
 use super::{
-    AssignmentEpoch, BTreeMap, BaseConsumer, ConnectorError, Consumer, ConsumerContext, Duration,
-    Instant, KafkaConsumer, KafkaError, Mutex, Offset, RDKafkaErrorCode, StartPositions, Table,
-    TopicPartitionList, Value, claim_starts, connector_error,
+    Arc, AssignmentEpoch, AtomicBool, BTreeMap, BaseConsumer, ConnectorError, Consumer,
+    ConsumerContext, Duration, Instant, KafkaConsumer, KafkaError, Mutex, Offset, Ordering, Polled,
+    RDKafkaErrorCode, SourceEvent, StartPositions, Table, TopicPartitionList, Value, claim,
+    connector_error,
 };
 
 /// Assigns Mage's `offset.partitions` to the consumer. Each starts where the consumer group
@@ -106,7 +108,7 @@ pub(crate) fn assign_from(
         }
     }
     if let Some(kept) = starts_kept {
-        claim_starts(kept, &mut starts)?;
+        claim(consumer, kept, &mut starts, table)?;
     }
     consumer.assign(&starts).map_err(connector_error)?;
     let mut table = table
@@ -282,4 +284,124 @@ pub(crate) fn bounds_of(
 
 pub(crate) fn offset_value_ms(offset: &Value) -> Option<i64> {
     offset["value"].as_i64()
+}
+
+/// How often the topics' ids are read again.
+const IDS_EVERY: Duration = Duration::from_secs(30);
+
+/// Reads from the brokers what the poll thread must not wait for: where each partition was
+/// started, so the lag is known before its first message, and, for a stream whose sink keeps
+/// the positions, the topics' ids: a topic created again while the stream runs starts the
+/// stream again, or it would go on from an offset of the old topic. The thread holds the
+/// consumer weakly and ends with it.
+pub(crate) fn watch_partitions(
+    consumer: std::sync::Weak<KafkaConsumer>,
+    table: Arc<Mutex<Table>>,
+    auto_offset_reset: String,
+    stop: Arc<AtomicBool>,
+) -> Result<(), ConnectorError> {
+    std::thread::Builder::new()
+        .name("kafka-source-starts".into())
+        .spawn(move || {
+            let mut ids_at = Instant::now();
+            while !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(250));
+                let Some(consumer) = consumer.upgrade() else {
+                    return;
+                };
+                note_starts(&consumer, &table, auto_offset_reset == "earliest");
+                if ids_at.elapsed() >= IDS_EVERY {
+                    ids_at = Instant::now();
+                    check_ids(&consumer, &table);
+                }
+            }
+        })
+        .map(|_| ())
+        .map_err(|e| ConnectorError::fatal(format!("Kafka: {e}")))
+}
+
+/// The lag of the assigned partitions that have none yet, from the group's committed offset
+/// (or where a partition without one starts) and the partition's end. A failure is tried
+/// again at the next call.
+fn note_starts(consumer: &KafkaConsumer, table: &Mutex<Table>, from_beginning: bool) {
+    let within = Duration::from_secs(3);
+    let lock = || {
+        table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let unknown: Vec<(u32, AssignmentEpoch, String, i32, Option<i64>)> = {
+        let table = lock();
+        table
+            .epochs
+            .iter()
+            .filter(|(id, _)| !table.lag.contains_key(id))
+            .filter_map(|(id, epoch)| {
+                let (topic, partition) = table.names.get(*id as usize)?.clone();
+                Some((*id, *epoch, topic, partition, table.starts.get(id).copied()))
+            })
+            .collect()
+    };
+    if unknown.is_empty() {
+        return;
+    }
+    let mut asked = TopicPartitionList::new();
+    for (_, _, topic, partition, start) in &unknown {
+        if start.is_none() {
+            asked.add_partition(topic, *partition);
+        }
+    }
+    let committed = if asked.count() > 0 {
+        let Ok(committed) = consumer.committed_offsets(asked, within) else {
+            return;
+        };
+        committed.to_topic_map()
+    } else {
+        std::collections::HashMap::new()
+    };
+    for (id, epoch, topic, partition, start) in unknown {
+        let Ok((low, high)) = consumer.fetch_watermarks(&topic, partition, within) else {
+            return;
+        };
+        let start = start.unwrap_or_else(|| {
+            match committed.get(&(topic, partition)) {
+                Some(Offset::Offset(next)) if *next >= 0 => *next,
+                _ if from_beginning => low,
+                _ => high,
+            }
+            .clamp(low, high)
+        });
+        let mut table = lock();
+        if table.epochs.get(&id) == Some(&epoch) {
+            table.starts.entry(id).or_insert(start);
+            table.lag.entry(id).or_insert((high - start).max(0));
+        }
+    }
+}
+
+fn check_ids(consumer: &KafkaConsumer, table: &Mutex<Table>) {
+    let lock = || {
+        table
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let topics: Vec<String> = lock().topic_ids.keys().cloned().collect();
+    if topics.is_empty() {
+        return;
+    }
+    let Ok(ids) = topic_ids(consumer, &topics) else {
+        return;
+    };
+    for (topic, id) in topics.into_iter().zip(ids) {
+        if id.is_some_and(|id| lock().topic_ids.get(&topic).is_some_and(|was| *was != id)) {
+            let error = ConnectorError::retryable(format!(
+                "Kafka: topic {topic} was deleted and created again while the stream read it"
+            ));
+            // A full channel: told at the next look.
+            let _ = consumer
+                .context()
+                .polled
+                .try_send(Polled::Event(SourceEvent::StartAgain(error)));
+        }
+    }
 }

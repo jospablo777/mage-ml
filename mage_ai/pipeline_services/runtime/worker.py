@@ -1241,18 +1241,25 @@ def execute_block(request: Dict, block: Dict, inputs: List) -> Tuple[List, List,
 
     test_results = []
     if request.get('run_tests', True):
-        for test in tests:
-            name = getattr(test, '__name__', 'test')
-            try:
-                _call(test, list(outputs), kwargs)
-                test_results.append(dict(name=name, passed=True))
-            except AssertionError as error:
-                test_results.append(dict(name=name, passed=False, message=str(error) or name))
-            except Exception as error:
-                raise BlockError('test', f'{name}: {type(error).__name__}: {error}',
-                                 _user_traceback())
+        test_results = _test_results(tests, outputs, kwargs)
         _run_tests(block, test_results)
     return outputs, test_results, seconds
+
+
+def _test_results(tests: List[Callable], outputs: List, kwargs: Dict) -> List[Dict]:
+    """Each @test function called on the block's outputs."""
+    results = []
+    for test in tests:
+        name = getattr(test, '__name__', 'test')
+        try:
+            _call(test, list(outputs), kwargs)
+            results.append(dict(name=name, passed=True))
+        except AssertionError as error:
+            results.append(dict(name=name, passed=False, message=str(error) or name))
+        except Exception as error:
+            raise BlockError('test', f'{name}: {type(error).__name__}: {error}',
+                             _user_traceback())
+    return results
 
 
 def _user_traceback() -> str:
@@ -1271,6 +1278,8 @@ def _user_traceback() -> str:
 # model, runs once instead of for every batch. A changed file (another sha256) replaces its
 # entry, so a worker the editor keeps through many edits holds one function per file.
 _STREAM_FUNCTIONS: Dict[str, Tuple[str, Callable]] = {}
+# The same files' @test functions, for runs on samples (`run_tests` in the request).
+_STREAM_TESTS: Dict[str, List[Callable]] = {}
 
 
 def _stream_function(block: Dict) -> Callable:
@@ -1279,11 +1288,12 @@ def _stream_function(block: Dict) -> Callable:
     if cached is not None and cached[0] == digest:
         return cached[1]
     functions: List[Callable] = []
+    tests: List[Callable] = []
     namespace = {
         '__name__': f"mage_block_{block['uuid']}",
         '__file__': block['file'],
         'transformer': _decorator(functions),
-        'test': _decorator([]),
+        'test': _decorator(tests),
         'preprocesser': _decorator([]),
     }
     try:
@@ -1296,6 +1306,7 @@ def _stream_function(block: Dict) -> Callable:
         raise BlockError('load', f"Block {block['uuid']} has no function decorated with "
                          '@transformer.', block_uuid=block['uuid'])
     _STREAM_FUNCTIONS[block['file']] = (digest, functions[0])
+    _STREAM_TESTS[block['file']] = tests
     return functions[0]
 
 
@@ -1399,6 +1410,145 @@ def _stream_messages(value: Any, block_uuid: str) -> Any:
                      block_uuid=block_uuid)
 
 
+def _copied(value: Any) -> Any:
+    """A copy of a state value: JSON values without copy.deepcopy's bookkeeping."""
+    kind = type(value)
+    if kind is dict:
+        return {key: _copied(item) for key, item in value.items()}
+    if kind is list:
+        return [_copied(item) for item in value]
+    if value is None or kind in (str, int, float, bool):
+        return value
+    return copy.deepcopy(value)
+
+
+class KeyedValues(dict):
+    """
+    A block's keyed state or timers in a batch: the values of the batch's keys, by the key
+    as text.
+
+    A value is copied when the block first reads it, so a block that changes one in place
+    changes its own attempt at the batch and no other. Splitting a batch to find a bad
+    message made 22 copies of the state of every key of the batch, and took most of its time.
+
+    Keys are the engine's: text as it is, any other value as its JSON. So `5` is the key
+    `'5'`, and `None` the key `'null'`, which messages without the field share: a value a
+    block stored under either was not found in the next batch.
+    """
+
+    def __init__(self, values: Any = ()):
+        super().__init__(values)
+        # The keys whose value is this attempt's own: read before, or stored.
+        self._own = set()
+
+    def attempt(self) -> 'KeyedValues':
+        """The same values for another attempt, which copies what it reads."""
+        return KeyedValues(dict.items(self))
+
+    def changes(self, before: Dict) -> Dict:
+        """What differs from `before`: new values, and None for the keys removed."""
+        changed = {key: value for key, value in dict.items(self)
+                   if key not in before
+                   or (before[key] is not value and before[key] != value)}
+        changed.update({key: None for key in before if not dict.__contains__(self, key)})
+        return changed
+
+    @staticmethod
+    def _key(key: Any) -> Any:
+        if isinstance(key, str):
+            return key
+        return json.dumps(key, default=_json_default, separators=(',', ':'))
+
+    def _read(self, key: str) -> Any:
+        value = dict.__getitem__(self, key)
+        if key not in self._own:
+            value = _copied(value)
+            dict.__setitem__(self, key, value)
+            self._own.add(key)
+        return value
+
+    def _read_all(self) -> None:
+        for key in list(dict.keys(self)):
+            self._read(key)
+
+    def __getitem__(self, key):
+        return self._read(self._key(key))
+
+    def __setitem__(self, key, value):
+        key = self._key(key)
+        dict.__setitem__(self, key, value)
+        self._own.add(key)
+
+    def __delitem__(self, key):
+        dict.__delitem__(self, self._key(key))
+
+    def __contains__(self, key):
+        return dict.__contains__(self, self._key(key))
+
+    def __iter__(self):
+        # Defined here so that dict(state) and {**state} read the values through
+        # __getitem__: of a dict that keeps its own __iter__ they take them as stored.
+        return dict.__iter__(self)
+
+    def get(self, key, default=None):
+        key = self._key(key)
+        return self._read(key) if dict.__contains__(self, key) else default
+
+    def setdefault(self, key, default=None):
+        if key not in self:
+            self[key] = default
+        return self[key]
+
+    def pop(self, key, *default):
+        key = self._key(key)
+        if dict.__contains__(self, key):
+            self._read(key)
+        return dict.pop(self, key, *default)
+
+    def popitem(self):
+        key, value = dict.popitem(self)
+        return key, value if key in self._own else _copied(value)
+
+    def update(self, *others, **values):
+        for key, value in dict(*others, **values).items():
+            self[key] = value
+
+    def items(self):
+        self._read_all()
+        return dict.items(self)
+
+    def values(self):
+        self._read_all()
+        return dict.values(self)
+
+    def copy(self) -> Dict:
+        return dict(self.items())
+
+    def __copy__(self) -> Dict:
+        return self.copy()
+
+    def __deepcopy__(self, memo) -> Dict:
+        return {key: copy.deepcopy(value, memo) for key, value in dict.items(self)}
+
+    def __reduce__(self):
+        return dict, (self.copy(),)
+
+    def __or__(self, other):
+        return {**self.copy(), **other}
+
+    def __ror__(self, other):
+        return {**other, **self.copy()}
+
+    def __ior__(self, other):
+        self.update(other)
+        return self
+
+
+def _attempt(state: Dict) -> Dict:
+    """Every block's state and timers for another attempt at a batch."""
+    return {key: values.attempt() for key, values in state.items()}
+
+
 def run_stream_batch(request: Dict) -> Dict:
     """Runs a stream's blocks on one batch (see _stream_batch), with messages as lists."""
     result = _stream_batch(request)
@@ -1434,7 +1584,7 @@ def _stream_batch(request: Dict) -> Dict:
     for block_uuid, values in (request.get('state') or {}).items():
         original[('state', block_uuid)] = values
         original[('timers', block_uuid)] = (request.get('timers') or {}).get(block_uuid) or {}
-    state = copy.deepcopy(original)
+    state = {key: KeyedValues(values) for key, values in original.items()}
     messages = request['messages']
     # Timers that fired run first, on their own, so each fires once even when a failing
     # batch is split to find the messages that fail.
@@ -1447,7 +1597,7 @@ def _stream_batch(request: Dict) -> Dict:
     if not request.get('isolate'):
         result = _run_stream_chain(request, messages, state)
         return _with_state_updates(_after_fired(fired_result, result), original, state)
-    attempt = copy.deepcopy(state)
+    attempt = _attempt(state)
     try:
         result = _run_stream_chain(request, messages, attempt)
         return _with_state_updates(_after_fired(fired_result, result), original, attempt)
@@ -1492,10 +1642,7 @@ def _with_state_updates(result: Dict, original: Dict, state: Dict) -> Dict:
         return result
     updates = dict(state=dict(), timers=dict())
     for (kind, block_uuid), values in state.items():
-        before = original.get((kind, block_uuid)) or {}
-        changed = {key: value for key, value in values.items()
-                   if key not in before or before[key] != value}
-        changed.update({key: None for key in before if key not in values})
+        changed = values.changes(original.get((kind, block_uuid)) or {})
         if not changed:
             continue
         if kind == 'timers':
@@ -1577,7 +1724,7 @@ def _isolate(request: Dict, messages: List, offset: int,
     State changes are kept for the messages that ran: each attempt works on a copy.
     """
     state = {} if state is None else state
-    attempt = copy.deepcopy(state)
+    attempt = _attempt(state)
     try:
         outputs = _run_stream_chain(request, messages, attempt)['outputs']
         state.clear()
@@ -1658,6 +1805,14 @@ def _run_stream_chain(request: Dict, messages: List, state: Optional[Dict] = Non
             raise BlockError('run', f'{type(error).__name__}: {error}', _user_traceback(),
                              block_uuid=block['uuid'])
         results[block['uuid']] = _stream_messages(result, block['uuid'])
+        if request.get('run_tests') and not fired:
+            # On samples only: in a running stream they would cost time on every batch.
+            try:
+                _run_tests(block, _test_results(_STREAM_TESTS.get(block['file'], []),
+                                                [result], kwargs))
+            except BlockError as error:
+                error.block_uuid = block['uuid']
+                raise
         timings.append(dict(block_uuid=block['uuid'],
                             seconds=round(time.monotonic() - started, 6),
                             messages_in=len(block_messages),

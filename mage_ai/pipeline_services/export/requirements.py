@@ -20,7 +20,7 @@ from .base import (
     ExportError,
     _batch_blocks,
 )
-from .settings import _imports
+from .settings import _imported_names, _imports
 
 
 def _local_install(dist) -> bool:
@@ -130,15 +130,20 @@ def _requirements(capture_: Capture) -> Dict[str, str]:
     A subprocess imports the modules the blocks import, never the blocks themselves.
     """
     modules: Set[str] = set()
+    named: Set[Tuple[str, str]] = set()
     for path in capture_.files:
         if path.suffix == '.py':
             modules.update(_imports(path))
+            named.update(_imported_names(path))
     project_name = capture_.project.name
     local_tops = {p.name for p in capture_.project.iterdir()} | {project_name}
-    candidates = sorted(
-        m for m in modules
-        if m.split('.')[0] not in local_tops and m.split('.')[0] not in sys.stdlib_module_names
-    )
+
+    def installed(module: str) -> bool:
+        top = module.split('.')[0]
+        return top not in local_tops and top not in sys.stdlib_module_names
+
+    candidates = sorted(m for m in modules if installed(m))
+    named = sorted(n for n in named if installed(n[0]))
     # Batch blocks pass tables as Arrow and the worker reads them with pandas; stream blocks
     # pass JSON messages, so a stream-only service gets them only when its blocks import them.
     batch = any(not p.get('stream') and not p.get('integration')
@@ -202,7 +207,7 @@ def _requirements(capture_: Capture) -> Dict[str, str]:
     # hook): they count only when a candidate names them.
     script = textwrap.dedent('''
         import importlib, json, os, sys
-        names = sys.argv[1:]
+        names, named = json.loads(sys.argv[1])
         preloaded = set(sys.modules)
         failed = []
         for name in names:
@@ -210,6 +215,20 @@ def _requirements(capture_: Capture) -> Dict[str, str]:
                 importlib.import_module(name)
             except Exception as error:
                 failed.append([name, f"{type(error).__name__}: {error}"])
+        # `from module import name` as Python runs it: the module's attribute, else its
+        # submodule. A name that is neither is the block's own error, not a package's.
+        for module, name in named:
+            full = f"{module}.{name}"
+            if module not in sys.modules:
+                continue
+            try:
+                if not hasattr(sys.modules[module], name):
+                    importlib.import_module(full)
+            except Exception as error:
+                if getattr(error, "name", None) != full:
+                    failed.append([full, f"{type(error).__name__}: {error}"])
+            if full in sys.modules:
+                names.append(full)
         wanted = set(names)
         for name in names:
             parts = name.split('.')
@@ -224,7 +243,7 @@ def _requirements(capture_: Capture) -> Dict[str, str]:
         print(json.dumps(dict(files=files, failed=failed)))
     ''')
     result = subprocess.run(
-        [sys.executable, '-c', script, *candidates],
+        [sys.executable, '-c', script, json.dumps([candidates, named])],
         capture_output=True, text=True, timeout=600,
         env={**os.environ, 'MAGE_REPO_PATH': str(capture_.project)},
     )

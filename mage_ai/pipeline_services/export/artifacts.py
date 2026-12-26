@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Dict, List, Set
 
 from .base import SKIPPED_PROJECT_DIRS, Capture, _human, _size
-from .settings import _imports
+from .settings import _imported_names, _imports
 
 
 def _include_shared_code(capture_: Capture, problems: List[str]) -> None:
@@ -21,7 +21,9 @@ def _include_shared_code(capture_: Capture, problems: List[str]) -> None:
         if path in seen:
             continue
         seen.add(path)
-        for module in _imports(path):
+        # A name that is not a module matches no file.
+        named = {f'{module}.{name}' for module, name in _imported_names(path)}
+        for module in _imports(path) | named:
             parts = module.split('.')
             if parts[0] == project.name:
                 parts = parts[1:]

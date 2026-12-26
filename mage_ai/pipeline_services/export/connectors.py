@@ -161,7 +161,12 @@ KAFKA_SOURCE_SETTINGS = KAFKA_SETTINGS | {
     # A bounded stream: end, or a time in milliseconds; the stream ends once read to it.
     'stop_at',
 }
-KAFKA_SINK_SETTINGS = KAFKA_SETTINGS | {'topic', 'batch_size', 'timeout_ms'}
+KAFKA_SINK_SETTINGS = KAFKA_SETTINGS | {
+    'topic', 'batch_size', 'timeout_ms',
+    # The message's field whose value keys the Kafka message, and whether a message shaped
+    # {"data": ..., "metadata": ...} is taken apart (true, the default) or written as it is.
+    'key', 'envelope',
+}
 # OAUTHBEARER: the engine signs in with an OAuth client credentials grant, as MageML does.
 SASL_SETTINGS = {'mechanism', 'username', 'password', 'oauth_token_url', 'oauth_client_id',
                  'oauth_client_secret', 'oauth_scope'}
@@ -742,7 +747,8 @@ INFLUXDB_SETTINGS = {'url', 'token', 'org', 'bucket', 'measurement', 'batch_size
 
 
 ICEBERG_SETTINGS = {'catalog', 'table', 'create_table', 'columns', 'partition_by',
-                    'expire_snapshots', 'rescued_data_column', 'schema_evolution'}
+                    'expire_snapshots', 'rescued_data_column', 'schema_evolution',
+                    'timestamp_unit'}
 # Iceberg catalog properties and Delta storage options that hold credentials.
 TABLE_SECRETS = re.compile(r'token|credential|secret|password|key', re.IGNORECASE)
 
@@ -794,12 +800,13 @@ def _iceberg_connector(block, config: Dict, where: str, problems: List[str]) -> 
         expire_settings(config.get('expire_snapshots'))
     except ValueError as error:
         problems.append(f'{where}: {error}')
+    _timestamp_unit(config, 'Iceberg', where, problems)
     settings = {k: v for k, v in config.items() if k in ICEBERG_SETTINGS}
     return dict(name=block.uuid, kind='iceberg', config=settings)
 
 
 DELTA_SETTINGS = {'table', 'storage_options', 'create_table', 'columns', 'partition_by',
-                  'rescued_data_column', 'schema_evolution'}
+                  'rescued_data_column', 'schema_evolution', 'timestamp_unit'}
 
 
 def resolved(value):
@@ -836,7 +843,8 @@ def _delta_connector(block, config: Dict, where: str, problems: List[str]) -> Di
     return dict(name=block.uuid, kind='delta', config=settings)
 
 
-AZURE_DATA_LAKE_SETTINGS = {'table_uri', 'account_name', 'access_key', 'mode', 'file_type'}
+AZURE_DATA_LAKE_SETTINGS = {'table_uri', 'account_name', 'access_key', 'mode', 'file_type',
+                            'timestamp_unit'}
 
 
 def _azure_data_lake_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
@@ -867,7 +875,22 @@ def _azure_data_lake_connector(block, config: Dict, where: str, problems: List[s
             azure_storage_access_key=config.get('access_key'),
         ),
         create_table=True,
+        **_timestamp_unit(config, 'Azure Data Lake', where, problems),
     ))
+
+
+def _timestamp_unit(config: Dict, sink: str, where: str, problems: List[str]) -> Dict:
+    """The sink's `timestamp_unit`, checked; empty when it has none."""
+    from mage_ai.streaming.sinks.table_rows import check_timestamp_unit
+
+    unit = config.get('timestamp_unit')
+    if unit is None:
+        return {}
+    try:
+        check_timestamp_unit(unit, sink)
+    except ValueError as error:
+        problems.append(f'{where}: {error}')
+    return dict(timestamp_unit=unit)
 
 
 def _influxdb_connector(block, config: Dict, where: str, problems: List[str]) -> Dict:
@@ -1285,6 +1308,16 @@ def _stream_connector(block, kinds: Dict[str, str], role: str, pipeline, capture
     connector = _stream_connector_settings(block, kinds, role, pipeline, capture_, problems)
     if connector is not None and role == 'sink' and _marked_dead_letter(block, pipeline):
         connector['dead_letter'] = True
+        limit = _sink_config(block, pipeline).get('stop_after_refused')
+        if limit is not None:
+            if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+                problems.append(
+                    f'Pipeline {pipeline.uuid}, sink {block.uuid}: stop_after_refused is a '
+                    'number of messages refused in a row (0: never stop), not '
+                    f'{limit!r}.'
+                )
+            else:
+                connector['stop_after_refused'] = limit
     return connector
 
 
@@ -1472,14 +1505,18 @@ def _project_relative(path: Path, capture_: Capture) -> str:
         return str(path)
 
 
+def _sink_config(block, pipeline) -> Dict:
+    """A YAML sink's settings; empty when they cannot be read (the export says why)."""
+    try:
+        return compile_stream_config(Path(block.file_path).read_text(encoding='utf-8'),
+                                     getattr(pipeline, 'variables', None)) or {}
+    except (OSError, ValueError):
+        return {}
+
+
 def _marked_dead_letter(block, pipeline) -> bool:
     """Whether a YAML sink sets `dead_letter: true`."""
-    try:
-        config = compile_stream_config(Path(block.file_path).read_text(encoding='utf-8'),
-                                       getattr(pipeline, 'variables', None))
-    except (OSError, ValueError):
-        return False
-    return bool(config.get('dead_letter'))
+    return bool(_sink_config(block, pipeline).get('dead_letter'))
 
 
 MAPPING_SETTINGS = {
@@ -1641,8 +1678,11 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
     if capture_.local:
         config = _localized(config, block.uuid, capture_, where, problems)
     connector_type = config.pop('connector_type', None)
-    # Read by _marked_dead_letter; not a connector setting.
-    config.pop('dead_letter', None)
+    # Read by _stream_connector; not connector settings.
+    dead_letter = config.pop('dead_letter', None)
+    if config.pop('stop_after_refused', None) is not None and not dead_letter:
+        problems.append(f'{where}: stop_after_refused goes on the dead-letter sink '
+                        '(dead_letter: true); this sink is not one.')
     # Read by _event_time; not a connector setting.
     config.pop('event_time', None)
     # Read by sample capture, which redacts them; not a connector setting.
@@ -1787,6 +1827,12 @@ def _stream_connector_settings(block, kinds: Dict[str, str], role: str, pipeline
         allowed = KAFKA_SOURCE_SETTINGS
     else:
         allowed = KAFKA_SINK_SETTINGS
+        key, envelope = config.get('key'), config.get('envelope')
+        if key is not None and (not isinstance(key, str) or not all(key.split('.'))):
+            problems.append(f'{where}: key is the name of the message\'s field whose value keys '
+                            f'the Kafka message, such as customer_id or card.id, not {key!r}.')
+        if envelope is not None and not isinstance(envelope, bool):
+            problems.append(f'{where}: envelope is true or false, not {envelope!r}.')
     return dict(
         name=block.uuid, kind=kind, config=_kafka_settings(config, allowed, where, problems),
         batch_size=config.get('batch_size'), timeout_ms=config.get('timeout_ms'),

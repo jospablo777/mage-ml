@@ -267,6 +267,7 @@ def run_on_sample(
     request = dict(
         op='stream', chain=chain, messages=messages,
         outputs=[b['uuid'] for b in chain], kwargs=kwargs, state=_empty_state(chain),
+        run_tests=True,
     )
     started = time.monotonic()
     worker = _worker(repo_path)
@@ -286,7 +287,8 @@ def run_on_sample(
         message=error.get('message'),
         details=error.get('details'),
     )
-    result['failing_message'] = _first_failing(worker, request, error.get('block_uuid'))
+    if error.get('phase') != 'test':
+        result['failing_message'] = _first_failing(worker, request, error.get('block_uuid'))
     return result
 
 
@@ -415,7 +417,7 @@ def _run_language_runs(repo_path: str, pipeline, block_uuid: str, runs: List[Lis
                      for i, block in enumerate(run)]
             request = dict(op='stream', chain=chain, messages=current,
                            outputs=[b['uuid'] for b in chain], kwargs=kwargs,
-                           state=_empty_state(chain))
+                           state=_empty_state(chain), run_tests=True)
             worker = _worker(repo_path)
             reply = worker.request(request, RUN_TIMEOUT_SECONDS)
             part = dict(logs=_logs(reply.get('output') or []))
@@ -425,8 +427,9 @@ def _run_language_runs(repo_path: str, pipeline, block_uuid: str, runs: List[Lis
                 error = reply.get('error') or {}
                 part['error'] = dict(block_uuid=error.get('block_uuid'),
                                      message=error.get('message'), details=error.get('details'))
-                part['failing_message'] = _first_failing(worker, request,
-                                                         error.get('block_uuid'))
+                if error.get('phase') != 'test':
+                    part['failing_message'] = _first_failing(worker, request,
+                                                             error.get('block_uuid'))
         result['logs'] += part.get('logs') or []
         if 'error' in part:
             result['error'] = part['error']

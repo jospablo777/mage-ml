@@ -41,7 +41,8 @@ through a Python block to Kafka about 490,000 to 590,000 messages a second, 694,
 | Failure | What happens |
 | --- | --- |
 | A block raises on some messages | With a dead-letter sink they go there (`mage-error` header) and the rest flows on |
-| A block raises on every message, or doesn't load | The batch is retried (3 times), then the stream stops at its position |
+| A block doesn't load | The batch is retried (3 times), then the stream stops at its position |
+| Blocks refuse 100 messages in a row | The stream stops; `stop_after_refused` on the dead-letter sink sets the number |
 | A sink write fails | Retried; the offset doesn't move until it succeeds |
 | A broker restarts | The stream pauses and continues; after a graceful stop nothing repeats |
 | A broker is down longer than the session timeout (45 s) | Partitions are reassigned when it returns; uncommitted batches are read again (at least once) |

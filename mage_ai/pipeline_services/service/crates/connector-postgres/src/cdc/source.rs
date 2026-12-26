@@ -264,12 +264,12 @@ impl PgCdcSource {
                 s.publication
             ))
         })?;
-        eprintln!(
+        mage_log::info(&format!(
             "PostgreSQL stream source on {}: added {} to publication {}",
             self.label(),
             names.join(", "),
             s.publication
-        );
+        ));
         Ok(())
     }
 
@@ -398,11 +398,11 @@ impl PgCdcSource {
         if dropped.is_empty() {
             return Ok(());
         }
-        eprintln!(
+        mage_log::info(&format!(
             "PostgreSQL stream source on {}: {} no longer read; copied again if read again",
             self.label(),
             dropped.join(", ")
-        );
+        ));
         if kept.is_empty() {
             record.forget(&self.settings.slot)
         } else {
@@ -438,11 +438,11 @@ impl PgCdcSource {
                 None => true,
             };
             if !first {
-                eprintln!(
+                mage_log::info(&format!(
                     "PostgreSQL stream source on {}: {} named since the copy",
                     self.label(),
                     tables.join(", ")
-                );
+                ));
             }
             let (copy, tables) = self.begin_copy(&client, tables).await?;
             self.copy = Some(copy);
@@ -525,12 +525,12 @@ impl PgCdcSource {
                 .map(|(index, table)| (table.clone(), estimates.get(index).copied().flatten())),
         );
         let estimate = progress.estimate();
-        eprintln!(
+        mage_log::info(&format!(
             "PostgreSQL stream source on {}: copying {} table(s), about {estimate} rows, then \
              following their changes",
             self.label(),
             tables.len()
-        );
+        ));
         let reader = self.client().await?;
         let (send, rows) = tokio::sync::mpsc::channel(COPY_FETCH * 2);
         let task = tokio::spawn(async move {
@@ -562,10 +562,10 @@ impl PgCdcSource {
                 Ok(None) => {
                     let copied = self.copy_tables.finished(self.delivered);
                     self.copy = None;
-                    eprintln!(
+                    mage_log::info(&format!(
                         "PostgreSQL stream source on {}: copied {copied} rows; following changes",
                         self.label()
-                    );
+                    ));
                     if self.committed < self.delivered {
                         self.copy_last = Some(self.delivered);
                     } else if let Some(record) = &self.record {
@@ -587,10 +587,10 @@ impl PgCdcSource {
             .lost_logged
             .is_none_or(|at| at.elapsed() >= LOST_LOG_EVERY)
         {
-            eprintln!(
+            mage_log::warn(&format!(
                 "PostgreSQL stream source on {}: {why}; connecting again",
                 self.label()
-            );
+            ));
             self.lost_logged = Some(Instant::now());
         }
         self.probe = None;
@@ -727,12 +727,12 @@ impl PgCdcSource {
                     && let Some(named) = self.named_ids.get(&id)
                     && !self.renamed.contains_key(&id)
                 {
-                    eprintln!(
-                        "warning: PostgreSQL stream source on {}: {named} was renamed to \
+                    mage_log::warn(&format!(
+                        "PostgreSQL stream source on {}: {named} was renamed to \
                          {full}; its changes are not read under the new name. Name {full} in \
                          tables: the next start copies it, then follows it.",
                         self.label()
-                    );
+                    ));
                     self.renamed.insert(id, full.clone());
                 }
                 let mut suffix = b",\"_mage_schema\":".to_vec();
@@ -768,11 +768,11 @@ impl PgCdcSource {
             }
             b'T' if !self.warned_truncate => {
                 self.warned_truncate = true;
-                eprintln!(
-                    "warning: PostgreSQL stream source on {}: TRUNCATE is not replicated; \
+                mage_log::warn(&format!(
+                    "PostgreSQL stream source on {}: TRUNCATE is not replicated; \
                          truncate the destination too.",
                     self.label()
-                );
+                ));
             }
             // Types, origins and logical messages.
             _ => {}
@@ -866,11 +866,11 @@ impl PgCdcSource {
             .collect();
         let client = self.client.as_ref().expect("connected");
         if keys.is_empty() || keys.iter().any(|(_, c)| !matches!(c, Cell::Text(_))) {
-            eprintln!(
-                "warning: unchanged large values of {}.{} are not in the log, and the table \
+            mage_log::warn(&format!(
+                "unchanged large values of {}.{} are not in the log, and the table \
                  has no key to read them by; set REPLICA IDENTITY FULL.",
                 relation.namespace, relation.name
-            );
+            ));
             return Ok(out);
         }
         let selected: Vec<String> = missing

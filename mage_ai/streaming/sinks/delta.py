@@ -18,7 +18,12 @@ from typing import Dict, List, Optional
 
 from mage_ai.shared.config import BaseConfig
 from mage_ai.streaming.sinks.base import BaseSink
-from mage_ai.streaming.sinks.table_rows import arrow_rows, inferred_columns, object_rows
+from mage_ai.streaming.sinks.table_rows import (
+    arrow_rows,
+    check_timestamp_unit,
+    inferred_columns,
+    object_rows,
+)
 
 DECIMAL = re.compile(r'^decimal\(\s*(\d+)\s*,\s*(\d+)\s*\)$')
 
@@ -32,6 +37,7 @@ class DeltaConfig(BaseConfig):
     partition_by: List[str] = field(default_factory=list)
     rescued_data_column: Optional[str] = None
     schema_evolution: Optional[str] = None
+    timestamp_unit: Optional[str] = None
 
 
 def arrow_type(column: str, text: str):
@@ -113,6 +119,7 @@ def check_settings(config: Dict) -> None:
             raise ValueError(f'Delta column {name}: its type is text.')
         arrow_type(name, text)
     partition_columns(config.get('partition_by'))
+    check_timestamp_unit(config.get('timestamp_unit'), 'Delta')
     if config.get('schema_evolution') not in (None, 'none', 'add_columns'):
         raise ValueError(
             f'Delta schema_evolution is add_columns or none, not {config["schema_evolution"]}.'
@@ -148,6 +155,7 @@ class DeltaSink(BaseSink):
             storage_options=self.config.storage_options,
             columns=self.config.columns,
             partition_by=self.config.partition_by,
+            timestamp_unit=self.config.timestamp_unit,
         ))
         self.uri = self.config.table.strip()
         self.options = storage_options(self.config.storage_options)
@@ -206,5 +214,6 @@ class DeltaSink(BaseSink):
         # The table as it is now: another writer may have changed it.
         table.update_incremental()
         schema = pa.schema(table.schema().to_arrow())
-        write_deltalake(table, arrow_rows(rows, schema), mode='append')
+        write_deltalake(
+            table, arrow_rows(rows, schema, 'Delta', self.config.timestamp_unit), mode='append')
         self._print(f'Appended {len(rows)} rows to {self.uri}.')

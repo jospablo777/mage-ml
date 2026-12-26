@@ -66,6 +66,20 @@ def fail():
     raise ValueError('the block failed')
 
 
+class WorkerSetUpTest(TestCase):
+    def test_a_job_imports_the_project_by_its_name_wherever_the_server_started(self):
+        # After `mage start .` a scheduled run could not import `demo.utils`: only the
+        # server's own folder was on the worker's path.
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder).resolve() / 'demo_shop'
+            project.mkdir()
+            with patch.object(sys, 'path', ['/usr/lib/python3']), \
+                    patch('mage_ai.settings.repo.get_repo_path', return_value=str(project)), \
+                    patch('mage_ai.orchestration.queue.process_queue.Worker._set_up_process'):
+                engine_worker._set_up()
+                self.assertEqual(sys.path[-2:], [str(project.parent), str(project)])
+
+
 def _engine():
     try:
         path = engine_path()

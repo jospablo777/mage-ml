@@ -155,6 +155,10 @@ pub(crate) use mage_stream_ports::settings::text;
 /// a stream stood still for 5 minutes after the broker was back (I-217).
 pub(crate) const REBOOTSTRAP_AFTER: &str = "30000";
 
+/// The longest wait between two attempts to connect to a broker (librdkafka: 10 seconds).
+/// After a restart of its broker, a stream stood still until the wait it was in had passed.
+pub(crate) const RECONNECT_WITHIN: &str = "1000";
+
 /// The client properties shared by the source and the sink.
 pub(crate) fn client_config(config: &Value) -> Result<ClientConfig, ConnectorError> {
     let mut client = ClientConfig::new();
@@ -162,6 +166,10 @@ pub(crate) fn client_config(config: &Value) -> Result<ClientConfig, ConnectorErr
         "metadata.recovery.rebootstrap.trigger.ms",
         REBOOTSTRAP_AFTER,
     );
+    // librdkafka refuses a longest wait below the first one, which the settings may raise.
+    if config.pointer("/librdkafka/reconnect.backoff.ms").is_none() {
+        client.set("reconnect.backoff.max.ms", RECONNECT_WITHIN);
+    }
     if let Some(connection) = text(config, "event_hubs_connection_string") {
         event_hubs(&mut client, &connection)?;
         return Ok(client);

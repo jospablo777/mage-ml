@@ -22,7 +22,7 @@ pub mod window;
 pub use ids::{AssignmentEpoch, BatchId, BatchMeta, PartitionId, Position, SinkId, TIMER_SEQ};
 pub use runner::{
     Effect, Event, FailureKind, Operation, PoisonPolicy, RetryPolicy, RunnerConfig, RunnerMachine,
-    StopReason,
+    StopReason, Verdict,
 };
 pub use time::{EventClock, idle_latest};
 pub use tracker::{AckTracker, Admission, Commit, ReceiptOutcome, StaleAssignment, TrackerConfig};

@@ -1040,7 +1040,7 @@ impl<L: Logic> TransformSession for EventSession<L> {
         Box::pin(async move {
             let started = std::time::Instant::now();
             let rows_in = batch.num_rows() as u64;
-            let emitted = self.apply(&batch).map_err(TransformError::Crash)?;
+            let emitted = self.apply(&batch).map_err(TransformError::NotReady)?;
             let mut output = TransformOutput::default();
             output.blocks.push(mage_stream_ports::BlockStats {
                 block: self.block.clone(),

@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use deltalake::arrow::datatypes::{DataType as ArrowType, SchemaRef};
+use deltalake::arrow::datatypes::{DataType as ArrowType, SchemaRef, TimeUnit};
 use deltalake::arrow::record_batch::RecordBatch;
 use deltalake::kernel::transaction::{CommitBuilder, CommitProperties, TransactionError};
 use deltalake::kernel::{Action, Add, DataType, PrimitiveType, StructField, Transaction};
 use deltalake::protocol::{DeltaOperation, SaveMode};
 use deltalake::writer::{DeltaWriter, RecordBatchWriter};
 use deltalake::{DeltaTable, DeltaTableError};
-use mage_stream_ports::ConnectorError;
+use mage_stream_ports::{ConnectorError, times};
 use serde_json::Value;
 
 pub(crate) fn fatal(message: impl Into<String>) -> ConnectorError {
@@ -66,6 +66,8 @@ pub(crate) struct Settings {
     pub rescue: Option<String>,
     /// `schema_evolution: add_columns`: a field the table lacks becomes a column.
     pub add_columns: bool,
+    /// `timestamp_unit`: what a number in a date or timestamp column counts.
+    pub timestamp_unit: Option<times::Unit>,
 }
 
 impl Settings {
@@ -156,6 +158,7 @@ impl Settings {
             columns,
             partition_by,
             rescue: mage_stream_ports::rescue::setting(config, "Delta")?,
+            timestamp_unit: times::setting(config, "Delta")?,
             add_columns: match config.get("schema_evolution").and_then(Value::as_str) {
                 None | Some("none") => false,
                 Some("add_columns") => true,
@@ -394,10 +397,11 @@ pub(crate) fn decode_rescuing(
     schema: &SchemaRef,
     values: &[Vec<u8>],
     rescue: Option<&str>,
+    unit: Option<times::Unit>,
 ) -> Result<RecordBatch, ConnectorError> {
     use mage_stream_ports::rescue;
     let Some(column) = rescue else {
-        return decode(schema, values);
+        return decode(schema, values, unit);
     };
     let known: std::collections::HashSet<&str> =
         schema.fields().iter().map(|f| f.name().as_str()).collect();
@@ -408,11 +412,11 @@ pub(crate) fn decode_rescuing(
         })?;
         kept.push(unknown.unwrap_or_else(|| value.clone()));
     }
-    if let Ok(batch) = decode(schema, &kept) {
+    if let Ok(batch) = decode(schema, &kept, unit) {
         return Ok(batch);
     }
     for value in &mut kept {
-        if decode(schema, std::slice::from_ref(value)).is_ok() {
+        if decode(schema, std::slice::from_ref(value), unit).is_ok() {
             continue;
         }
         let refused = |name: &str, field: &Value| -> bool {
@@ -425,13 +429,13 @@ pub(crate) fn decode_rescuing(
             let mut one = serde_json::Map::new();
             one.insert(name.to_string(), field.clone());
             let text = serde_json::to_vec(&one).unwrap_or_default();
-            decode(&alone, &[text]).is_err()
+            decode(&alone, &[text], unit).is_err()
         };
         if let Some(moved) = rescue::rescue(value, column, "Delta", refused)? {
             *value = moved;
         }
     }
-    decode(schema, &kept)
+    decode(schema, &kept, unit)
 }
 
 /// The messages (JSON objects) as one batch of `schema`'s columns: fields the table does not
@@ -440,7 +444,9 @@ pub(crate) fn decode_rescuing(
 pub(crate) fn decode(
     schema: &SchemaRef,
     values: &[Vec<u8>],
+    unit: Option<times::Unit>,
 ) -> Result<RecordBatch, ConnectorError> {
+    let time_columns = time_columns(schema);
     let text_columns: Vec<&str> = schema
         .fields()
         .iter()
@@ -463,6 +469,8 @@ pub(crate) fn decode(
         })?;
     let mut text = Vec::with_capacity(values.iter().map(|v| v.len() + 1).sum());
     for value in values {
+        let timed = times::in_column_units(value, &time_columns, unit, "Delta")?;
+        let value = timed.as_deref().unwrap_or(value);
         match nested_as_text(&text_columns, value)? {
             Some(rewritten) => text.extend_from_slice(&rewritten),
             None => text.extend_from_slice(value),
@@ -483,6 +491,30 @@ pub(crate) fn decode(
         .flush()
         .map_err(|e| fatal(format!("Delta: a message does not fit the table: {e}")))?
         .ok_or_else(|| fatal("Delta: no rows decoded"))
+}
+
+/// The table's date and timestamp columns.
+fn time_columns(schema: &SchemaRef) -> Vec<times::TimeColumn> {
+    schema
+        .fields()
+        .iter()
+        .filter_map(|field| {
+            let step_nanos = match field.data_type() {
+                ArrowType::Date32 => times::DAY_NANOS,
+                ArrowType::Timestamp(unit, _) => match unit {
+                    TimeUnit::Second => 1_000_000_000,
+                    TimeUnit::Millisecond => 1_000_000,
+                    TimeUnit::Microsecond => 1_000,
+                    TimeUnit::Nanosecond => 1,
+                },
+                _ => return None,
+            };
+            Some(times::TimeColumn {
+                name: field.name().clone(),
+                step_nanos,
+            })
+        })
+        .collect()
 }
 
 /// The message with the lists and objects of its text columns as their JSON text; None when
@@ -522,9 +554,14 @@ pub(crate) fn writer(table: &DeltaTable) -> Result<RecordBatchWriter, ConnectorE
 pub(crate) async fn write(
     mut writer: RecordBatchWriter,
     values: &[Vec<u8>],
-    rescue: Option<&str>,
+    settings: &Settings,
 ) -> Result<Vec<Add>, ConnectorError> {
-    let batch = decode_rescuing(&writer.arrow_schema(), values, rescue)?;
+    let batch = decode_rescuing(
+        &writer.arrow_schema(),
+        values,
+        settings.rescue.as_deref(),
+        settings.timestamp_unit,
+    )?;
     writer
         .write(batch)
         .await

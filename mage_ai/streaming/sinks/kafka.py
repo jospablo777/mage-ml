@@ -1,6 +1,6 @@
 import time
 from dataclasses import dataclass
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import simplejson
 from kafka import KafkaProducer
@@ -54,6 +54,11 @@ class KafkaConfig(BaseConfig):
     sasl_config: SASLConfig = None
     batch_size: int = DEFAULT_BATCH_SIZE
     timeout_ms: int = DEFAULT_TIMEOUT_MS
+    # The message's field (a dotted path) whose value keys the Kafka message, when its
+    # metadata names no key.
+    key: str = None
+    # False writes a message that has a field named data or metadata as it is.
+    envelope: bool = True
 
     @classmethod
     def parse_config(self, config: Dict) -> Dict:
@@ -127,8 +132,20 @@ class KafkaSink(BaseSink):
         self.producer = KafkaProducer(**kwargs)
         self._print('Finish initializing producer.')
 
+    def _key_of(self, data) -> Optional[str]:
+        """The value of the field the `key` setting names, as the engine's sink reads it."""
+        if not self.config.key:
+            return None
+        for part in self.config.key.split('.'):
+            if not isinstance(data, dict) or data.get(part) is None:
+                return None
+            data = data[part]
+        if isinstance(data, str):
+            return data
+        return simplejson.dumps(data, default=encode_complex, separators=(',', ':'))
+
     def _send(self, message: Dict):
-        if isinstance(message, dict):
+        if isinstance(message, dict) and self.config.envelope is not False:
             data = message.get('data', message)
             metadata = message.get('metadata', {})
         else:
@@ -138,7 +155,7 @@ class KafkaSink(BaseSink):
         return self.producer.send(
             topic=metadata.get('dest_topic', self.config.topic),
             value=data,
-            key=metadata.get('key'),
+            key=metadata.get('key') or self._key_of(data),
             timestamp_ms=metadata.get('time'),
         )
 

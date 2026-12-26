@@ -737,10 +737,14 @@ impl PgSink {
                 target.join(", ")
             )
         } else {
+            // The columns the messages have, without their constraints: LIKE took NOT NULL
+            // and left the defaults, and a column the messages leave to its default was
+            // refused here though the table takes the row.
             client
                 .batch_execute(&format!(
-                    "CREATE TEMP TABLE mage_stage (LIKE {}) ON COMMIT DROP; \
-                     ALTER TABLE mage_stage ADD COLUMN \"__mage_row\" BIGINT",
+                    "CREATE TEMP TABLE mage_stage ON COMMIT DROP AS \
+                     SELECT {}, NULL::bigint AS \"__mage_row\" FROM {} WITH NO DATA",
+                    target.join(", "),
                     settings.full_table()
                 ))
                 .await
@@ -1248,6 +1252,53 @@ mod tests {
             bytes: 0,
         };
         (builder.finish().unwrap(), meta)
+    }
+
+    #[tokio::test]
+    async fn an_upsert_leaves_a_not_null_column_to_its_default() {
+        // The staging table took NOT NULL without the default, and refused rows that the
+        // table takes.
+        let table = format!("defaults_{}", std::process::id());
+        let Some(config) = server_settings(&json!({
+            "schema": "public", "table": table,
+            "unique_constraints": ["id"], "unique_conflict_method": "UPDATE"
+        })) else {
+            eprintln!("MAGE_TEST_POSTGRES_URL is not set: skipped");
+            return;
+        };
+        let client = connect(&Settings::new(&config).unwrap()).await.unwrap();
+        client
+            .batch_execute(&format!(
+                "DROP TABLE IF EXISTS public.{table}; CREATE TABLE public.{table} \
+                 (id BIGINT PRIMARY KEY, note VARCHAR(5), added INT NOT NULL DEFAULT 7, \
+                  twice BIGINT GENERATED ALWAYS AS (id * 2) STORED)"
+            ))
+            .await
+            .unwrap();
+        let sink = PgSink::new(&config).unwrap();
+        for note in ["a", "b"] {
+            let (batch, meta) = envelopes(&[&format!(r#"{{"id": 1, "note": "{note}"}}"#)]);
+            sink.write(&batch, &meta).await.unwrap();
+        }
+        let row = client
+            .query_one(
+                &format!("SELECT note, added, twice FROM public.{table}"),
+                &[],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                row.get::<_, String>(0),
+                row.get::<_, i32>(1),
+                row.get::<_, i64>(2)
+            ),
+            ("b".into(), 7, 2)
+        );
+        client
+            .batch_execute(&format!("DROP TABLE public.{table}"))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

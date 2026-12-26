@@ -68,16 +68,32 @@ pub struct RunnerConfig {
     pub alert_after: u32,
     /// Commits are transactions over every write since the last one (module docs).
     pub exactly_once: bool,
+    /// The stream stops, and dead-letters nothing of the batch it is at, once its blocks
+    /// refused this many messages in a row: that is a problem of the code or of what it
+    /// calls, and the whole topic would go to the dead-letter sink. 0 never stops.
+    pub max_refused_in_a_row: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
     /// The block raised an error.
     User,
+    /// The blocks could not run (one did not load, its worker did not start, the stream's
+    /// state could not be kept): never a problem of a message.
+    NotReady,
     /// The worker process died.
     Crash,
     /// The transform ran past its deadline.
     Timeout,
+}
+
+/// What the blocks made of a batch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// They took one message or more.
+    Taken,
+    /// They refused every message, this many.
+    Refused(u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,6 +124,13 @@ pub enum Event {
     /// The driver made a timer batch (no message, no position; `BatchId::is_timer`) for an
     /// idle partition, so its due timers fire without waiting for a message.
     TimerBatch(BatchMeta),
+    /// What the blocks made of the messages they were handed, before anything of the batch
+    /// is written (a batch that fails as a whole counts as refused by itself).
+    Judged {
+        id: BatchId,
+        verdict: Verdict,
+        error: String,
+    },
     /// Some messages of the batch failed on their own; the others' output is coming
     /// (`TransformDone` follows). They go to the dead-letter sink, or the stream stops.
     RowsRejected {
@@ -149,6 +172,14 @@ pub enum Event {
 pub enum StopReason {
     /// A batch failed its transform after every retry and the policy is to stop.
     Poison { id: BatchId, error: String },
+    /// The blocks could not run after every retry.
+    NotReady { id: BatchId, error: String },
+    /// The blocks refused `refused` messages in a row, this batch's included.
+    AllRefused {
+        id: BatchId,
+        refused: u64,
+        error: String,
+    },
     /// A required sink rejected a batch as invalid.
     SinkRejected {
         id: BatchId,
@@ -230,6 +261,8 @@ pub struct RunnerMachine {
     barrier: bool,
     /// Exactly-once: the commit sent and not yet confirmed.
     committing: Vec<Commit>,
+    /// Messages the blocks refused since they last took one.
+    refused_in_a_row: u64,
 }
 
 impl RunnerMachine {
@@ -250,6 +283,7 @@ impl RunnerMachine {
             held: Vec::new(),
             barrier: false,
             committing: Vec::new(),
+            refused_in_a_row: 0,
         }
     }
 
@@ -300,6 +334,7 @@ impl RunnerMachine {
             Event::RowsRejected { id, count, error } => {
                 self.rows_rejected(id, count, &error, effects);
             }
+            Event::Judged { id, verdict, error } => self.judged(id, verdict, &error, effects),
             Event::TransformDone(id) => self.transform_done(id, effects),
             Event::TransformFailed { id, kind, error } => {
                 self.transform_failed(id, kind, &error, effects);
@@ -451,6 +486,38 @@ impl RunnerMachine {
         }
     }
 
+    /// The blocks took some of the messages they were handed, or refused them all.
+    fn judged(&mut self, id: BatchId, verdict: Verdict, error: &str, effects: &mut Vec<Effect>) {
+        match verdict {
+            Verdict::Taken => self.refused_in_a_row = 0,
+            Verdict::Refused(messages) => {
+                if self.config.poison == PoisonPolicy::DeadLetter {
+                    self.refused(id, messages, error, effects);
+                }
+            }
+        }
+    }
+
+    /// Counts messages the blocks refused; true when they were too many in a row, and the
+    /// stream stops with nothing of this batch written.
+    fn refused(
+        &mut self,
+        id: BatchId,
+        messages: u32,
+        error: &str,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
+        self.refused_in_a_row += u64::from(messages);
+        let limit = self.config.max_refused_in_a_row;
+        if limit == 0 || self.refused_in_a_row < limit {
+            return false;
+        }
+        let refused = self.refused_in_a_row;
+        let error = error.to_string();
+        self.stop(StopReason::AllRefused { id, refused, error }, effects);
+        true
+    }
+
     /// Stops reading, and the stream, for a reason a person must look at.
     fn stop(&mut self, reason: StopReason, effects: &mut Vec<Effect>) {
         self.stopped = true;
@@ -493,8 +560,15 @@ impl RunnerMachine {
             return;
         }
         let error = format!("{id} ({kind:?}, {attempts} attempts): {error}");
-        if self.config.poison == PoisonPolicy::DeadLetter && self.config.has_dead_letter {
-            self.write(id, Effect::DeadLetter { id, error }, effects);
+        if kind == FailureKind::NotReady {
+            // Dead letters are for messages that a block refuses. Without the block, the
+            // whole topic would go there.
+            self.stop(StopReason::NotReady { id, error }, effects);
+        } else if self.config.poison == PoisonPolicy::DeadLetter && self.config.has_dead_letter {
+            let records = self.tracker.records(id).unwrap_or(0);
+            if !self.refused(id, records, &error, effects) {
+                self.write(id, Effect::DeadLetter { id, error }, effects);
+            }
         } else {
             self.stop(StopReason::Poison { id, error }, effects);
         }
@@ -726,11 +800,13 @@ impl RunnerMachine {
     /// a barrier waits (exactly-once).
     fn write(&mut self, id: BatchId, effect: Effect, effects: &mut Vec<Effect>) {
         if self.config.exactly_once {
-            // A later batch of the partition is in the transaction: this one must be too.
+            // This batch has a write in the transaction (its dead letters), or a later batch of
+            // the partition has: this write must be in it too, or the commit waits for the
+            // batch and the batch for the commit.
             let fills_gap = self
                 .transaction
                 .range(id..)
-                .any(|b| b.partition == id.partition && *b > id);
+                .any(|b| b.partition == id.partition);
             if (self.barrier || !self.committing.is_empty()) && !fills_gap {
                 self.held.push((id, effect));
                 return;
@@ -838,6 +914,7 @@ mod tests {
             has_dead_letter,
             alert_after: 3,
             exactly_once: false,
+            max_refused_in_a_row: 100,
         }
     }
 
@@ -1041,6 +1118,27 @@ mod tests {
     }
 
     #[test]
+    fn a_block_that_does_not_load_stops_the_stream_and_rejects_nothing() {
+        let mut m = started(PoisonPolicy::DeadLetter, true);
+        m.step(Event::BatchRead(meta(0)));
+        let fail = || Event::TransformFailed {
+            id: meta(0).id,
+            kind: FailureKind::NotReady,
+            error: "No module named 'x'".into(),
+        };
+        for _ in 0..2 {
+            assert!(matches!(m.step(fail())[..], [Effect::Retry { .. }]));
+        }
+        assert!(matches!(
+            &m.step(fail())[..],
+            [
+                Effect::StopReading,
+                Effect::Stop(StopReason::NotReady { .. })
+            ]
+        ));
+    }
+
+    #[test]
     fn transform_failures_retry_then_dead_letter_or_stop() {
         let mut m = started(PoisonPolicy::DeadLetter, true);
         let id = meta(0).id;
@@ -1077,6 +1175,80 @@ mod tests {
         ));
         // A stopped stream does nothing more.
         assert!(m.step(Event::SinkReceipt { id, sink: REQUIRED }).is_empty());
+    }
+
+    /// A batch that fails in every attempt, for `config`'s two retries.
+    fn refuse(m: &mut RunnerMachine, seq: u64) -> Vec<Effect> {
+        m.step(Event::BatchRead(meta(seq)));
+        let mut effects = Vec::new();
+        for _ in 0..3 {
+            effects = m.step(Event::TransformFailed {
+                id: meta(seq).id,
+                kind: FailureKind::User,
+                error: "KeyError: 'amount'".into(),
+            });
+        }
+        effects
+    }
+
+    #[test]
+    fn a_block_that_refuses_everything_stops_before_the_topic_is_in_the_dead_letters() {
+        // Ten messages a batch and a limit of 100: nine batches go to the dead letters.
+        let mut m = started(PoisonPolicy::DeadLetter, true);
+        for seq in 0..9 {
+            let effects = refuse(&mut m, seq);
+            assert!(
+                matches!(effects[..], [Effect::DeadLetter { .. }]),
+                "{effects:?}"
+            );
+            m.step(Event::DeadLetterReceipt(meta(seq).id));
+        }
+        let effects = refuse(&mut m, 9);
+        assert!(
+            matches!(
+                &effects[..],
+                [Effect::StopReading, Effect::Stop(StopReason::AllRefused { refused: 100, error, .. })]
+                    if error.contains("amount")
+            ),
+            "{effects:?}"
+        );
+    }
+
+    #[test]
+    fn a_message_taken_starts_the_count_of_refused_ones_again() {
+        let mut m = started(PoisonPolicy::DeadLetter, true);
+        let judged = |seq, verdict| Event::Judged {
+            id: meta(seq).id,
+            verdict,
+            error: "bad".into(),
+        };
+        for seq in 0..9 {
+            m.step(Event::BatchRead(meta(seq)));
+            assert!(m.step(judged(seq, Verdict::Refused(10))).is_empty());
+        }
+        m.step(Event::BatchRead(meta(9)));
+        assert!(m.step(judged(9, Verdict::Taken)).is_empty());
+        m.step(Event::BatchRead(meta(10)));
+        assert!(m.step(judged(10, Verdict::Refused(99))).is_empty());
+        m.step(Event::BatchRead(meta(11)));
+        assert!(matches!(
+            m.step(judged(11, Verdict::Refused(1)))[..],
+            [
+                Effect::StopReading,
+                Effect::Stop(StopReason::AllRefused { refused: 100, .. })
+            ]
+        ));
+
+        // 0 never stops.
+        let mut never = config(PoisonPolicy::DeadLetter, true);
+        never.max_refused_in_a_row = 0;
+        let mut m = RunnerMachine::new(never);
+        m.step(Event::Assigned {
+            partition: P,
+            epoch: E,
+        });
+        m.step(Event::BatchRead(meta(0)));
+        assert!(m.step(judged(0, Verdict::Refused(5_000))).is_empty());
     }
 
     #[test]
@@ -1342,7 +1514,9 @@ mod tests {
             dead_letter in proptest::bool::ANY,
         ) {
             let poison = if dead_letter { PoisonPolicy::DeadLetter } else { PoisonPolicy::Stop };
-            let mut m = RunnerMachine::new(config(poison, dead_letter));
+            let mut settings = config(poison, dead_letter);
+            settings.max_refused_in_a_row = 0;
+            let mut m = RunnerMachine::new(settings);
             let mut epoch = 1u64;
             m.step(Event::Assigned { partition: P, epoch: AssignmentEpoch(epoch) });
             let mut seq = 0u64;
@@ -1562,6 +1736,45 @@ mod tests {
         }
 
         #[test]
+        fn a_batch_with_a_dead_letter_finishes_in_the_transaction_that_holds_it() {
+            let mut m = eos();
+            let half = config(PoisonPolicy::DeadLetter, true)
+                .tracker
+                .max_in_flight_batches
+                / 2;
+            for seq in 0..half as u64 - 1 {
+                let meta = on(P, seq);
+                m.step(Event::BatchRead(meta.clone()));
+                done(&mut m, meta.id);
+            }
+            // The dead letter of the next batch fills half of the partition's limit, which
+            // raises the barrier before the batch's other write is asked for.
+            let last = on(P, half as u64 - 1);
+            m.step(Event::BatchRead(last.clone()));
+            let effects = m.step(Event::RowsRejected {
+                id: last.id,
+                count: 1,
+                error: "bad amount".into(),
+            });
+            assert!(effects.contains(&Effect::DeadLetterRows(last.id)));
+            let effects = m.step(Event::TransformDone(last.id));
+            assert_eq!(
+                writes(&effects),
+                vec![last.id],
+                "held for a transaction that waits for it"
+            );
+            m.step(Event::SinkReceipt {
+                id: last.id,
+                sink: SinkId::REJECTED_ROWS,
+            });
+            let effects = m.step(Event::SinkReceipt {
+                id: last.id,
+                sink: REQUIRED,
+            });
+            assert_eq!(commits(&effects).len(), 1);
+        }
+
+        #[test]
         fn a_failed_write_aborts_the_transaction() {
             let mut m = eos();
             let first = on(P, 0);
@@ -1694,20 +1907,24 @@ mod tests {
         proptest! {
             #![proptest_config(ProptestConfig::with_cases(400))]
 
-            /// Two partitions, transforms finishing in any order: every commit holds every
-            /// batch written since the last one, and no batch it does not commit.
+            /// Two partitions, transforms finishing in any order, some with a refused row:
+            /// every commit holds every batch written since the last one, and no batch it does
+            /// not commit. Whatever happened, all that was read is committed in the end: a
+            /// refused row could leave the stream waiting for itself.
             #[test]
             fn a_transaction_commits_exactly_the_batches_written_in_it(
-                choices in proptest::collection::vec((0u8..6, 0usize..64), 50..300),
+                choices in proptest::collection::vec((0u8..7, 0usize..64), 50..300),
             ) {
                 let mut m = eos();
                 let mut next = [0u64, 0u64];
                 let mut transforming: Vec<BatchId> = Vec::new();
                 let mut written: Vec<BatchId> = Vec::new();
-                let mut unconfirmed: Vec<BatchId> = Vec::new();
+                let mut unconfirmed: Vec<(BatchId, SinkId)> = Vec::new();
                 let mut pending_commit: Vec<Commit> = Vec::new();
                 let mut committed: BTreeMap<PartitionId, i64> = BTreeMap::new();
-                for (action, pick) in choices {
+                // Then finish what is open, in a fixed order, with no new batch.
+                let drain = [2, 3, 3, 4, 5].into_iter().cycle().take(5 * (choices.len() + 8));
+                for (action, pick) in choices.into_iter().chain(drain.map(|a| (a, 0))) {
                     let mut events = Vec::new();
                     match action {
                         0 | 1 => {
@@ -1723,14 +1940,19 @@ mod tests {
                             events.push(Event::TransformDone(id));
                         }
                         3 if !unconfirmed.is_empty() => {
-                            let id = unconfirmed.remove(pick % unconfirmed.len());
-                            events.push(Event::SinkReceipt { id, sink: REQUIRED });
+                            let (id, sink) = unconfirmed.remove(pick % unconfirmed.len());
+                            events.push(Event::SinkReceipt { id, sink });
                         }
                         4 => events.push(Event::Tick),
                         5 if !pending_commit.is_empty() => {
                             for commit in std::mem::take(&mut pending_commit) {
                                 events.push(Event::Committed(commit));
                             }
+                        }
+                        6 if !transforming.is_empty() => {
+                            let id = transforming.remove(pick % transforming.len());
+                            events.push(Event::RowsRejected { id, count: 1, error: "bad".into() });
+                            events.push(Event::TransformDone(id));
                         }
                         _ => {}
                     }
@@ -1739,10 +1961,15 @@ mod tests {
                             match effect {
                                 Effect::Write { id, .. } => {
                                     written.push(id);
-                                    unconfirmed.push(id);
+                                    unconfirmed.push((id, REQUIRED));
+                                }
+                                Effect::DeadLetterRows(id) => {
+                                    written.push(id);
+                                    unconfirmed.push((id, SinkId::REJECTED_ROWS));
                                 }
                                 Effect::Commit(commits) => {
                                     prop_assert!(pending_commit.is_empty());
+                                    prop_assert!(unconfirmed.is_empty());
                                     // Every batch written since the last commit is in it.
                                     for id in &written {
                                         let last = id.seq.cast_signed() * 10 + 9;
@@ -1782,6 +2009,11 @@ mod tests {
                             }
                         }
                     }
+                }
+                for partition in [P, Q] {
+                    let read = next[partition.0 as usize].cast_signed();
+                    let last = (read > 0).then_some(read * 10 - 1);
+                    prop_assert_eq!(committed.get(&partition).copied(), last, "read, not committed");
                 }
             }
         }

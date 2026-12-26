@@ -43,6 +43,7 @@ fn runner_config(stream: &mage_service_core::manifest::Stream) -> RunnerConfig {
         has_dead_letter: errors.dead_letter.is_some(),
         alert_after: 5,
         exactly_once: stream.delivery == mage_service_core::manifest::Delivery::ExactlyOnce,
+        max_refused_in_a_row: errors.stop_after_refused,
     }
 }
 
@@ -111,7 +112,8 @@ pub(crate) fn parts(
     };
     // Message data in memory, for the editor's tap: development runs only.
     let tap = tap_on();
-    let transform = transform_session(service, pipeline, log, tap)?;
+    let cancel = CancellationToken::new();
+    let transform = transform_session(service, pipeline, log, tap, &cancel)?;
     Ok(parts_of(
         pipeline,
         source,
@@ -120,6 +122,7 @@ pub(crate) fn parts(
         transform,
         tap,
         None,
+        cancel,
     ))
 }
 
@@ -131,6 +134,7 @@ pub(crate) fn tap_on() -> bool {
 
 /// A stream's parts from what its delivery chose: its source, its sinks and dead letters,
 /// and the transaction they write through, if any.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn parts_of(
     pipeline: &Pipeline,
     source: Box<dyn Source>,
@@ -139,6 +143,7 @@ pub(crate) fn parts_of(
     transform: Option<Box<dyn TransformSession>>,
     tap: bool,
     transaction: Option<Arc<dyn mage_stream_ports::Transaction>>,
+    cancel: CancellationToken,
 ) -> StreamParts {
     let stream = pipeline.stream.as_ref().expect("a stream");
     StreamParts {
@@ -149,6 +154,7 @@ pub(crate) fn parts_of(
         transform,
         config: runner_config(stream),
         shutdown_deadline: Duration::from_secs(20),
+        cancel,
         pause: None,
         tap,
         time: stream.time.clone().map(crate::stream_time::Lateness::new),

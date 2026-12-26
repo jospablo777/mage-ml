@@ -340,6 +340,73 @@ async fn refused_values_and_unknown_fields_are_rescued() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_number_in_a_time_column_needs_its_unit() {
+    // Epoch milliseconds were read as microseconds: a time of today became January 1970.
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(&dir);
+    config["columns"] = serde_json::json!({"at": "timestamp", "day": "date"});
+    let messages = [
+        r#"{"id": 1, "region": "eu", "at": 1766700000123, "day": 1766700000123}"#,
+        r#"{"id": 2, "region": "eu", "at": "2025-12-25T22:00:00.5Z", "day": "2025-12-25"}"#,
+    ];
+    let (b, m) = batch(0, 0, &messages);
+    let error = DeltaSink::new(&config, "orders")
+        .unwrap()
+        .write(&b, &m)
+        .await
+        .unwrap_err();
+    assert!(
+        !error.retryable && error.message.contains("Set timestamp_unit"),
+        "{error:?}"
+    );
+    config["timestamp_unit"] = "ms".into();
+    let sink = DeltaSink::new(&config, "orders").unwrap();
+    sink.write(&b, &m).await.unwrap();
+    let table = Settings::new(&config).unwrap().load().await.unwrap();
+    let mut found = Vec::new();
+    for uri in table.get_file_uris().unwrap() {
+        let path = match url::Url::parse(&uri) {
+            Ok(url) => url.to_file_path().unwrap(),
+            Err(_) => std::path::PathBuf::from(&uri),
+        };
+        let file = std::fs::File::open(&path).unwrap();
+        for batch in ParquetRecordBatchReaderBuilder::try_new(file)
+            .unwrap()
+            .build()
+            .unwrap()
+        {
+            let batch = batch.unwrap();
+            let text = |name: &str, row: usize| {
+                let options = deltalake::arrow::util::display::FormatOptions::default();
+                deltalake::arrow::util::display::ArrayFormatter::try_new(
+                    batch.column_by_name(name).unwrap().as_ref(),
+                    &options,
+                )
+                .unwrap()
+                .value(row)
+                .to_string()
+            };
+            for row in 0..batch.num_rows() {
+                found.push(format!(
+                    "{} {} {}",
+                    text("id", row),
+                    text("at", row),
+                    text("day", row)
+                ));
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "1 2025-12-25T22:00:00.123Z 2025-12-25",
+            "2 2025-12-25T22:00:00.500Z 2025-12-25"
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn new_fields_become_columns_with_add_columns() {
     let dir = tempfile::tempdir().unwrap();
     let mut config = config(&dir);

@@ -56,7 +56,9 @@ language or system it touches, one for checking it (tests, data quality). Read a
 - **A block shows its own logic**: the query, the join, the computation are in the block's
   file. Don't write a block that only calls a helper function.
 - **Every block that produces data has tests**: `@test` functions, one check each, with a
-  message that says what is wrong and how many rows.
+  message that says what is wrong and how many rows. In a stream they run on samples, not on
+  live messages: keep samples in `pipelines/<pipeline>/samples/` and run
+  `mage service test <service>`.
 - **A rerun must not duplicate data**: an exporter replaces what the run owns or upserts by a
   key. Never a plain append.
 - **Run it and read the result.** `mage run {{project}} <pipeline>` runs a pipeline and its

@@ -33,6 +33,7 @@ partition_by:
 | `columns` | Types of columns when the table is created: `long`, `int`, `double`, `float`, `string`, `boolean`, `date`, `timestamp`, `timestamptz`, `decimal(10, 2)` |
 | `partition_by` | The new table's partitions: columns, `year`, `month`, `day` or `hour` of a time column, `bucket(16, id)`, `truncate(4, name)` |
 | `rescued_data_column` | A text column for the values the table refuses and the fields it does not have, as JSON; see [Rescued data](#rescued-data) |
+| `timestamp_unit` | What a number in a time column counts: `s`, `ms`, `us` or `ns` since 1970. The Kafka source's `metadata.time` is in `ms`. Without it, a number in a time column is refused; ISO 8601 text always works |
 | `schema_evolution` | `add_columns`: a field the table does not have becomes a column; see [New columns](#new-columns). `none` by default |
 | `expire_snapshots` | `{older_than: 1d, keep: 100, every: 10m}`: after a commit, at most once per `every` (10 minutes by default), snapshots older than `older_than` leave the table's metadata, but for the newest `keep` (1 by default) |
 
@@ -47,7 +48,7 @@ catalog's maintenance instead.
 Each message is a JSON object, or `{"data": {...}, "metadata": {...}}` with the object in
 `data`. Fields the table does not have are left out and columns a message does not have
 are null (unless `schema_evolution` or `rescued_data_column` keeps them). A list or an object in a text column
-is written as its JSON text.
+is written as its JSON text. Times are ISO 8601 text, or numbers with `timestamp_unit`.
 
 ## Rescued data
 

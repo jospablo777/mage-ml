@@ -77,6 +77,7 @@ pub(crate) struct Shared {
     catalog: Arc<dyn Catalog>,
     version: Mutex<Arc<Version>>,
     rescue: Option<String>,
+    timestamp_unit: Option<mage_stream_ports::times::Unit>,
     /// `schema_evolution: add_columns` with the declared column types.
     add_columns: Option<std::collections::BTreeMap<String, String>>,
     /// One write at a time adds columns.
@@ -87,7 +88,7 @@ impl Shared {
     async fn open(settings: &Settings, first: &[Vec<u8>]) -> Result<Shared, ConnectorError> {
         let catalog = settings.catalog().await?;
         let table = table::open(catalog.as_ref(), settings, first).await?;
-        let version = Version::new(table)?;
+        let version = Version::new(table, settings.timestamp_unit)?;
         if let Some(column) = &settings.rescue
             && version.arrow.field_with_name(column).is_err()
         {
@@ -101,6 +102,7 @@ impl Shared {
             catalog,
             version: Mutex::new(Arc::new(version)),
             rescue: settings.rescue.clone(),
+            timestamp_unit: settings.timestamp_unit,
             add_columns: settings.add_columns.then(|| settings.columns.clone()),
             evolving: tokio::sync::Mutex::new(()),
         })
@@ -126,7 +128,7 @@ impl Shared {
         *version = if same_schema {
             Arc::new(version.with_table(table))
         } else {
-            Arc::new(Version::new(table)?)
+            Arc::new(Version::new(table, self.timestamp_unit)?)
         };
         Ok(())
     }
@@ -250,7 +252,7 @@ async fn commit_loop(
                     Ok(table) => {
                         let _ = shared.advance(table);
                     }
-                    Err(error) => eprintln!("warning: {error}; tried again later"),
+                    Err(error) => mage_log::warn(&format!("{error}; tried again later")),
                 }
             }
         }

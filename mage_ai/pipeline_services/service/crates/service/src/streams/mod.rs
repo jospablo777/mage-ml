@@ -25,6 +25,7 @@ use mage_stream_core::{PoisonPolicy, RetryPolicy, RunnerConfig, SinkId, TrackerC
 use mage_stream_ports::{BatchLimits, ConnectorError, Sink, Source, TransformSession};
 use serde_json::Value;
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 use crate::log::{self, RunLog};
 use crate::service::Service;
@@ -121,9 +122,16 @@ fn stream_log(service: &Service, pipeline: &str) -> std::io::Result<RunLog> {
 /// A run that lasted this long made progress: the next lost transaction waits 1 s again.
 const RESTART_RESET_AFTER: Duration = Duration::from_secs(60);
 
+/// The longest wait before a restart: the database or broker may be back at any moment, and
+/// one attempt to connect every 10 seconds costs neither side anything.
+const RESTART_AT_MOST: Duration = Duration::from_secs(10);
+
+/// What a stopped stream's error says while it waits to start again.
+const RESTART_NOTE: &str = " (it starts again from its last commit";
+
 /// Runs a stream until the service stops. An exactly-once stream whose transaction was lost
 /// (a lost connection to its database or broker) starts again by itself from its last
-/// commit, after 1 s, doubling up to 60 s while it keeps failing (I-946): the abort made
+/// commit, after 1 s, doubling up to 10 s while it keeps failing (I-946): the abort made
 /// nothing past that commit visible, so nothing is lost or written twice, and a run without
 /// an orchestrator (`mage start`, a dev run) carries on when the connection comes back. While
 /// it waits the stream reads as failed, with the reason and when it starts again, so /healthz
@@ -147,19 +155,19 @@ async fn run_and_restart(
         }
         parts = loop {
             restarts += 1;
-            let wait = crate::supervise::restart_wait(restarts);
+            let wait = crate::supervise::restart_wait(restarts).min(RESTART_AT_MOST);
             let reason = status
                 .lock()
                 .ok()
                 .and_then(|s| s.last_error.clone())
                 .unwrap_or_default();
             let note = format!(
-                "{reason} (it starts again from its last commit in {} s, restart {restarts})",
+                "{reason}{RESTART_NOTE} in {} s, restart {restarts})",
                 wait.as_secs()
             );
             log::warn(&format!("Stream {pipeline}: {note}"));
             if let Ok(mut s) = status.lock() {
-                s.last_error = Some(note);
+                s.set_error(note);
             }
             tokio::select! {
                 () = stop.cancelled() => return,
@@ -170,13 +178,22 @@ async fn run_and_restart(
                 Err(reason) => {
                     log::error(&format!("Stream {pipeline} cannot start again: {reason}"));
                     if let Ok(mut s) = status.lock() {
-                        s.last_error = Some(format!("cannot start again: {reason}"));
+                        s.set_error(format!("cannot start again: {reason}"));
                     }
                 }
             }
         };
         if let Ok(mut s) = status.lock() {
             s.restarts += 1;
+            // The note said when it starts again: it has.
+            let reason = s
+                .last_error
+                .as_deref()
+                .and_then(|note| note.split_once(RESTART_NOTE))
+                .map(|(reason, _)| format!("{reason} (it started again, restart {restarts})"));
+            if reason.is_some() {
+                s.last_error = reason;
+            }
         }
         log::info(&format!(
             "Stream {pipeline} starts again (restart {restarts})."
@@ -252,7 +269,7 @@ fn fail(status: &SharedStatus, pipeline: &str, reason: &str) {
     log::error(&format!("Stream {pipeline} cannot start: {reason}"));
     if let Ok(mut s) = status.lock() {
         s.state = StreamState::Failed;
-        s.last_error = Some(reason.to_string());
+        s.set_error(reason);
     }
 }
 #[cfg(test)]

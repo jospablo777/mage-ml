@@ -297,9 +297,15 @@ def artifact_path(path: str) -> str:
     """A model file's absolute path: relative paths start at the project, here and in a service."""
     if os.path.isabs(path):
         return path
-    from mage_ai.settings.repo import get_repo_path
+    # In a service the engine starts the worker with the project's folder in MAGE_REPO_PATH.
+    # MageML's settings import packages (Jinja2, PyYAML) that a service's image has only when
+    # its blocks import them.
+    project = os.environ.get('MAGE_REPO_PATH') if os.environ.get('MAGE_SERVICE_DIR') else None
+    if not project:
+        from mage_ai.settings.repo import get_repo_path
 
-    return os.path.join(get_repo_path(), path)
+        project = get_repo_path()
+    return os.path.join(project, path)
 
 
 def load_artifact(path: str, loader: Any = None, **options):

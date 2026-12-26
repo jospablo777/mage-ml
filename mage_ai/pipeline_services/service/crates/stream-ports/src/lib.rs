@@ -12,6 +12,7 @@ mod envelope;
 pub mod message;
 pub mod rescue;
 pub mod settings;
+pub mod times;
 pub mod unwind;
 
 use std::future::Future;
@@ -78,6 +79,10 @@ pub enum SourceEvent {
         epoch: AssignmentEpoch,
         within: Duration,
     },
+    /// The source cannot go on from where it is (the kept positions of its partitions could
+    /// not be read, its topic was replaced), and the error says why: the stream has to start
+    /// again, by itself when the error is retryable.
+    StartAgain(ConnectorError),
     /// Nothing arrived within the batch wait; lets the driver tick.
     Idle,
     /// A finite source has nothing more (tests, replays).
@@ -152,6 +157,12 @@ pub trait Source: Send {
     fn revoked(&mut self, _partition: PartitionId, _epoch: AssignmentEpoch) {}
     /// The stream stopped on an error that needs a person; nothing more is acknowledged.
     fn failed(&mut self, _reason: &str) {}
+    /// The source connects again by itself, and `next_event` waits while there is nothing to
+    /// read. The engine then reads on right after a passing error: a wait would only delay
+    /// the messages behind it.
+    fn reconnects(&self) -> bool {
+        false
+    }
     /// Messages behind the end of each partition this instance reads, where the source
     /// knows it.
     fn lag(&self) -> std::collections::BTreeMap<u32, i64> {
@@ -212,6 +223,9 @@ pub trait Sink: Send + Sync {
     fn capabilities(&self) -> SinkCapabilities {
         SinkCapabilities::default()
     }
+    /// The source's messages have keys, told once: a sink with keys of its own can warn
+    /// when the messages it writes have none.
+    fn source_has_keys(&self) {}
     /// Every change the source made through `through` (Unix microseconds, the source's
     /// clock) is written ([`Source::caught_up`]): a sink that keeps how far it is (a
     /// PostgreSQL history) moves on, though nothing new came.
@@ -284,6 +298,9 @@ pub struct BlockStats {
 pub enum TransformError {
     /// The block raised an error for the whole batch.
     User(String),
+    /// The blocks could not run (one did not load, its worker did not start, the stream's
+    /// state could not be kept), so they judged no message.
+    NotReady(String),
     /// The worker process died.
     Crash(String),
     Timeout(String),
@@ -294,7 +311,7 @@ pub enum TransformError {
 impl std::fmt::Display for TransformError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TransformError::User(m) => write!(f, "{m}"),
+            TransformError::User(m) | TransformError::NotReady(m) => write!(f, "{m}"),
             TransformError::Crash(m) => write!(f, "the worker stopped: {m}"),
             TransformError::Timeout(m) => write!(f, "the transform timed out: {m}"),
             TransformError::Protocol(m) => write!(f, "the worker answered badly: {m}"),

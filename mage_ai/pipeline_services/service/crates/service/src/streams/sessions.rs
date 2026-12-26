@@ -5,6 +5,7 @@ use super::{
     Arc, BTreeSet, Block, Connector, ConnectorKind, Language, MessageShape, Pipeline,
     PythonStreamSession, RunLog, Service, TransformSession, Value, io_config,
 };
+use tokio_util::sync::CancellationToken;
 
 /// The session that runs a stream's blocks: one Python or Rust session when they are all in
 /// one language; for a chain that mixes them, one session per run of blocks in a language,
@@ -16,6 +17,7 @@ pub(crate) fn transform_session(
     pipeline: &Pipeline,
     log: RunLog,
     tap: bool,
+    cancel: &CancellationToken,
 ) -> Result<Option<Box<dyn TransformSession>>, String> {
     let stream = pipeline.stream.as_ref().expect("a stream");
     if pipeline.blocks.is_empty() {
@@ -70,6 +72,7 @@ pub(crate) fn transform_session(
                 MessageShape::Values
             },
             log,
+            cancel.clone(),
         )
     };
     if regions.len() == 1 {
@@ -168,6 +171,7 @@ pub(crate) fn source_shape(source: &Connector) -> MessageShape {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn region_session(
     service: &Arc<Service>,
     pipeline: &Pipeline,
@@ -176,8 +180,11 @@ fn region_session(
     isolate: bool,
     shape: MessageShape,
     log: RunLog,
+    // Not a child of `stream_stop`: a stream asked to stop still finishes the batches in
+    // flight, up to its shutdown deadline. Cancelled with the request, they counted as
+    // crashes and, after their retries, went to the dead-letter sink.
+    cancel: CancellationToken,
 ) -> Result<Box<dyn TransformSession>, String> {
-    let cancel = service.stream_stop.child_token();
     // Where blocks with keyed state keep it, and whether positions stay the same across
     // restarts (offsets and log positions do; queue tags do not).
     let state_dir = service.state_files(&pipeline.uuid);

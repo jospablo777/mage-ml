@@ -392,6 +392,86 @@ async fn refused_values_and_unknown_fields_are_rescued() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_number_in_a_time_column_needs_its_unit() {
+    let warehouse = tempfile::tempdir().unwrap();
+    let mut config = config(&warehouse, "lake.timed");
+    config["columns"] = serde_json::json!({"at": "timestamptz", "day": "date"});
+    config["rescued_data_column"] = "_rescued".into();
+    let (b, m) = batch(
+        0,
+        0,
+        &[
+            r#"{"id": 1, "region": "eu", "at": 1766700000123, "day": 1766700000123}"#,
+            r#"{"id": 2, "region": "eu", "at": "2025-12-25T22:00:00.5Z", "day": "2025-12-25"}"#,
+        ],
+    );
+    let mut plain = config.clone();
+    plain.as_object_mut().unwrap().remove("rescued_data_column");
+    plain["table"] = "lake.plain".into();
+    let error = IcebergSink::new(&plain, "s")
+        .unwrap()
+        .write(&b, &m)
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        !error.retryable && error.message.contains("Set timestamp_unit"),
+        "{error:?}"
+    );
+    // Rescued without a unit, stored with one.
+    let sink = IcebergSink::new(&config, "s").unwrap();
+    sink.write(&b, &m).await.unwrap();
+    config["timestamp_unit"] = "ms".into();
+    let sink = IcebergSink::new(&config, "s").unwrap();
+    let (c, n) = batch(
+        0,
+        2,
+        &[r#"{"id": 3, "region": "eu", "at": 1766700000123, "day": 1766700000123}"#],
+    );
+    sink.write(&c, &n).await.unwrap();
+
+    let settings = Settings::new(&config).unwrap();
+    let catalog = settings.catalog().await.unwrap();
+    let table = catalog.load_table(&settings.ident).await.unwrap();
+    let batches: Vec<arrow_array::RecordBatch> = table
+        .scan()
+        .build()
+        .unwrap()
+        .to_arrow()
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    let mut found = BTreeMap::new();
+    for b in batches {
+        let ids = b.column_by_name("id").unwrap().as_primitive::<Int64Type>();
+        let at = b
+            .column_by_name("at")
+            .unwrap()
+            .as_primitive::<arrow_array::types::TimestampMicrosecondType>();
+        let day = b
+            .column_by_name("day")
+            .unwrap()
+            .as_primitive::<arrow_array::types::Date32Type>();
+        let rescued = b.column_by_name("_rescued").unwrap().as_string::<i32>();
+        for i in 0..b.num_rows() {
+            found.insert(
+                ids.value(i),
+                (
+                    (!at.is_null(i)).then(|| at.value(i)),
+                    (!day.is_null(i)).then(|| day.value(i)),
+                    rescued.is_null(i),
+                ),
+            );
+        }
+    }
+    assert_eq!(found[&1], (None, None, false));
+    assert_eq!(found[&2], (Some(1_766_700_000_500_000), Some(20_447), true));
+    assert_eq!(found[&3], (Some(1_766_700_000_123_000), Some(20_447), true));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn new_fields_become_columns_with_add_columns() {
     let warehouse = tempfile::tempdir().unwrap();
     let mut config = config(&warehouse, "lake.evolving");

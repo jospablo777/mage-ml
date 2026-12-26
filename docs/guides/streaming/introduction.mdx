@@ -103,6 +103,16 @@ pipeline and the exported service read the messages as they are.
 Samples are JSON lines files in `pipelines/<pipeline>/samples/`. A block's top-level code, such
 as loading a model, runs again only when its file changes, so repeat runs are fast.
 
+A block's `@test` functions run on its output of each sample: in **Run on sample**, in `mage
+service test`, and before a deployment. They do not run on live messages. To refuse a live
+message, raise an error for it in the block: it goes to the dead-letter sink.
+
+```python
+@test
+def test_every_total_is_positive(output, *args) -> None:
+    assert all(order['total_cents'] > 0 for order in output), 'an order has no total'
+```
+
 ## Test pipeline execution
 After finishing configuring the streaming pipeline, you can click the button `Execute pipeline` to test streaming pipeline execution.
 
@@ -217,13 +227,21 @@ An event time more than a day ahead of the clock counts as no event time: it doe
 the watermark, and with `on_late: dead_letter` its message goes to the dead-letter sink
 saying so. One such message, typically a time in microseconds read as milliseconds,
 moved the watermark thousands of years ahead, and every message after it was late.
-`MAGE_STREAM_MAX_EVENT_AHEAD_MS` on the service sets the limit (86400000 by default).
+`MAGE_STREAM_MAX_EVENT_AHEAD_MS` on the service sets the limit (86400000 by default). Set it
+higher for a simulation or a replay whose times are ahead of the clock.
 
 The Run tab counts late messages, `/v1/streams/<pipeline>` shows each partition's
 watermark, and `/metrics` has `mage_service_stream_late_total` and
 `mage_service_stream_watermark_seconds`. A watermark lives with its partition on the
 instance that reads it, and starts again when a partition moves or the service restarts.
 MageML's own streaming takes messages as they come and ignores `event_time`.
+
+While a stream catches up with a backlog, its partitions advance at different speeds, and one
+can be hours of event time ahead of another. No setting of the source limits that. It matters
+when the stream writes to a topic with another key: a partition of that topic then mixes
+messages hours apart, and a stream reading it finds many of them late. Before a long replay
+through such a topic, raise `lateness_seconds` in the second stream, or compute the result
+again from the table afterwards.
 
 A watermark moves with its partition's messages, so a partition that goes quiet holds its
 last windows, patterns and event-time timers until its next message. With `idle_seconds`,
@@ -727,7 +745,15 @@ velocity <- function(messages, ...) {
 ```
 
 - The state holds the values of the keys of the batch's messages; set, change or delete
-  them. Keys are text (a number's key is its JSON text, such as `7`) and values are JSON.
+  them. Keys are text (a number's key is its JSON text, such as `7`) and values are JSON. In
+  Python, `state[7]` and `state['7']` are the same key.
+- Messages without the field, or with a null in it, share the key `null` within their
+  partition. If that is not what you want, leave them out in a block before this one, or
+  raise an error for them.
+- Give each key a small value. For more than a few numbers per key, text costs less than an
+  object: `state[key] = orjson.dumps(profile).decode()`, read back with `orjson.loads`. A
+  stream with 1 kB per key ran at 23,450 messages a second in 481 MB that way, against
+  15,230 in 790 MB with the object itself.
 - A message that fails on its own (and goes to the dead-letter sink) leaves the state as it
   was.
 - In services and the Run tab, the engine keeps the state and saves it with the positions
@@ -748,7 +774,8 @@ velocity <- function(messages, ...) {
 
 A block with `state_key` can also set a timer per key: a time in milliseconds when
 something should happen if nothing else did, such as an alert when a device goes silent.
-Timers follow event time when the stream has `time` (above), else the time batches arrive.
+Timers follow event time when the source has `event_time` (above), else the time batches
+arrive.
 When a batch moves its partition's watermark to a timer or past it, the block runs once
 with that key among the fired ones and no messages, before the batch's messages; the timer
 is removed unless the block sets it again.
@@ -777,8 +804,8 @@ A Rust block takes `Timers` after its messages, next to `State`. Timers are save
 state and its positions, so one that was due before a restart fires after it, and one that
 fired does not fire again. In an exported service, a stream without `time` (timers by the
 clock) fires a due timer within about a second also while its partition receives nothing,
-so a device that goes silent is reported without waiting for another message. With event
-time, a timer fires when messages move the partition's watermark past it. In the editor,
+so a device that goes silent is reported without waiting for another message. With
+`event_time`, a timer fires when messages move the partition's watermark past it. In the editor,
 **Execute pipeline** fires timers with the next batch, by the clock.
 
 ### Read the state over the API

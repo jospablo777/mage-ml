@@ -8,6 +8,7 @@ publish.workspace = true
 
 # Layer 1 ports with the ADR-0028 exception: Arrow arrays and schema only; no tokio, no I/O.
 [dependencies]
+mage-num = { path = "../num" }
 mage-stream-core = { path = "../stream-core" }
 arrow-array = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }

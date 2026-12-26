@@ -324,14 +324,17 @@ pub(crate) async fn stage(
 ) -> Result<(), ConnectorError> {
     use futures_util::SinkExt;
 
-    let extra = match ops {
-        Some(_) => ", ADD COLUMN \"__mage_op\" TEXT".to_string(),
-        None => format!(", ALTER COLUMN {} DROP NOT NULL", quote(DELETED)),
+    let op = if ops.is_some() {
+        ", NULL::text AS \"__mage_op\""
+    } else {
+        ""
     };
+    // Without the table's constraints: a column the messages leave to its default is not
+    // refused here, and the table checks its rows itself.
     client
         .batch_execute(&format!(
-            "CREATE TEMP TABLE mage_stage (LIKE {}) ON COMMIT DROP; \
-             ALTER TABLE mage_stage ADD COLUMN \"__mage_row\" BIGINT{extra}",
+            "CREATE TEMP TABLE mage_stage ON COMMIT DROP AS \
+             SELECT *, NULL::bigint AS \"__mage_row\"{op} FROM {} WITH NO DATA",
             settings.full_table(),
         ))
         .await

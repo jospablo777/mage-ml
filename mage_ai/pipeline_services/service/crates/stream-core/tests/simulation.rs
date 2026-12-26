@@ -63,6 +63,7 @@ fn config(exactly_once: bool) -> RunnerConfig {
         has_dead_letter: false,
         alert_after: 3,
         exactly_once,
+        max_refused_in_a_row: 0,
     }
 }
 

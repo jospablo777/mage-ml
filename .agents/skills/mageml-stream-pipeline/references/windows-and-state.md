@@ -108,3 +108,15 @@ def velocity(messages, *args, **kwargs):
 State is saved with the positions it reflects, so a restart resumes it without counting a
 message twice; with several instances, `MAGE_SERVICE_STATE_URL` keeps it in an object store.
 Blocks can set timers that fire on event time or the clock.
+
+Messages without the key's field share the key `null` within their partition: leave them out
+before this block, or raise an error for them. Keep values small; store a larger one as text
+(`orjson.dumps(profile).decode()`), which costs less than an object.
+
+Test such a block as a function, with dictionaries for what the engine passes:
+
+```python
+state = {}
+out = velocity([dict(card='c-1'), dict(card='c-1')], state=state, timers={}, fired={})
+assert [m['payments_so_far'] for m in out] == [1, 2]
+```

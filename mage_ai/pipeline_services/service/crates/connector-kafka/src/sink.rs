@@ -1,5 +1,7 @@
 //! The Kafka sink: batches produced with their keys and headers, delivery awaited.
 
+use serde_json::value::RawValue;
+
 use super::*;
 
 pub struct KafkaSink {
@@ -8,6 +10,63 @@ pub struct KafkaSink {
     pub(crate) timeout: Duration,
     /// Ends the broker watch.
     pub(crate) stop: Arc<AtomicBool>,
+    pub(crate) writing: Writing,
+}
+
+/// How a sink takes its messages apart (`key` and `envelope` of its settings).
+#[derive(Debug)]
+pub(crate) struct Writing {
+    /// The path of the field that is the message's key, when the settings name one.
+    key: Vec<String>,
+    /// `{"data": ..., "metadata": ...}` writes its `data`; false writes every message whole.
+    envelope: bool,
+    /// The source's messages have keys, and the warning about writing without is not out.
+    warn_keyless: AtomicBool,
+}
+
+impl Writing {
+    pub(crate) fn from_config(config: &Value) -> Result<Writing, ConnectorError> {
+        let key = match config.get("key") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::String(path)) if path.split('.').all(|part| !part.is_empty()) => {
+                path.split('.').map(String::from).collect()
+            }
+            Some(other) => {
+                return Err(ConnectorError::fatal(format!(
+                    "Kafka sink: key is the name of a field of the messages (a.b for a nested \
+                     one), not {other}."
+                )));
+            }
+        };
+        Ok(Writing {
+            key,
+            envelope: config
+                .get("envelope")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            warn_keyless: AtomicBool::new(false),
+        })
+    }
+
+    /// The key the settings' field gives a value; None without the setting, the field, or
+    /// for a null.
+    fn key_of(&self, value: &[u8]) -> Option<Vec<u8>> {
+        if self.key.is_empty() {
+            return None;
+        }
+        let mut at: &RawValue = serde_json::from_slice(value).ok()?;
+        for name in &self.key {
+            let fields: BTreeMap<String, &RawValue> = serde_json::from_str(at.get()).ok()?;
+            at = fields.get(name).copied()?;
+        }
+        match at.get().as_bytes().first()? {
+            b'n' => None,
+            b'"' => serde_json::from_str::<String>(at.get())
+                .ok()
+                .map(String::into_bytes),
+            _ => Some(at.get().as_bytes().to_vec()),
+        }
+    }
 }
 
 /// Producer settings a sink's `librdkafka` settings can change.
@@ -18,6 +77,7 @@ impl KafkaSink {
     pub fn new(config: &Value) -> Result<KafkaSink, ConnectorError> {
         let topic = text(config, "topic")
             .ok_or_else(|| ConnectorError::fatal("Kafka sink settings need topic."))?;
+        let writing = Writing::from_config(config)?;
         let mut client = client_config(config)?;
         let servers = client
             .get("bootstrap.servers")
@@ -50,11 +110,14 @@ impl KafkaSink {
             topic.clone(),
             servers,
             stop.clone(),
-            |producer: &FutureProducer<SinkContext>, topic| {
-                broker_answers(producer.client(), topic)
-            },
-            |producer: &FutureProducer<SinkContext>, servers| {
-                add_brokers(producer.client(), servers);
+            Watched {
+                answers: |producer: &FutureProducer<SinkContext>, topic| {
+                    broker_answers(producer.client(), topic)
+                },
+                add: |producer, servers| add_brokers(producer.client(), servers),
+                // A write that cannot be sent fails by itself.
+                lost: |_| false,
+                report: |_| {},
             },
         )?;
         Ok(KafkaSink {
@@ -62,6 +125,7 @@ impl KafkaSink {
             topic,
             timeout: Duration::from_secs(30),
             stop,
+            writing,
         })
     }
 }
@@ -82,19 +146,33 @@ impl KafkaSink {
                     value: Some(&h.value),
                 });
             }
-            let routed = Routed::of(&message.value);
+            let routed = if self.writing.envelope {
+                Routed::of(&message.value)
+            } else {
+                None
+            };
             let routed = routed.as_ref();
+            let value = routed.map_or(message.value.as_slice(), |r| r.value);
+            // The message's own key first, then the field the settings name, then the key it
+            // was read with (a message no block changed).
+            let named = self.writing.key_of(value);
+            let key = routed
+                .and_then(|r| r.key.as_deref())
+                .map(str::as_bytes)
+                .or(named.as_deref())
+                .or(message.key.as_deref());
+            if key.is_none() {
+                self.warn_keyless();
+            }
             let mut record = FutureRecord::to(
                 routed
                     .and_then(|r| r.topic.as_deref())
                     .unwrap_or(&self.topic),
             )
-            .payload(routed.map_or(message.value.as_slice(), |r| r.value))
+            .payload(value)
             .headers(headers);
-            match (routed.and_then(|r| r.key.as_deref()), &message.key) {
-                (Some(key), _) => record = record.key(key.as_bytes()),
-                (None, Some(key)) => record = record.key(key),
-                (None, None) => {}
+            if let Some(key) = key {
+                record = record.key(key);
             }
             if let Some(time) = routed.and_then(|r| r.time) {
                 record = record.timestamp(time);
@@ -117,6 +195,23 @@ impl KafkaSink {
             }
         }
         Ok(deliveries)
+    }
+
+    /// Says once that messages go out without a key though the source's have one: Kafka
+    /// spreads them over the partitions, and their consumers lose the order per key.
+    fn warn_keyless(&self) {
+        if self.writing.warn_keyless.swap(false, Ordering::Relaxed) {
+            write_log(
+                "warn",
+                "sink",
+                &format!(
+                    "messages go to topic {} without a key, though the source's have one: a \
+                     block's messages carry none of their own. Name the field that is the key \
+                     in the sink's settings (key: customer_id), or return it as metadata.key",
+                    self.topic
+                ),
+            );
+        }
     }
 }
 
@@ -204,6 +299,10 @@ impl Sink for KafkaSink {
         })
     }
 
+    fn source_has_keys(&self) {
+        self.writing.warn_keyless.store(true, Ordering::Relaxed);
+    }
+
     fn capabilities(&self) -> SinkCapabilities {
         SinkCapabilities {
             idempotent: true,
@@ -214,7 +313,37 @@ impl Sink for KafkaSink {
 
 #[cfg(test)]
 mod tests {
-    use super::Routed;
+    use super::{Routed, Writing};
+    use serde_json::json;
+
+    #[test]
+    fn a_named_field_is_the_key_as_text() {
+        let key = |settings: &str, message: &str| {
+            Writing::from_config(&json!({"key": settings}))
+                .unwrap()
+                .key_of(message.as_bytes())
+                .map(|k| String::from_utf8(k).unwrap())
+        };
+        let message = r#"{"id": 7, "customer": {"id": "c-\u00e9", "zone": null}, "ok": true}"#;
+        assert_eq!(key("id", message).as_deref(), Some("7"));
+        assert_eq!(key("customer.id", message).as_deref(), Some("c-é"));
+        assert_eq!(key("ok", message).as_deref(), Some("true"));
+        // Nothing to key by.
+        assert_eq!(key("customer.zone", message), None);
+        assert_eq!(key("customer.name", message), None);
+        assert_eq!(key("id.more", message), None);
+        assert_eq!(key("id", "plain text"), None);
+        // A name with an escape is the same name.
+        assert_eq!(key("id", r#"{"\u0069d": "x"}"#).as_deref(), Some("x"));
+
+        assert!(Writing::from_config(&json!({"key": 3})).is_err());
+        assert!(Writing::from_config(&json!({"key": "a..b"})).is_err());
+        assert!(
+            !Writing::from_config(&json!({"envelope": false}))
+                .unwrap()
+                .envelope
+        );
+    }
 
     #[test]
     fn messages_are_taken_apart_as_mageml_does() {

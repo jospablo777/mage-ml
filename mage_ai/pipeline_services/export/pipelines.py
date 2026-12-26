@@ -2,8 +2,9 @@
 Pipelines as manifest entries: batch and stream pipelines, their event time and delivery,
 and their triggers.
 """
+import ast
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -341,6 +342,17 @@ def _stream_pipeline_entry(pipeline, project: Path, repo_config, capture_: Captu
                 f'{prefix}, block {block.uuid} has conditions, which stream transformers do not '
                 'run.'
             )
+        tests = _test_functions(block)
+        if tests:
+            from mage_ai.streaming import samples
+
+            ran = ('run on its samples (mage service test, Run on sample), not on the batches '
+                   'of the running stream.')
+            if not samples.list_samples(str(project), pipeline.uuid):
+                ran = ('run on samples only, and the pipeline has none: they never run. Save '
+                       'one in the Samples tab.')
+            capture_.notes.append(
+                f'{prefix}, block {block.uuid}: its tests ({", ".join(tests)}) {ran}')
         # The source is not a block of the stream: transformers after it are its roots.
         entry['upstream'] = [u for u in entry['upstream'] if u != source_block.uuid]
         blocks.append(entry)
@@ -406,6 +418,16 @@ def _stream_pipeline_entry(pipeline, project: Path, repo_config, capture_: Captu
             f'({", ".join(d["name"] for d in dead_letters)}); a stream has one.'
         )
     elif dead_letters:
+        limit = dead_letters[0].pop('stop_after_refused', None)
+        if limit is not None:
+            # Only when it is set: an engine from before this setting refuses unknown fields.
+            errors['stop_after_refused'] = limit
+        if dead_letters[0].get('kind') == 'kafka' and not (
+            (source.get('config') or {}).get('include_metadata')
+        ):
+            # A dead letter is the message as it came. One of the source's own fields named
+            # data was taken for MageML's envelope, and the rest of the message was lost.
+            dead_letters[0]['config'].setdefault('envelope', False)
         errors['dead_letter'] = dead_letters[0]
     if not sink_entries and not problems:
         problems.append(f'{prefix} has only a dead-letter sink; it needs a sink for its messages.')
@@ -447,6 +469,42 @@ def _stream_pipeline_entry(pipeline, project: Path, repo_config, capture_: Captu
     )
 
 
+def _test_functions(block) -> List[str]:
+    """The names of a Python block's @test functions."""
+    if str(getattr(block.language, 'value', block.language)) != 'python':
+        return []
+    try:
+        tree = ast.parse(Path(block.file_path).read_text(encoding='utf-8'))
+    except (OSError, SyntaxError, ValueError):
+        return []
+    return [node.name for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and any(isinstance(d, ast.Name) and d.id == 'test' for d in node.decorator_list)]
+
+
+def _start_time(value) -> Optional[str]:
+    """
+    A trigger's start_time in RFC 3339, which the engine reads. The server also takes a date
+    and `2026-01-01 00:00:00`, in UTC when it names no time zone.
+    """
+    if value in (None, ''):
+        return None
+    found = value
+    if isinstance(found, str):
+        try:
+            found = datetime.fromisoformat(found.strip().replace('Z', '+00:00'))
+        except ValueError:
+            pass
+    elif isinstance(found, date) and not isinstance(found, datetime):
+        found = datetime(found.year, found.month, found.day)
+    if not isinstance(found, datetime):
+        raise ValueError(f'start_time {value!r} is not a date and time, such as '
+                         '2026-01-31 08:00:00.')
+    if found.tzinfo is None:
+        found = found.replace(tzinfo=timezone.utc)
+    return found.isoformat()
+
+
 def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
     """The pipeline's triggers from triggers.yaml and the database, read only."""
     from mage_ai.data_preparation.models.triggers import (
@@ -475,16 +533,19 @@ def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
     except Exception as error:
         notes.append(f'Pipeline {pipeline.uuid}: triggers.yaml could not be read: {error}')
     try:
-        from mage_ai.orchestration.db import db_connection
+        from mage_ai.orchestration.db import db_connection, metadata_database_exists
         from mage_ai.orchestration.db.models.schedules import PipelineSchedule
 
-        db_connection.start_session()
-        # A project whose server never started has a database without tables: no triggers.
-        from sqlalchemy import inspect as sqlalchemy_inspect
+        # A project whose server never started has no database, or one without tables: no
+        # triggers. Connecting makes SQLite's file, and an export only reads.
+        has_table = False
+        if metadata_database_exists():
+            db_connection.start_session()
+            from sqlalchemy import inspect as sqlalchemy_inspect
 
-        has_table = sqlalchemy_inspect(db_connection.session.get_bind()).has_table(
-            PipelineSchedule.__tablename__,
-        )
+            has_table = sqlalchemy_inspect(db_connection.session.get_bind()).has_table(
+                PipelineSchedule.__tablename__,
+            )
         # Only the columns the export uses, which every schema since triggers has: the
         # model's other columns made a database from before their migration (an upgrade,
         # before the server first starts) fail the read, and the app's triggers were left
@@ -570,11 +631,11 @@ def _triggers(pipeline, notes: List[str], problems: List[str]) -> List[Dict]:
                 f'Pipeline {pipeline.uuid}, trigger {trigger_name}: its landing time is not '
                 'exported; the service starts runs at each interval instead.'
             )
-        start = trigger['start_time']
-        if isinstance(start, datetime):
-            if start.tzinfo is None:
-                start = start.replace(tzinfo=timezone.utc)
-            start = start.isoformat()
+        try:
+            start = _start_time(trigger['start_time'])
+        except ValueError as error:
+            problems.append(f'Pipeline {pipeline.uuid}, trigger {trigger_name}: {error}')
+            continue
         triggers.append(dict(
             name=trigger_name,
             kind=kind,

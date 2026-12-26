@@ -578,10 +578,10 @@
       "properties": {},
       "type": "object"
      },
-     "configurationdocumentation": {},
      "content": {
       "type": "string"
      },
+     "documentation": {},
      "downstream_blocks": {
       "items": {
        "type": "string"
@@ -3788,6 +3788,9 @@
          "secret_key": {
           "type": "string"
          },
+         "secure": {
+          "type": "boolean"
+         },
          "select_fields_by_default": {
           "type": "boolean"
          },
@@ -5846,6 +5849,7 @@
      "lag": {},
      "lag_history": {},
      "last_error": {},
+     "last_error_at": {},
      "late": {},
      "logs": {},
      "messages_in": {},

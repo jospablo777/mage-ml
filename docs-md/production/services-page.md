@@ -319,8 +319,8 @@ shows them; `deploy` takes the same option.
 
 A stream's [samples](../guides/streaming/introduction.md) are the service's tests. `mage service
 test shop-live` runs each sample of each stream pipeline through the blocks whose output a
-sink writes (and any transformer nothing follows), as Run on sample does, and lists each
-result with its time:
+sink writes (and any transformer nothing follows), as Run on sample does, runs those blocks'
+`@test` functions on what they return, and lists each result with its time:
 
 ```text
 live_traffic · example (5 messages) → live_traffic_parse: passed in 12 ms

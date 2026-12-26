@@ -2,8 +2,36 @@
 
 ## MageML 0.9.9 (unreleased)
 
+Fixes for streams: building a streaming service on 0.9.8.1 turned up 21 problems. 19 are fixed,
+each with a test; four of those lost good messages or stopped a stream for good. The other two
+are documented: partitions that run hours apart in a backlog (L-314), and settings that lower
+the engine's memory on a small machine (L-321). No schema migration.
+
+### Check before you upgrade a stream
+
+- **A stream stops after its blocks refuse 100 messages in a row.** Before, it sent them all
+  to the dead letters. `stop_after_refused` on the dead-letter sink sets another number; `0`
+  is the old behavior.
+- **A number in a time column of a Delta or Iceberg sink is refused** unless
+  `timestamp_unit` says what it counts. Before, it was read as microseconds. A stream that
+  writes microseconds on purpose needs `timestamp_unit: us`.
+- **`@test` functions of stream blocks run now**, on samples, so `mage service test` and
+  `mage service deploy` can fail on a test that never ran before.
+- **Dead letters are written as the source received them.** A message with a field `data`
+  lost the fields around it.
+- Connectors write their lines to the service's log on standard output, one line each. They
+  went to standard error, and lines of several streams could mix.
+
 ### New
 
+- Kafka sink: `key: customer_id` names the field that is the message's key, and
+  `envelope: false` writes a message whole when it has a field `data` of its own (L-305).
+- Delta, Iceberg and Azure Data Lake sinks: `timestamp_unit` (`s`, `ms`, `us`, `ns`) for
+  numbers in time columns (L-304).
+- `GET /v1/streams` and the Run tab give the time of a stream's last error, `last_error_at`
+  (L-315).
+- The hint for a missing import of the project by its own name says that the folder above the
+  project is not on the import path. It said to install a package of that name (L-318).
 - R blocks write to ClickHouse: `write_table(df, "orders", database = "clickhouse")`. The
   rows go as Arrow; a table it creates is a `MergeTree` with exact types (`Date32`,
   `DateTime64(6)` with the column's zone, every column `Nullable` as in Python's export;
@@ -12,6 +40,58 @@
 
 ### Fixes
 
+Streams:
+
+- A stop (`SIGTERM`, a deployment) finishes the batches in flight. It cancelled them, and with
+  a dead-letter sink they went there as failed: 12,000 good messages of 100,000 in the
+  reproduction (L-301).
+- A block that does not load stops the stream and leaves the messages in the source. With a
+  dead-letter sink, the whole topic went there while the stream read `running` (L-302).
+- An exactly-once stream with a dead-letter sink no longer stands still after a bad message.
+  The commit waited for a batch that waited for the commit (L-303).
+- A Python block's results went out without a Kafka key and nothing said so. The log now
+  does, and the sink's `key` gives them one (L-305).
+- An exactly-once stream into PostgreSQL, Iceberg or Delta starts a topic that was deleted
+  and created again as `auto_offset_reset` says. It went on from the old topic's offset and
+  skipped the first messages (L-306).
+- An upsert into PostgreSQL leaves a column the messages do not have to its default. A
+  `NOT NULL` column with a default failed the batch (L-309).
+- One bad message in a batch no longer copies the keyed state of the whole batch for each
+  attempt to find it. With one bad message in 500 and 1 kB of state per key, a stream runs at
+  about 20,000 messages a second instead of 6,500 (L-313).
+- The state of a number's key and of a message without the key is found again in Python:
+  `state[7]` and `state['7']` are the same key (L-316).
+- A stream reads a backlog within a memory limit shared by its partitions, and reports its
+  lag before the first message and with what waits in memory. It read the whole topic into
+  memory and showed a lag of 0. On 1.5 million messages the engine now peaks at about 500 MB
+  instead of 1 GB, and finishes in 10 to 11 s instead of 13 (L-317).
+- A stream no longer logs at its start that "the source failed: BrokerTransportFailure"
+  when one address of the broker refuses it and the next one answers, as `localhost` does with
+  `::1` and `127.0.0.1`. A lost connection is an error only when no broker answers (L-315).
+- A stream reads again within a second after its Kafka broker is back, instead of 5 to 8
+  (L-319).
+- An exactly-once stream whose database is away at a restart starts again until it is back.
+  It read nothing from then on, as `running` (L-320).
+- **Check connections** asks again while Kafka chooses a consumer group's coordinator. For a
+  moment after a broker starts, it called a healthy broker failed (L-322).
+
+Exported services:
+
+- The export includes modules imported as `from package import module`, and what they import
+  (L-307).
+- `load_artifact` works in a service without Jinja2, PyYAML and other packages of MageML's
+  settings (L-308).
+- A trigger's `start_time` can be a date or a date and time without a zone, as on the server.
+  A date ended the export in a traceback, and the other never ran (L-310).
+- `mage service` commands take a relative path in `--project`, and `check` and `test` no longer
+  create a database in the home folder (L-311).
+
+Other fixes:
+
+- A scheduled run finds `from <project>.utils import ...` whatever folder the server was
+  started in (L-318).
+- Dependencies with published advisories are updated: axios, probe-image-size, parse5, zeep,
+  sqlparse, transformers and mlflow-skinny. html-react-parser, which nothing used, is removed.
 - MySQL into PostgreSQL: a `bigint unsigned` column holds values up to
   18446744073709551615, and the PostgreSQL destination made it `bigint`, so a sync with a
   value past 9223372036854775807 failed with "value ... is out of range for type bigint".

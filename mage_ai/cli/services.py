@@ -19,7 +19,22 @@ service_app = typer.Typer(
 app.add_typer(service_app, name='service')
 
 
-SERVICE_PROJECT = typer.Option('.', '--project', '-p', help='path of the MageML project.')
+def _use_project(project: str) -> str:
+    """
+    The project's absolute path, set as the project of this process. The commands took the
+    current folder for it: with --project they read another project's trigger database, and
+    a relative path was lost once a worker started in the project.
+    """
+    from mage_ai.settings.repo import set_repo_path
+
+    project = os.path.realpath(project)
+    if os.path.isdir(project):
+        set_repo_path(project)
+    return project
+
+
+SERVICE_PROJECT = typer.Option('.', '--project', '-p', callback=_use_project,
+                               help='path of the MageML project.')
 
 
 def _service_error(error: Exception) -> None:

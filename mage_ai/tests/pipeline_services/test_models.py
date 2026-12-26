@@ -5,6 +5,8 @@ and the Feast feature service they were trained with, read from their tags.
 import importlib.util
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -61,6 +63,29 @@ class EmbeddedModelTest(unittest.TestCase):
 
 
 @unittest.skipUnless(importlib.util.find_spec('catboost'), 'catboost is not installed')
+class ArtifactPathTest(unittest.TestCase):
+    def test_a_service_finds_its_files_without_mageml_s_settings(self):
+        # The settings import Jinja2, PyYAML and others, which a service's image does not
+        # have: load_artifact failed there with "No module named 'jinja2'".
+        script = (
+            'import sys\n'
+            'class Refuse:\n'
+            '    def find_spec(self, name, *_):\n'
+            "        if name.split('.')[0] in ('jinja2', 'yaml', 'inflection', 'aiofiles'):\n"
+            '            raise ModuleNotFoundError(name)\n'
+            'sys.meta_path.insert(0, Refuse())\n'
+            'from mage_ai.pipeline_services.models import artifact_path\n'
+            "print(artifact_path('models/churn.cbm'))\n"
+        )
+        result = subprocess.run(
+            [sys.executable, '-c', script], capture_output=True, text=True,
+            env={**os.environ, 'MAGE_SERVICE_DIR': '/srv/mage-service',
+                 'MAGE_REPO_PATH': '/srv/mage-service/shop'},
+        )
+        self.assertEqual(result.stdout.strip(), '/srv/mage-service/shop/models/churn.cbm',
+                         result.stderr)
+
+
 class CatBoostFileTest(unittest.TestCase):
     """A CatBoost model logged as a .cbm file, with no MLmodel, as production teams often do."""
 

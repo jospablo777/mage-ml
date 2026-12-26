@@ -14,11 +14,9 @@ pub(crate) fn write_librdkafka_log(side: &str, level: i32, facility: &str, messa
     write_log(name, side, &format!("librdkafka {facility}: {message}"));
 }
 
-/// Writes a line of the connector's own, as the service log writes its lines.
+/// Writes a line of the connector's own into the service log.
 pub(crate) fn write_log(level: &str, side: &str, message: &str) {
-    let time = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
-        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    eprintln!("{time} {level:<5} Kafka {side}, {message}");
+    mage_log::line(level, &format!("Kafka {side}, {message}"));
 }
 
 /// The sink's producer context: rdkafka serves the producer's log through it, and without

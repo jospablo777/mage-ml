@@ -13,6 +13,7 @@ import { publishStreamBlocks } from './badges';
 import dark from '@oracle/styles/themes/dark';
 import { MONO_FONT_FAMILY_REGULAR } from '@oracle/styles/fonts/primary';
 import { UNIT } from '@oracle/styles/units/spacing';
+import { utcStringToElapsedTime } from '@utils/date';
 import PanelStyle from '@components/shared/PanelStyle';
 
 // A stream on the local engine, from the editor: start it (naming its sinks), see what it
@@ -61,6 +62,7 @@ export type StreamRunType = {
   untimed?: number;
   watermarks?: { [partition: string]: string };
   last_error?: string;
+  last_error_at?: string;
   logs?: string[];
   messages_in?: number;
   messages_out?: number;
@@ -452,6 +454,9 @@ function StreamRun({ blocks, pipelineUUID }: StreamRunProps) {
         ))}
         {run?.last_error && (
           <Spacing mt={1}>
+            {run.last_error_at && (
+              <Text muted small>Last error, {utcStringToElapsedTime(run.last_error_at)}</Text>
+            )}
             <LogStyle><Text danger small>{run.last_error}</Text></LogStyle>
           </Spacing>
         )}

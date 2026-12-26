@@ -61,14 +61,18 @@ include_metadata: false          # true: {"data": ..., "metadata": {key, partiti
 connector_type: kafka
 bootstrap_server: "{{ env_var('KAFKA_BOOTSTRAP') }}"
 topic: orders_clean
+key: order_id                    # the field that is the message's key (a.b when nested)
 librdkafka:                      # any librdkafka producer setting
   compression.type: zstd         # lz4 by default
 ```
 
 - The producer is idempotent with `acks=all`: a broker retry doesn't duplicate.
+- **After a block, set `key`**: a block's results don't keep the key of the message they came
+  from, and without one Kafka spreads them over the partitions, so consumers lose the order
+  per key. Log compaction needs a key too.
 - A message `{"data": ..., "metadata": {"dest_topic": ..., "key": ..., "time": ...}}` goes
-  to `dest_topic` with that key and timestamp; others go to `topic` with the key they were
-  read with. Give messages keys when consumers need per-key order or log compaction.
+  to `dest_topic` with that key and timestamp. If your messages have a field `data` of their
+  own, set `envelope: false`, or the fields around it are not written.
 
 ## Connecting securely
 
@@ -98,7 +102,9 @@ together, so each message's output appears once through crashes, restarts and re
 | All PostgreSQL, one database and user | One PostgreSQL transaction; offsets in `mageml_stream_positions` |
 | One Iceberg or one Delta table, no dead letters | The table commit holds the offsets |
 
-Anything else is refused at export, naming the sink. Checked here: 900 orders through a
+Anything else is refused at export, naming the sink. With PostgreSQL, Iceberg and Delta sinks
+the group has no offsets, so `kafka-consumer-groups.sh` shows the whole topic as lag: read
+the lag from `GET /v1/streams`. Checked here: 900 orders through a
 Kafka to Kafka stream with the engine killed (SIGKILL) mid-batch, read with
 `read_committed`: 873 clean and 27 dead letters, each order once. After such a kill, the
 restarted stream waits for the broker to abort the killed producer's open transaction (up to
@@ -149,6 +155,10 @@ mage service run orders-svc
 - **`api_version: 0.10.2`** (the old default) fails against Kafka 4; leave `api_version` unset.
 - **A recreated topic with `auto_offset_reset: latest`** silently skips what was written
   before the stream came back: use `earliest`.
+- **A restart after a kill waits 45 seconds** for the group to drop the old member: set
+  `MAGE_SERVICE_INSTANCE_ID` to a name that stays the same (one per instance).
+- **`Fatal transaction error ... fenced`** with one instance only: a stop took longer than the
+  transaction timeout. Make batches smaller, or raise `transaction.timeout.ms`.
 - **`MessageSizeTooLarge`** stops the stream (not retried): raise the topic's
   `max.message.bytes` and the source's `max_partition_fetch_bytes`, or send smaller messages.
 - **Authorization errors** (`TopicAuthorizationFailed`, `GroupAuthorizationFailed`,

@@ -746,7 +746,7 @@ impl TransformSession for RustStreamSession {
             }) = self
                 .state
                 .admit(&envelopes)
-                .map_err(TransformError::Crash)?
+                .map_err(TransformError::NotReady)?
             else {
                 // Every message was held already, or a timer batch has nothing due: the
                 // program is not asked.
@@ -757,7 +757,7 @@ impl TransformSession for RustStreamSession {
                 .map(|&row| std::mem::take(&mut envelopes[row].value))
                 .collect();
             if self.live.is_none() {
-                self.live = Some(self.start().await.map_err(TransformError::Crash)?);
+                self.live = Some(self.start().await.map_err(TransformError::NotReady)?);
             }
             self.next_id += 1;
             let id = self.next_id;
@@ -823,7 +823,7 @@ impl TransformSession for RustStreamSession {
                     &reply.state_updates,
                     &reply.timer_updates,
                 )
-                .map_err(TransformError::Crash)?;
+                .map_err(TransformError::NotReady)?;
             let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
             let mut outputs = BTreeMap::new();
             for (output, messages) in reply.outputs.iter().zip(reply.messages) {

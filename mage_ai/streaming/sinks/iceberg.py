@@ -25,6 +25,7 @@ from mage_ai.streaming.sinks.table_rows import (
     LONG,
     STRING,
     arrow_rows,
+    check_timestamp_unit,
     inferred_columns,
     object_rows,
 )
@@ -48,6 +49,7 @@ class IcebergConfig(BaseConfig):
     expire_snapshots: Optional[Dict] = None
     rescued_data_column: Optional[str] = None
     schema_evolution: Optional[str] = None
+    timestamp_unit: Optional[str] = None
 
 
 DURATION = re.compile(r'^\s*(\d+)\s*([smhdw])\s*$')
@@ -208,6 +210,7 @@ class IcebergSink(BaseSink):
             partition_field(text)
         for name, text in (self.config.columns or {}).items():
             _iceberg_type(name, text)
+        check_timestamp_unit(self.config.timestamp_unit, 'Iceberg')
         self.expire = expire_settings(self.config.expire_snapshots)
         self.expired_at = None
         self.catalog = load_catalog('mageml', **properties)
@@ -268,7 +271,8 @@ class IcebergSink(BaseSink):
         if not rows:
             return
         self._open(rows)
-        self.table.append(arrow_rows(rows, self.table.schema().as_arrow()))
+        self.table.append(arrow_rows(
+            rows, self.table.schema().as_arrow(), 'Iceberg', self.config.timestamp_unit))
         self._print(f'Appended {len(rows)} rows to {self.config.table}.')
         if self.expire and (self.expired_at is None or time.monotonic() - self.expired_at
                             >= self.expire['every'].total_seconds()):

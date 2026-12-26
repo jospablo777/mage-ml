@@ -1,12 +1,16 @@
 //! Partition assignment: claims on assignment and revocation with a deadline.
 
+use super::topic_id::{id_name, topic_ids};
 use super::*;
 
 /// Starts each listed partition at the position `kept` has for it; one it has none for
-/// starts as it would without (the group's committed offset, or `offset`).
+/// starts as it would without (the group's committed offset, or `offset`), and so does one
+/// whose topic was deleted and created again since: `ids` gives each topic's id now, None
+/// where the brokers have none, and the sink keeps the one its position belongs to.
 pub(crate) fn claim_starts(
     kept: &dyn StartPositions,
     list: &mut TopicPartitionList,
+    ids: &BTreeMap<String, i64>,
 ) -> Result<(), ConnectorError> {
     let partitions: Vec<(String, i32)> = list
         .elements()
@@ -16,20 +20,81 @@ pub(crate) fn claim_starts(
     if partitions.is_empty() {
         return Ok(());
     }
-    let names: Vec<String> = partitions
+    let mut names: Vec<String> = partitions
         .iter()
         .map(|(topic, partition)| partition_name(topic, *partition))
         .collect();
-    let found = kept.claim(&names)?;
+    let of_topics: Vec<String> = names.iter().map(|name| id_name(name)).collect();
+    names.extend(of_topics);
+    let mut found = kept.claim(&names)?;
     if found.len() != names.len() {
         return Err(ConnectorError::fatal(
             "Kafka: the kept positions do not match the partitions claimed",
         ));
     }
-    for ((topic, partition), next) in partitions.iter().zip(found) {
-        if let Some(next) = next {
+    let kept_ids = found.split_off(partitions.len());
+    for (((topic, partition), next), kept_id) in partitions.iter().zip(found).zip(kept_ids) {
+        let Some(next) = next else { continue };
+        // A position kept without an id is from before MageML kept them.
+        if let (Some(was), Some(is)) = (kept_id, ids.get(topic))
+            && was != *is
+        {
+            write_log(
+                "warn",
+                "source",
+                &format!(
+                    "topic {topic} was deleted and created again since the stream's last \
+                     commit, so the position kept for its partition {partition} ({next}) is \
+                     of the old topic: the partition starts as auto_offset_reset says"
+                ),
+            );
+        } else {
             list.set_partition_offset(topic, *partition, Offset::Offset(next))
                 .map_err(connector_error)?;
+        }
+    }
+    Ok(())
+}
+
+/// The ids of the topics of `list`, by name, for [`claim_starts`].
+pub(crate) fn ids_of<C: ConsumerContext>(
+    consumer: &BaseConsumer<C>,
+    list: &TopicPartitionList,
+) -> Result<BTreeMap<String, i64>, ConnectorError> {
+    let topics: BTreeSet<String> = list
+        .elements()
+        .iter()
+        .map(|e| e.topic().to_string())
+        .collect();
+    let topics: Vec<String> = topics.into_iter().collect();
+    if topics.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let ids = topic_ids(consumer, &topics)?;
+    Ok(topics
+        .into_iter()
+        .zip(ids)
+        .filter_map(|(topic, id)| Some((topic, id?)))
+        .collect())
+}
+
+/// Claims the partitions, and keeps their topics' ids and starts in the table.
+pub(crate) fn claim<C: ConsumerContext>(
+    consumer: &BaseConsumer<C>,
+    kept: &dyn StartPositions,
+    list: &mut TopicPartitionList,
+    table: &Mutex<Table>,
+) -> Result<(), ConnectorError> {
+    let ids = ids_of(consumer, list)?;
+    claim_starts(kept, list, &ids)?;
+    let mut table = table
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    table.topic_ids.extend(ids);
+    for element in list.elements() {
+        let id = table.id(element.topic(), element.partition());
+        if let Offset::Offset(next) = element.offset() {
+            table.starts.insert(id, next);
         }
     }
     Ok(())
@@ -38,6 +103,8 @@ pub(crate) fn claim_starts(
 pub(crate) struct RebalanceContext {
     pub(crate) table: Arc<Mutex<Table>>,
     pub(crate) polled: mpsc::Sender<Polled>,
+    /// A connection was lost: the broker watch asks whether a broker still answers.
+    pub(crate) disconnected: AtomicBool,
     pub(crate) stopped: Arc<AtomicBool>,
     /// Exactly-once into a database: where assigned partitions start.
     pub(crate) starts: Option<Arc<dyn StartPositions>>,
@@ -77,8 +144,8 @@ impl RebalanceContext {
 impl ConsumerContext for RebalanceContext {
     /// As rdkafka's own, besides one step: with kept positions (exactly-once into a
     /// database), each assigned partition is claimed and starts where the database says,
-    /// before librdkafka starts fetching it. A claim that fails assigns nothing and stops the
-    /// stream: reading from the group's offsets would write those messages again.
+    /// before librdkafka starts fetching it. A claim that fails assigns nothing and ends the
+    /// run: reading from the group's offsets would write those messages again.
     fn rebalance(
         &self,
         consumer: &BaseConsumer<Self>,
@@ -96,13 +163,16 @@ impl ConsumerContext for RebalanceContext {
         self.pre_rebalance(consumer, &rebalance);
         if assign
             && let Some(kept) = &self.starts
-            && let Err(error) = claim_starts(kept.as_ref(), tpl)
+            && let Err(error) = claim(consumer, kept.as_ref(), tpl, &self.table)
         {
-            let _ = self.send(Polled::Fatal(format!(
-                "the stream's kept positions could not be read, so its partitions were not \
-                 started: {}",
-                error.message
-            )));
+            let _ = self.send(Polled::Event(SourceEvent::StartAgain(ConnectorError {
+                message: format!(
+                    "the stream's kept positions could not be read, so its partitions were not \
+                     started: {}",
+                    error.message
+                ),
+                retryable: error.retryable,
+            })));
             return;
         }
         let cooperative = matches!(
@@ -212,6 +282,8 @@ impl ConsumerContext for RebalanceContext {
             table.committed.remove(&id);
             table.confirmed.remove(&id);
             table.read_next.remove(&id);
+            table.polled_next.remove(&id);
+            table.starts.remove(&id);
         }
     }
 

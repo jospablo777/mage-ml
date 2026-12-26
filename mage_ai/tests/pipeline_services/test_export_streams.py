@@ -492,6 +492,61 @@ class DeadLetterExportTest(StreamExportTestCase):
         self.assertNotIn('dead_letter', stream['errors']['dead_letter']['config'])
         self.assertEqual([s['name'] for s in stream['sinks']], [f'{self.pipeline.uuid}_sink'])
 
+    def errors(self, extra: str = '', source: str = SOURCE) -> dict:
+        block = self.stream(source=source)
+        self.add('dead', 'data_exporter', textwrap.dedent(self.DEAD) + textwrap.dedent(extra),
+                 upstream=[block], language='yaml')
+        return export.capture(self.repo_path, [self.pipeline.uuid]).manifest[
+            'pipelines'][0]['stream']['errors']
+
+    def test_dead_letters_are_written_as_they_came(self):
+        # A source's own field named data was taken for MageML's envelope.
+        self.assertIs(self.errors()['dead_letter']['config']['envelope'], False)
+
+    def test_dead_letters_of_messages_with_metadata_keep_the_envelope(self):
+        errors = self.errors(source=SOURCE + '    include_metadata: true\n')
+        self.assertNotIn('envelope', errors['dead_letter']['config'])
+
+    def test_the_limit_of_refused_messages_goes_to_the_error_policy(self):
+        errors = self.errors('stop_after_refused: 5')
+        self.assertEqual(errors['stop_after_refused'], 5)
+        self.assertNotIn('stop_after_refused', errors['dead_letter'])
+        self.assertNotIn('stop_after_refused', errors['dead_letter']['config'])
+
+    def test_without_a_limit_an_older_engine_reads_the_manifest(self):
+        self.assertNotIn('stop_after_refused', self.errors())
+
+    def test_the_limit_of_refused_messages_is_a_number_on_the_dead_letter_sink(self):
+        source = self.stream(sink=textwrap.dedent(SINK) + 'stop_after_refused: 3\n')
+        self.add('dead', 'data_exporter',
+                 textwrap.dedent(self.DEAD) + 'stop_after_refused: many\n',
+                 upstream=[source], language='yaml')
+        problems = self.problems()
+        self.assertIn('stop_after_refused is a number of messages', problems)
+        self.assertIn('stop_after_refused goes on the dead-letter sink', problems)
+
+    def test_a_kafka_sinks_key_and_envelope(self):
+        self.stream(sink=textwrap.dedent(SINK) + 'key: card.id\nenvelope: false\n')
+        [sink] = export.capture(self.repo_path, [self.pipeline.uuid]).manifest[
+            'pipelines'][0]['stream']['sinks']
+        self.assertEqual((sink['config']['key'], sink['config']['envelope']), ('card.id', False))
+
+    def test_a_kafka_sinks_wrong_key_and_envelope_are_named(self):
+        self.stream(sink=textwrap.dedent(SINK) + 'key: [a]\nenvelope: maybe\n')
+        problems = self.problems()
+        self.assertIn("key is the name of the message's field", problems)
+        self.assertIn("envelope is true or false, not 'maybe'", problems)
+
+    def test_the_tests_of_a_stream_block_are_said_to_run_on_samples(self):
+        self.stream(transformer=textwrap.dedent(CLEAN) + textwrap.dedent('''
+            @test
+            def never_true(output, *args):
+                assert False
+        '''))
+        notes = '\n'.join(export.capture(self.repo_path, [self.pipeline.uuid]).notes)
+        self.assertIn('its tests (never_true) run on samples only, and the pipeline has none',
+                      notes)
+
     def test_a_stream_has_one_dead_letter_sink(self):
         source = self.stream()
         self.add('dead', 'data_exporter', self.DEAD, upstream=[source], language='yaml')
@@ -1623,6 +1678,7 @@ class AzureDataLakeExportTest(StreamExportTestCase):
             account_name: account
             access_key: "{{ env_var('AZURE_KEY') }}"
             mode: append
+            timestamp_unit: ms
         '''))
         captured = export.capture(self.repo_path, [self.pipeline.uuid])
         [sink] = captured.manifest['pipelines'][0]['stream']['sinks']
@@ -1634,6 +1690,7 @@ class AzureDataLakeExportTest(StreamExportTestCase):
             azure_storage_access_key={'$parts': [{'env': 'AZURE_KEY'}]},
         ))
         self.assertTrue(sink['config']['create_table'])
+        self.assertEqual(sink['config']['timestamp_unit'], 'ms')
         self.assertIn('delta', captured.engine_features)
 
     def test_azure_data_lake_settings_say_what_to_fix(self):
@@ -1643,10 +1700,12 @@ class AzureDataLakeExportTest(StreamExportTestCase):
             access_key: plain-key
             mode: overwrite
             file_type: parquet
+            timestamp_unit: minutes
         '''))  # pragma: allowlist secret
         problems = self.problems()
         self.assertIn('access_key is written in the file', problems)
         self.assertIn('mode is append', problems)
+        self.assertIn('timestamp_unit is s, ms, us or ns', problems)
         self.assertIn('the sink writes Delta', problems)
         self.assertIn('the Azure Data Lake sink needs table_uri', problems)
 

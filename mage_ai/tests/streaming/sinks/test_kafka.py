@@ -14,6 +14,29 @@ class KafkaSinkTests(TestCase):
             ))
             mock_init_client.assert_called_once()
 
+    def sent(self, message, **settings):
+        with patch('mage_ai.streaming.sinks.kafka.KafkaProducer') as producer:
+            KafkaSink(dict(connector_type='kafka', bootstrap_server='test_server',
+                           topic='test_topic', **settings)).write(message)
+            sent = producer.return_value.send.call_args.kwargs
+        return sent['key'], sent['value']
+
+    def test_the_key_setting_names_the_field_that_keys_the_message(self):
+        message = dict(card=dict(id=7), customer='a')
+        self.assertEqual(self.sent(message), (None, message))
+        self.assertEqual(self.sent(message, key='customer'), ('a', message))
+        self.assertEqual(self.sent(message, key='card.id'), ('7', message))
+        self.assertEqual(self.sent(message, key='card.name'), (None, message))
+        # The message's own key wins.
+        self.assertEqual(
+            self.sent(dict(data=message, metadata=dict(key='b')), key='customer'),
+            ('b', message))
+
+    def test_without_the_envelope_a_field_named_data_stays_in_the_message(self):
+        message = dict(id=1, data=dict(n=2))
+        self.assertEqual(self.sent(message)[1], dict(n=2))
+        self.assertEqual(self.sent(message, envelope=False)[1], message)
+
     def test_init_with_oauth_sasl_config(self):
         with patch.object(KafkaSink, 'init_client') as mock_init_client:
             sink = KafkaSink(dict(

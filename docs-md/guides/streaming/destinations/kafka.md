@@ -118,6 +118,16 @@ message = {
 }
 ```
 
+Two settings of the sink do this without a change to the messages:
+
+```yaml
+key: customer_id   # the field that is the message's key; customer.id for a nested one
+envelope: false    # write the whole message, also when it has a field named data
+```
+
+A `key` in a message's metadata comes before the sink's `key`. A message whose field is missing
+or null has no key.
+
 If not all elements are configured, default values are assumed.
 
 - The default topic has to be configured in the yaml file.

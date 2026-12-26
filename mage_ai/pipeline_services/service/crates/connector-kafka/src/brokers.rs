@@ -1,7 +1,8 @@
 //! Watching the brokers: a client whose brokers stop answering is told to bootstrap again.
 
 use super::{
-    Arc, AtomicBool, ClientContext, ConnectorError, Duration, Instant, Ordering, write_log,
+    Arc, AtomicBool, ClientContext, ConnectorError, Duration, Instant, KafkaError, Ordering,
+    RDKafkaErrorCode, write_log,
 };
 
 /// How often a client's broker watch checks that a broker answers.
@@ -35,6 +36,29 @@ impl BrokerChecks {
     }
 }
 
+/// What the watch does with a client: the source's and the sink's are different types.
+pub(crate) struct Watched<T> {
+    /// Whether a broker answers a metadata request for the topic.
+    pub(crate) answers: fn(&T, &str) -> bool,
+    /// Connects to `bootstrap.servers` again.
+    pub(crate) add: fn(&T, &std::ffi::CStr),
+    /// Whether a connection was lost since the last call.
+    pub(crate) lost: fn(&T) -> bool,
+    /// Tells the stream that no broker answers.
+    pub(crate) report: fn(&T),
+}
+
+/// Whether an error is one lost connection. librdkafka reports each one, also where nothing
+/// is wrong: `localhost` is `::1` first, and a broker that listens on 127.0.0.1 alone refuses
+/// it a moment before the next address connects. Every start of a stream then said that its
+/// source had failed. librdkafka's own line in the log names the address.
+pub(crate) fn connection_lost(error: &KafkaError) -> bool {
+    matches!(
+        error.rdkafka_error_code(),
+        Some(RDKafkaErrorCode::BrokerTransportFailure | RDKafkaErrorCode::AllBrokersDown)
+    )
+}
+
 /// Keeps a client able to reach the cluster. A one-broker cluster in a controlled shutdown
 /// can answer metadata with no brokers, and librdkafka then drops the brokers it knew; its
 /// own re-bootstrap needs a metadata request to time out, which a client with no broker
@@ -42,15 +66,20 @@ impl BrokerChecks {
 /// stood still with them (I-217). Every `BROKER_CHECK_EVERY` this asks for the topic's
 /// metadata, and after `BROKER_CHECKS_FAILED` failures in a row adds `bootstrap.servers`
 /// again: librdkafka skips a broker it already knows by that address, so while the broker
-/// is only down this changes nothing. The thread holds the client weakly and ends with it.
+/// is only down this changes nothing. After a lost connection it asks at once, and tells the
+/// stream only when no broker answers. The thread holds the client weakly and ends with it.
 pub(crate) fn watch_brokers<T: Send + Sync + 'static>(
     side: &'static str,
     client: std::sync::Weak<T>,
     topic: String,
     servers: String,
     stop: Arc<AtomicBool>,
-    answers: fn(&T, &str) -> bool,
-    add: fn(&T, &std::ffi::CStr),
+    Watched {
+        answers,
+        add,
+        lost,
+        report,
+    }: Watched<T>,
 ) -> Result<(), ConnectorError> {
     let Ok(servers) = std::ffi::CString::new(servers) else {
         return Ok(());
@@ -66,6 +95,12 @@ pub(crate) fn watch_brokers<T: Send + Sync + 'static>(
                         return;
                     }
                     std::thread::sleep(Duration::from_millis(250));
+                    let Some(client) = client.upgrade() else {
+                        return;
+                    };
+                    if lost(&client) && !answers(&client, &topic) {
+                        report(&client);
+                    }
                 }
                 let Some(client) = client.upgrade() else {
                     return;
@@ -106,5 +141,62 @@ pub(crate) fn add_brokers<C: ClientContext>(
     // SAFETY: the client handle is alive (borrowed), and librdkafka copies the list.
     unsafe {
         rdkafka::bindings::rd_kafka_brokers_add(client.native_ptr(), servers.as_ptr());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicU32;
+
+    use super::*;
+
+    /// A client that lost a connection: whether a broker answers still, and what the stream
+    /// was told.
+    struct Client {
+        lost: AtomicBool,
+        answers: bool,
+        told: AtomicU32,
+    }
+
+    /// How often the stream hears of one lost connection.
+    fn told(answers: bool) -> u32 {
+        let client = Arc::new(Client {
+            lost: AtomicBool::new(true),
+            answers,
+            told: AtomicU32::new(0),
+        });
+        let stop = Arc::new(AtomicBool::new(false));
+        watch_brokers(
+            "test",
+            Arc::downgrade(&client),
+            "orders".into(),
+            "localhost:9092".into(),
+            stop.clone(),
+            Watched {
+                answers: |client: &Client, _| client.answers,
+                add: |_, _| {},
+                lost: |client| client.lost.swap(false, Ordering::Relaxed),
+                report: |client| {
+                    client.told.fetch_add(1, Ordering::Relaxed);
+                },
+            },
+        )
+        .unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while client.lost.load(Ordering::Relaxed) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(600));
+        stop.store(true, Ordering::Relaxed);
+        client.told.load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn a_lost_connection_is_an_error_only_when_no_broker_answers() {
+        assert_eq!(told(true), 0, "another address or broker answers");
+        assert_eq!(told(false), 1);
+        let lost = |code| connection_lost(&KafkaError::MessageConsumption(code));
+        assert!(lost(RDKafkaErrorCode::BrokerTransportFailure));
+        assert!(!lost(RDKafkaErrorCode::TopicAuthorizationFailed));
     }
 }

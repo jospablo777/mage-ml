@@ -131,6 +131,23 @@ if db_connection_url.startswith('postgresql'):
     db_kwargs['pool_size'] = 50
 
 
+def metadata_database_exists() -> bool:
+    """
+    False when the metadata database is a SQLite file that nobody made yet. Connecting makes
+    the file, so commands that only read a project ask this first.
+    """
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import ArgumentError
+
+    try:
+        parsed = make_url(db_connection_url)
+    except (ArgumentError, ValueError):
+        return True
+    if parsed.get_backend_name() != 'sqlite' or parsed.database in (None, '', ':memory:'):
+        return True
+    return os.path.exists(parsed.database)
+
+
 # The extra that installs each driver, by its top-level module: an extra installs one
 # driver, and a database has several (mysql+pymysql is not mage-ml[mysql]'s driver).
 DRIVER_EXTRAS = dict(mysql='mysql', psycopg2='postgres', pymssql='mssql', pyodbc='mssql-odbc')
@@ -186,6 +203,22 @@ def refuse_mysql_server(engine, setting: str = 'MAGE_DATABASE_CONNECTION_URL') -
     event.listen(engine, 'connect', check)
 
 
+def _make_file_at_first_connection(created, database: str) -> None:
+    """
+    Makes SQLite's file, private to its owner, when something first connects. It was made
+    when this module was imported, so commands that only read a project, such as
+    `mage service check`, left an empty database in the data folder.
+    """
+    made = []
+
+    def make(*_args) -> None:
+        if not made:
+            make_private(database)
+            made.append(True)
+
+    event.listen(created, 'do_connect', make)
+
+
 def _create_engine(url: str):
     try:
         created = create_engine(url, **db_kwargs)
@@ -197,7 +230,7 @@ def _create_engine(url: str):
     refuse_mysql_server(created)
     database = created.url.database
     if created.url.get_backend_name() == 'sqlite' and database not in (None, '', ':memory:'):
-        make_private(database)
+        _make_file_at_first_connection(created, database)
         mode = journal_mode(database)
         event.listen(created, 'connect',
                      lambda connection, _record: set_journal_mode(connection, mode))
@@ -210,7 +243,9 @@ try:
         SQLAlchemyInstrumentor().instrument(enable_commenter=True, commenter_options={})
 
     engine = _create_engine(db_connection_url)
-    engine.connect()
+    if engine.url.get_backend_name() != 'sqlite':
+        # Finds a password that has to be quoted in the URL.
+        engine.connect()
 except SQLAlchemyError:
     engine.dispose()
     username, password = get_user_info_from_db_connection_url(db_connection_url)

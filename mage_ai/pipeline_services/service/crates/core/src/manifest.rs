@@ -661,6 +661,9 @@ pub struct ErrorPolicy {
     /// Where the records of a batch go after its last retry. Without one the stream stops
     /// with the error, so no message is dropped quietly.
     pub dead_letter: Option<Connector>,
+    /// With a dead-letter sink, the messages in a row the blocks may refuse before the stream
+    /// stops: that is the code, or what it calls, and not the messages. 0 for no limit.
+    pub stop_after_refused: u64,
 }
 
 impl Default for ErrorPolicy {
@@ -670,6 +673,7 @@ impl Default for ErrorPolicy {
             delay_seconds: 1.0,
             max_delay_seconds: 30.0,
             dead_letter: None,
+            stop_after_refused: 100,
         }
     }
 }

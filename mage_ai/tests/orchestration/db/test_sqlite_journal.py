@@ -21,6 +21,28 @@ def mountinfo(*mounts):
     )
 
 
+class DatabaseFileTest(unittest.TestCase):
+    def test_the_file_is_made_at_the_first_connection_and_private(self):
+        # Importing MageML's models made it: commands that only read a project left an
+        # empty database in the home folder.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'mage-ai.db'
+            with patch.object(db, 'db_connection_url', f'sqlite:///{path}'):
+                engine = db._create_engine(f'sqlite:///{path}')
+                self.addCleanup(engine.dispose)
+                self.assertFalse(path.exists())
+                self.assertFalse(db.metadata_database_exists())
+                with engine.connect() as connection:
+                    connection.execute(text('SELECT 1'))
+                self.assertTrue(db.metadata_database_exists())
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_other_databases_are_taken_to_exist(self):
+        for url in ('postgresql://u:p@db/x', 'sqlite://'):
+            with patch.object(db, 'db_connection_url', url):
+                self.assertTrue(db.metadata_database_exists())
+
+
 class JournalModeTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()

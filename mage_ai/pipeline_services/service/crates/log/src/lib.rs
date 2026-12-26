@@ -74,11 +74,25 @@ fn emit(level: &str, run: Option<&str>, block: Option<&str>, stream: Option<&str
     let _guard = STDOUT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if TO_STDERR.load(std::sync::atomic::Ordering::Relaxed) {
-        let _ = writeln!(std::io::stderr().lock(), "{line}");
+    let _ = if TO_STDERR.load(std::sync::atomic::Ordering::Relaxed) {
+        write_whole(&mut std::io::stderr().lock(), line)
     } else {
-        let _ = writeln!(std::io::stdout().lock(), "{line}");
-    }
+        write_whole(&mut std::io::stdout().lock(), line)
+    };
+}
+
+/// A line in one write, its end included. stderr has no buffer, and stdout writes what it
+/// holds before a long line: a line written in pieces had another process's (a worker's)
+/// in the middle of it.
+fn write_whole(out: &mut impl Write, mut line: String) -> std::io::Result<()> {
+    line.push('\n');
+    out.write_all(line.as_bytes())?;
+    out.flush()
+}
+
+/// A line of a connector's, or of a client library it uses, at the level it gives.
+pub fn line(level: &str, message: &str) {
+    emit(level, None, None, None, message);
 }
 
 pub fn info(message: &str) {
@@ -270,6 +284,29 @@ impl RunLog {
 
     pub fn error(&self, block: Option<&str>, message: &str) {
         self.write("error", block, None, message);
+    }
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::*;
+
+    #[test]
+    fn a_line_and_its_end_are_one_write() {
+        struct Writes(Vec<Vec<u8>>);
+        impl Write for Writes {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.push(bytes.to_vec());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut out = Writes(Vec::new());
+        write_whole(&mut out, "x".repeat(20_000)).unwrap();
+        assert_eq!(out.0.len(), 1);
+        assert!(out.0[0].ends_with(b"x\n"));
     }
 }
 

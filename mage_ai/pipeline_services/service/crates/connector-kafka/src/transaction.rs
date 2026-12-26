@@ -1,5 +1,6 @@
 //! Kafka transactions for exactly-once runs: positions stored with the output.
 
+use super::topic_id::id_name;
 use super::*;
 
 pub(crate) const TRANSACTION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -53,11 +54,15 @@ impl PositionNames for KafkaPositions {
             .table
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Ok(table
-            .next_offsets(commits)?
-            .into_iter()
-            .map(|(topic, partition, next)| (partition_name(topic, partition), next))
-            .collect())
+        let mut named = Vec::with_capacity(commits.len() * 2);
+        for (topic, partition, next) in table.next_offsets(commits)? {
+            let name = partition_name(topic, partition);
+            if let Some(id) = table.topic_ids.get(topic) {
+                named.push((id_name(&name), *id));
+            }
+            named.push((name, next));
+        }
+        Ok(named)
     }
 
     fn committed(&self, named: &[(String, i64)]) {
@@ -106,6 +111,7 @@ impl KafkaTransaction {
             topic,
             timeout: Duration::from_secs(30),
             stop: Arc::new(AtomicBool::new(false)),
+            writing: Writing::from_config(config)?,
         })
     }
 

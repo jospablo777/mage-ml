@@ -95,10 +95,14 @@ def _set_up() -> None:
     """As the process queue sets up each worker: error reporting, tracing, log format."""
     from mage_ai.orchestration.queue.process_queue import Worker
     from mage_ai.settings import SENTRY_DSN
+    from mage_ai.settings.repo import add_project_to_sys_path, get_repo_path
 
     worker = Worker.__new__(Worker)
     worker.dsn = SENTRY_DSN
     Worker._set_up_process(worker)
+    # The engine starts this module in the folder where the server was started. The project
+    # and its parent go on sys.path, as `mage run` and the exported services put them.
+    add_project_to_sys_path(os.path.abspath(get_repo_path()))
 
 
 # The data libraries blocks use. MageML's modules no longer import them at the top

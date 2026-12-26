@@ -73,18 +73,33 @@ Kafka stream, or Kafka to PostgreSQL, can be
 - A sink with `dead_letter: true` takes the messages a block fails on, each with its error
   in a `mage-error` header (and the stream's name in `mage-stream`), while the rest of their
   batch flows on; a batch is acknowledged only once both are written, and a failing
-  dead-letter sink is retried until it works. When every message of a batch fails, or a
-  block does not load, it is a code problem: the batch fails as a whole and stops the
-  stream, nothing goes to dead letters. A block can see a message more than once while its
-  batch is split to find the failing ones. In the editor, `Execute pipeline` does not write
-  to the dead-letter sink.
+  dead-letter sink is retried until it works. A block can see a message more than once
+  while its batch is split to find the failing ones. In the editor, `Execute pipeline` does
+  not write to the dead-letter sink.
 
   ```yaml
   connector_type: kafka
   bootstrap_server: "{{ env_var('KAFKA_BOOTSTRAP') }}"
   topic: orders_dead_letters
   dead_letter: true
+  stop_after_refused: 100          # messages refused in a row before the stream stops
   ```
+- **When the code is the problem**, the messages stay in the source:
+  - A block that cannot run (it does not load, a package is missing, its worker does not
+    start) stops the stream after the retries, with the state `failed` and nothing in the
+    dead letters.
+  - Blocks that refuse 100 messages in a row, with none taken in between, stop the stream
+    too: the change that broke them would send the whole topic to the dead letters. The
+    messages refused before the last batch are there. `stop_after_refused` on the
+    dead-letter sink sets another number, and `0` never stops. A lookup with
+    `missing: dead_letter` counts as a block that refuses.
+- **A stop** (`SIGTERM`, a deployment) reads nothing more, finishes the batches in flight for
+  up to 20 seconds and commits them. A batch that needs longer is left where it was, and the
+  next start reads it again; it never goes to the dead letters. Give the container more time
+  than that: `stop_grace_period: 30s` in Compose (Docker's default is 10 s).
+- `GET /v1/streams` keeps `last_error` with `last_error_at` after the stream recovered, so
+  compare the time with now. The stream runs well when its `state` is `running` and its lag
+  does not grow.
 - **Sink names.** Sinks that name objects or deduplicate by position (object storage,
   ClickHouse insert tokens, NATS message ids, HTTP idempotency keys) use
   `<stream>:<partition>:<position>`. Kafka positions are offsets and survive a restart, so
@@ -218,7 +233,22 @@ sasl_config:
   `dest_topic` when the message names one, with `key` as the message's key and `time`
   (epoch milliseconds) as its timestamp. A stream that reads with `include_metadata` keeps
   each message's key and time this way, and a transformer can route messages to topics.
-  Other messages are written as they are, with the key they were read with.
+  A stream without blocks writes other messages as they are, with the key they were read
+  with. After a block the engine cannot tell which message a result came from, so results
+  without a key in their metadata go out without one, and the log says so once when the
+  source's messages had keys. Name the key on the sink:
+
+  ```yaml
+  key: card_id        # a field of the message, or a path such as card.id
+  envelope: false     # write the whole message, also when it has a field named data
+  ```
+
+  `envelope: false` is for messages that have a field `data` of their own, which the sink
+  otherwise takes for the envelope and writes without the fields around it. Dead letters
+  are written as the source received them.
+- `serde_config: {serialization_method: RAW_VALUE}` and `include_metadata` do not go
+  together. With `include_metadata` alone, a value that is not JSON arrives as text in
+  `data`, so a block can refuse it with a reason.
 - `offset` (with `partitions`, as in MageML) reads the listed partitions without the consumer
   group's rebalancing, each starting at the offset (`beginning`, `end`, an `int`, or a
   `timestamp` in milliseconds) when the group has nothing committed for it, and at the
@@ -433,7 +463,12 @@ then gets each message's rows once, through crashes, restarts and rebalances.
   stream and partition. When the stream starts, or is assigned a partition, the partition
   starts where that table says; a partition it has no row for starts as at least once does
   (the group's committed offset, else `auto_offset_reset`). The consumer group's own offsets
-  are not used.
+  are neither used nor written, so `kafka-consumer-groups` and other monitors of the group
+  show the whole topic as lag. Watch the lag in `GET /v1/streams` or
+  `mage_service_stream_lag_messages` instead. The Iceberg and Delta sinks work the same way.
+- The topic's id is kept with its offsets. When the topic was deleted and created again
+  under the same name, the stream says so in the log and starts it as `auto_offset_reset`
+  says, instead of going on from an offset of the old topic.
 - Taking a partition raises its epoch in the table, and a commit updates a partition's
   offset only at the epoch its instance took it: an instance that lost a partition to
   another commits nothing of it, and stops.
@@ -452,7 +487,7 @@ then gets each message's rows once, through crashes, restarts and rebalances.
 A lost connection to the database or the broker (a failover, a restart, an administrator
 ending connections) aborts the open transaction: nothing written since the last commit is
 visible. The stream then starts again by itself from that commit, after 1 s, doubling up to
-60 s while it keeps failing, and the wait goes back to 1 s once a run lasts a minute. Nothing
+10 s while it keeps failing, and the wait goes back to 1 s once a run lasts a minute. Nothing
 is lost or written twice, and a run without an orchestrator (`mage start`, a dev run) carries
 on when the connection comes back.
 
@@ -1148,6 +1183,10 @@ partition_by: [region]
   commit appends every batch ready since the last one, and a batch is confirmed when the
   commit with its files lands. A failed commit fails its batches, which are written again;
   files of a failed commit are never part of the table.
+- A time column takes ISO 8601 text. For numbers, such as the Kafka source's
+  `metadata.time` in milliseconds, say what they count: `timestamp_unit: ms` (`s`, `ms`,
+  `us` or `ns`). Without it, a number in a time column is refused, since nothing in it says
+  its unit. The Iceberg sink has the same setting.
 - Messages are JSON objects, read as the Iceberg sink reads them: fields the table does not
   have are left out, columns a message does not have are null, a list or object in a text
   column is its JSON text, and a value that does not fit its column stops the stream with

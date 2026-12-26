@@ -23,6 +23,7 @@ pub(crate) struct SourceSlot {
     source: Arc<Mutex<Box<dyn Source>>>,
     read: Option<BoxFuture<'static, Answer>>,
     capabilities: SourceCapabilities,
+    reconnects: bool,
     /// The source's progress when it was last free, shown while it reads.
     lag: BTreeMap<u32, i64>,
     copy: Vec<TableCopy>,
@@ -33,6 +34,7 @@ impl SourceSlot {
     pub(crate) fn new(source: Box<dyn Source>) -> SourceSlot {
         let mut slot = SourceSlot {
             capabilities: source.capabilities(),
+            reconnects: source.reconnects(),
             source: Arc::new(Mutex::new(source)),
             read: None,
             lag: BTreeMap::new(),
@@ -81,6 +83,10 @@ impl SourceSlot {
 
     pub(crate) fn capabilities(&self) -> &SourceCapabilities {
         &self.capabilities
+    }
+
+    pub(crate) fn reconnects(&self) -> bool {
+        self.reconnects
     }
 
     pub(crate) fn lag(&mut self) -> BTreeMap<u32, i64> {

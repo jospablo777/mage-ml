@@ -202,6 +202,14 @@ class ServiceTestsTest(ExportTestCase):
 
         transformer = Pipeline.get(stream.uuid, repo_path=self.repo_path).get_block(
             f'{stream.uuid}_transform')
+        # Its @test functions run on the samples, once with the block's whole output.
+        Path(transformer.file_path).write_text(
+            "@transformer\ndef t(messages, *a, **k):\n    return messages\n\n"
+            "@test\ndef has_five(output, *a):\n    assert len(output) == 5, len(output)\n\n"
+            "@test\ndef never(output, *a):\n    assert False, 'this test ran'\n")
+        [failed] = lifecycle.test(self.repo_path, 'live')
+        self.assertIn('1 of 2 tests failed: never (this test ran)', failed.error or '')
+
         Path(transformer.file_path).write_text(
             "@transformer\ndef t(messages, *a, **k):\n    return [m['nope'] for m in messages]\n")
         [failed] = lifecycle.test(self.repo_path, 'live')
