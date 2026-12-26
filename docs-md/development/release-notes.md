@@ -66,8 +66,8 @@ Streams:
   `state[7]` and `state['7']` are the same key (L-316).
 - A stream reads a backlog within a memory limit shared by its partitions, and reports its
   lag before the first message and with what waits in memory. It read the whole topic into
-  memory and showed a lag of 0. On 1.5 million messages the engine now peaks at about 500 MB
-  instead of 1 GB, and finishes in 10 to 11 s instead of 13 (L-317).
+  memory and showed a lag of 0. On 1.5 million messages the engine now peaks under 600 MB
+  instead of 1.1 GB, and finishes in 8 s instead of 10 (L-317).
 - A stream no longer logs at its start that "the source failed: BrokerTransportFailure"
   when one address of the broker refuses it and the next one answers, as `localhost` does with
   `::1` and `127.0.0.1`. A lost connection is an error only when no broker answers (L-315).
