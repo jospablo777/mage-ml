@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import create_engine, text
 
+from integration_tests.example_project import local_example
+
 
 @pytest.fixture
 def empty_database(postgres_settings):
@@ -42,6 +44,7 @@ def mage(folder, url, *args, stdin=None):
 def test_a_project_moves_from_sqlite_to_postgres(tmp_path, empty_database):
     sqlite = f'sqlite:///{tmp_path / "mage.db"}'
     assert mage(tmp_path, sqlite, 'init', 'shop').returncode == 0
+    local_example(tmp_path / 'shop')
     ran = mage(tmp_path, sqlite, 'run', 'shop', 'example_pipeline')
     assert ran.returncode == 0, ran.stdout + ran.stderr
     secret = mage(tmp_path, sqlite, 'secrets', 'set', 'shop', 'token', stdin='s3cr3t\n')
@@ -83,6 +86,7 @@ def test_times_keep_their_instant_on_a_server_in_another_time_zone(tmp_path, emp
     admin.dispose()
     sqlite = f'sqlite:///{tmp_path / "mage.db"}'
     assert mage(tmp_path, sqlite, 'init', 'shop').returncode == 0
+    local_example(tmp_path / 'shop')
     ran = mage(tmp_path, sqlite, 'run', 'shop', 'example_pipeline')
     assert ran.returncode == 0, ran.stdout + ran.stderr
 
@@ -130,6 +134,7 @@ def test_a_run_on_a_server_in_another_time_zone_has_utc_times(tmp_path, empty_da
         connection.execute(text(f"ALTER DATABASE {name} SET timezone TO 'America/Chicago'"))
     admin.dispose()
     assert mage(tmp_path, empty_database, 'init', 'shop').returncode == 0
+    local_example(tmp_path / 'shop')
     ran = mage(tmp_path, empty_database, 'run', 'shop', 'example_pipeline')
     assert ran.returncode == 0, ran.stdout + ran.stderr
 

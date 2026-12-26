@@ -82,6 +82,9 @@ def differences(pipeline: Dict[str, Any]) -> List[str]:
         found.extend(_sink_differences(sink, tables=True))
     if dead_letter:
         found.extend(_sink_differences(dead_letter, tables=False))
+    if (stream.get('errors') or {}).get('stop_after_refused'):
+        found.append('stop_after_refused runs on the engine only: on Spark every refused '
+                     'message goes to the dead letters.')
     delivery = stream.get('delivery')
     tables_only = sinks and all(s.get('kind') in TABLE_SINK_SETTINGS for s in sinks)
     if delivery == 'exactly_once' and (not tables_only or dead_letter):
@@ -174,8 +177,12 @@ def _sink_differences(sink: Dict[str, Any], tables: bool) -> List[str]:
     if kind != 'kafka':
         writes = 'Kafka, Iceberg and Delta' if tables else 'dead letters to Kafka'
         return [f'Sink {name} is {kind}; Spark writes {writes} for now.']
-    extra = sorted(set(config) - SINK_SETTINGS)
+    extra = set(config) - SINK_SETTINGS
+    if config.get('envelope') is False:
+        # Spark writes each message whole; the exporter sets it on Kafka dead letters.
+        extra.discard('envelope')
     if extra:
+        extra = sorted(extra)
         return [f"Sink {name}'s settings {', '.join(extra)} have no Spark equivalent yet."]
     return []
 
@@ -305,6 +312,11 @@ def notes(plan: Dict[str, Any]) -> List[str]:
             'mageml.batch; Delta: txnAppId and txnVersion). The server needs the format\'s '
             'runtime jar; Delta also its extension and catalog (spark.sql.extensions, '
             'spark.sql.catalog.spark_catalog).'
+        )
+    if plan.get('dead_letter'):
+        found.append(
+            'The stream does not stop when its blocks refuse many messages in a row, as the '
+            'engine does after 100: every refused message goes to the dead letters.'
         )
     window = plan.get('window')
     if window:

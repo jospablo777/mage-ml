@@ -230,6 +230,26 @@ class DifferencesTest(TestCase):
                 blocks=[],
             ))))
 
+    def test_kafka_dead_letters_run_as_the_exporter_writes_them(self):
+        # The exporter sets envelope: false on them, and no stream with dead letters started.
+        def differences(sink=None, dead=None, **errors):
+            return spark_stream.differences(dict(
+                stream=dict(source=dict(kind='kafka', config=dict(topic='a')),
+                            sinks=[dict(name='out', kind='kafka',
+                                        config=dict(topic='b', **(sink or {})))],
+                            errors=dict(dead_letter=dict(
+                                name='dead', kind='kafka',
+                                config=dict(topic='c', **(dead or {}))), **errors)),
+                blocks=[dict(uuid='fine', language='python', type='transformer')],
+            ))
+
+        self.assertEqual(differences(dead=dict(envelope=False)), [])
+        self.assertEqual(differences(sink=dict(envelope=False), stop_after_refused=0), [])
+        self.assertIn("Sink out's settings envelope, key have no Spark equivalent",
+                      '\n'.join(differences(sink=dict(envelope=True, key='id'))))
+        self.assertIn('stop_after_refused runs on the engine only',
+                      '\n'.join(differences(stop_after_refused=20)))
+
     def test_keyed_state_runs_its_timers_on_event_time(self):
         def differences(**time):
             return spark_stream.differences(dict(

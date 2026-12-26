@@ -49,6 +49,9 @@ class FoldersTest(unittest.TestCase):
             'mage_ai/io/mysql.py': ['mysql'],
             'mage_ai/io/mssql.py': ['mssql'],
             'mage_ai/orchestration/db/database_manager.py': ['postgres', 'mysql'],
+            # A dead-letter setting the exporter added stopped every such stream on Spark.
+            'mage_ai/pipeline_services/export/pipelines.py': ['postgres', 'streaming', 'spark'],
+            'mage_ai/pipeline_services/spark_stream.py': ['spark'],
         }
         for path, expected in cases.items():
             with self.subTest(path=path):

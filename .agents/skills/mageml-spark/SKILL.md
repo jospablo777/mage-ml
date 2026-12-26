@@ -87,7 +87,7 @@ runner), or a service with `engine: spark` deployed with `mage service deploy`
 
 | Runs on Spark | Runs on the engine only |
 | --- | --- |
-| Kafka source and sinks, Python blocks, keyed state, a window as the last block, Iceberg and Delta sinks, dead letters to Kafka | Other sources and sinks, SQL, R and Rust stream blocks, exactly-once delivery, broadcast values |
+| Kafka source and sinks, Python blocks, keyed state, a window as the last block, Iceberg and Delta sinks, dead letters to Kafka | Other sources and sinks, SQL, R and Rust stream blocks, exactly-once delivery, a Kafka sink's `key`, `stop_after_refused`, broadcast values |
 
 ## Done when
 

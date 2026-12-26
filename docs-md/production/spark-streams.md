@@ -96,13 +96,13 @@ mage service deploy orders-spark --env prod
 | Kafka sinks: `bootstrap_server`, `topic`, `security_protocol`, `sasl_config` | one: `writeStream.format("kafka")`; several: `foreachBatch`, each sink its block's messages |
 | [Keyed state](#keyed-state) (`state_key`), with timers | `transformWithState`: the messages grouped by the key, each key's state and timers in Spark's state store |
 | [Iceberg and Delta sinks](#tables): the engine's settings but `storage_options` and `expire_snapshots` | `foreachBatch`: a missing table created from the first messages, then each batch appended once |
-| A Kafka sink with `dead_letter: true` | the messages a block fails on, as they came, with `mage-error` and `mage-stream` headers |
+| A Kafka sink with `dead_letter: true` | the messages a block fails on, as they came, with `mage-error` and `mage-stream` headers; the stream does not stop after 100 in a row, as the engine does |
 | The source's position, committed after the sinks | Spark's checkpoint, written after the sink |
 | A [window block](../guides/streaming/introduction.md#windows) as the last block: tumbling, hopping or session, its key and aggregates | `withWatermark` and `groupBy(window(...))` or `session_window`, written as the engine writes a closed window |
 
 `mage spark-stream --check` says whether a pipeline can run, without starting it. A pipeline
 with anything else is refused with the list: other sources and sinks, exactly-once
-delivery with Kafka sinks or dead letters, keyed state next to a window that reads the
+delivery with Kafka sinks or dead letters, a Kafka sink's `key`, `stop_after_refused`, keyed state next to a window that reads the
 source or keyed by different fields, SQL, lookup, Rust and R stream blocks, and event time without a
 window or keyed state. Those run on the engine. Broadcast values are set through the stream service's
 API, which Spark does not have: blocks read an empty `kwargs['broadcast']`.

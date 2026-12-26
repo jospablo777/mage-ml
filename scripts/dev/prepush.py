@@ -30,6 +30,8 @@ FAST_TESTS = [
 ]
 FRONTEND_TEST = 'mage_ai/tests/server/test_frontend_builds.py'
 
+SPARK_SERVICES = 'spark kafka minio iceberg-rest'
+
 # Changed path prefix -> integration test folders whose tests cover it.
 INTEGRATION = [
     ('mage_ai/pipeline_services/service/crates/connector-postgres', ['postgres']),
@@ -49,7 +51,10 @@ INTEGRATION = [
     ('mage_ai/pipeline_services/service/crates/service/src/gateway', ['gateway']),
     ('mage_ai/pipeline_services/service/crates/service/src/stream', ['streaming', 'kafka']),
     ('mage_ai/pipeline_services/models.py', ['models']),
-    ('mage_ai/pipeline_services/export', ['postgres', 'streaming']),
+    # Spark runs what the exporter writes, and refuses the settings it does not know.
+    ('mage_ai/pipeline_services/export', ['postgres', 'streaming', 'spark']),
+    ('mage_ai/pipeline_services/spark_stream.py', ['spark']),
+    ('mage_ai/pipeline_services/runtime/spark_runner.py', ['spark']),
     ('mage_ai/data_integrations', ['postgres', 'mysql']),
     ('mage_integrations/', ['postgres', 'mysql']),
     ('mage_ai/streaming', ['streaming', 'kafka']),
@@ -126,6 +131,10 @@ def main(argv=None) -> int:
         print('Integration tests the changes touch (run before pushing; SERVICES left empty '
               'starts every service, more than the machine has room for):')
         for name in names:
+            if name == 'spark':
+                # Its tests need pyspark, which only this target adds.
+                print(f'  make -C integration_tests test-spark SERVICES="{SPARK_SERVICES}"')
+                continue
             print(f'  make -C integration_tests test SERVICES="{services_of(name)}" '
                   f'TESTS=integration_tests/{name}')
     print('OK' if ok else 'Some checks failed.')

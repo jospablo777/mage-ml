@@ -17,6 +17,8 @@ import sys
 import pytest
 from sqlalchemy import create_engine, text
 
+from integration_tests.example_project import local_example
+
 REFUSED = 'and MageML cannot keep its metadata in MySQL'
 NAMED = 'Use SQLite (the default), PostgreSQL or MariaDB'
 
@@ -113,6 +115,7 @@ def test_db_copy_refuses_it_as_the_target_and_as_the_source(tmp_path, mysql_url)
 
 def test_mariadb_holds_the_metadata_through_a_mysql_url(tmp_path, mariadb_url):
     assert mage(tmp_path, '-m', 'mage_ai.cli.launch', 'init', 'shop').returncode == 0
+    local_example(tmp_path / 'shop')
     ran = mage(tmp_path, '-m', 'mage_ai.cli.launch', 'run', 'shop', 'example_pipeline',
                url=mariadb_url)
     assert ran.returncode == 0, ran.stdout[-2000:] + ran.stderr[-3000:]
@@ -129,6 +132,7 @@ def test_mariadb_holds_the_metadata_through_a_mysql_url(tmp_path, mariadb_url):
 
 def test_db_copy_into_mariadb_and_back(tmp_path, mariadb_url):
     assert mage(tmp_path, '-m', 'mage_ai.cli.launch', 'init', 'shop').returncode == 0
+    local_example(tmp_path / 'shop')
     sqlite = f'sqlite:///{tmp_path}/source.db'
     ran = mage(tmp_path, '-m', 'mage_ai.cli.launch', 'run', 'shop', 'example_pipeline',
                url=sqlite)
@@ -204,6 +208,7 @@ def test_a_server_off_utc_gives_runs_utc_created_at(tmp_path, mariadb_settings, 
         cursor.execute("SET GLOBAL time_zone = '-06:00'")
     try:
         assert mage(tmp_path, '-m', 'mage_ai.cli.launch', 'init', 'shop').returncode == 0
+        local_example(tmp_path / 'shop')
         ran = mage(tmp_path, '-m', 'mage_ai.cli.launch', 'run', 'shop', 'example_pipeline',
                    url=mariadb_url)
         assert ran.returncode == 0, ran.stderr[-3000:]
