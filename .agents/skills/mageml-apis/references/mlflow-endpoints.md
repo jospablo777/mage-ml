@@ -1,8 +1,8 @@
-# Every MLflow 3.17.0 server endpoint
+# Every MLflow 3.19.0 server endpoint
 
 From the server's own route tables (Flask and FastAPI) for the version MageML pins
-(`mlflow-skinny` 3.17.0; the `mlflow` service of `integration_tests/compose.yaml`).
-232 routes; each was called on that server by
+(`mlflow-skinny` 3.19.0; the `mlflow` service of `integration_tests/compose.yaml`).
+271 routes; each was called on that server by
 `integration_tests/mlflow/test_mlflow_endpoints.py`. The UI's `/ajax-api/` copies of
 the `/api/` routes are left out. Recipes for the ones pipelines use:
 [mlflow.md](mlflow.md).
@@ -112,7 +112,7 @@ the `/api/` routes are left out. Recipes for the ones pipelines use:
 | PATCH | `/api/2.0/mlflow/webhooks/{webhook_id}` |
 | POST | `/api/2.0/mlflow/webhooks/{webhook_id}/test` |
 
-## Datasets (13)
+## Datasets (14)
 
 | Method | Path |
 | --- | --- |
@@ -127,6 +127,7 @@ the `/api/` routes are left out. Recipes for the ones pipelines use:
 | GET | `/api/3.0/mlflow/datasets/{dataset_id}/records` |
 | POST | `/api/3.0/mlflow/datasets/{dataset_id}/records` |
 | POST | `/api/3.0/mlflow/datasets/{dataset_id}/remove-experiments` |
+| DELETE | `/api/3.0/mlflow/datasets/{dataset_id}/tags` |
 | PATCH | `/api/3.0/mlflow/datasets/{dataset_id}/tags` |
 | DELETE | `/api/3.0/mlflow/datasets/{dataset_id}/tags/{key}` |
 
@@ -161,11 +162,15 @@ the `/api/` routes are left out. Recipes for the ones pipelines use:
 | DELETE | `/api/3.0/mlflow/traces/{trace_id}/tags` |
 | PATCH | `/api/3.0/mlflow/traces/{trace_id}/tags` |
 
-## GenAI evaluation (34)
+## GenAI evaluation (39)
 
 | Method | Path |
 | --- | --- |
 | POST | `/api/3.0/mlflow/issues` |
+| POST | `/api/3.0/mlflow/issues/detect` |
+| GET | `/api/3.0/mlflow/issues/detection-runs/{run_id}` |
+| POST | `/api/3.0/mlflow/issues/detection-runs/{run_id}/cancel` |
+| POST | `/api/3.0/mlflow/issues/merge-webhook` |
 | POST | `/api/3.0/mlflow/issues/search` |
 | GET | `/api/3.0/mlflow/issues/{issue_id}` |
 | PATCH | `/api/3.0/mlflow/issues/{issue_id}` |
@@ -198,6 +203,7 @@ the `/api/` routes are left out. Recipes for the ones pipelines use:
 | PUT | `/api/3.0/mlflow/scorers/online-config` |
 | GET | `/api/3.0/mlflow/scorers/online-configs` |
 | POST | `/api/3.0/mlflow/scorers/register` |
+| POST | `/api/3.0/mlflow/scorers/update-tags` |
 | GET | `/api/3.0/mlflow/scorers/versions` |
 
 ## MCP servers (23)
@@ -227,6 +233,44 @@ the `/api/` routes are left out. Recipes for the ones pipelines use:
 | PATCH | `/api/3.0/mlflow/mcp-servers/{name}/versions/{version}` |
 | POST | `/api/3.0/mlflow/mcp-servers/{name}/versions/{version}/tags` |
 | DELETE | `/api/3.0/mlflow/mcp-servers/{name}/versions/{version}/tags/{key}` |
+
+## Skills registry (33)
+
+| Method | Path |
+| --- | --- |
+| GET | `/api/3.0/mlflow/skills` |
+| POST | `/api/3.0/mlflow/skills` |
+| DELETE | `/api/3.0/mlflow/skills/@{organization}/{name}` |
+| GET | `/api/3.0/mlflow/skills/@{organization}/{name}` |
+| PATCH | `/api/3.0/mlflow/skills/@{organization}/{name}` |
+| POST | `/api/3.0/mlflow/skills/@{organization}/{name}/aliases` |
+| DELETE | `/api/3.0/mlflow/skills/@{organization}/{name}/aliases/{alias}` |
+| GET | `/api/3.0/mlflow/skills/@{organization}/{name}/aliases/{alias}` |
+| POST | `/api/3.0/mlflow/skills/@{organization}/{name}/tags` |
+| DELETE | `/api/3.0/mlflow/skills/@{organization}/{name}/tags/{key}` |
+| GET | `/api/3.0/mlflow/skills/@{organization}/{name}/versions` |
+| POST | `/api/3.0/mlflow/skills/@{organization}/{name}/versions` |
+| DELETE | `/api/3.0/mlflow/skills/@{organization}/{name}/versions/{version}` |
+| GET | `/api/3.0/mlflow/skills/@{organization}/{name}/versions/{version}` |
+| PATCH | `/api/3.0/mlflow/skills/@{organization}/{name}/versions/{version}` |
+| POST | `/api/3.0/mlflow/skills/@{organization}/{name}/versions/{version}/tags` |
+| DELETE | `/api/3.0/mlflow/skills/@{organization}/{name}/versions/{version}/tags/{key}` |
+| POST | `/api/3.0/mlflow/skills/bulk-register` |
+| DELETE | `/api/3.0/mlflow/skills/{name}` |
+| GET | `/api/3.0/mlflow/skills/{name}` |
+| PATCH | `/api/3.0/mlflow/skills/{name}` |
+| POST | `/api/3.0/mlflow/skills/{name}/aliases` |
+| DELETE | `/api/3.0/mlflow/skills/{name}/aliases/{alias}` |
+| GET | `/api/3.0/mlflow/skills/{name}/aliases/{alias}` |
+| POST | `/api/3.0/mlflow/skills/{name}/tags` |
+| DELETE | `/api/3.0/mlflow/skills/{name}/tags/{key}` |
+| GET | `/api/3.0/mlflow/skills/{name}/versions` |
+| POST | `/api/3.0/mlflow/skills/{name}/versions` |
+| DELETE | `/api/3.0/mlflow/skills/{name}/versions/{version}` |
+| GET | `/api/3.0/mlflow/skills/{name}/versions/{version}` |
+| PATCH | `/api/3.0/mlflow/skills/{name}/versions/{version}` |
+| POST | `/api/3.0/mlflow/skills/{name}/versions/{version}/tags` |
+| DELETE | `/api/3.0/mlflow/skills/{name}/versions/{version}/tags/{key}` |
 
 ## Workspaces (5)
 

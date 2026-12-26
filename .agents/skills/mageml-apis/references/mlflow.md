@@ -1,6 +1,6 @@
 # MLflow tracking server
 
-Checked against MLflow 3.17.0, the version MageML pins (`mage-ml[mlflow]`, `mlflow-skinny`).
+Checked against MLflow 3.19.0, the version MageML pins (`mage-ml[mlflow]`, `mlflow-skinny`).
 Every endpoint of that server: [mlflow-endpoints.md](mlflow-endpoints.md).
 
 ## Which client
@@ -133,7 +133,7 @@ In the triggered pipeline's blocks: `kwargs['entity']` (`model_version`), `kwarg
 prompts.
 
 - **Entities and actions are upper case** (`MODEL_VERSION`, `CREATED`); lower case makes
-  MLflow 3.17 answer 500.
+  MLflow 3.19 answer 500.
 - **Only `https` URLs and public addresses by default.** For a MageML server on a private
   network or plain `http`, set `MLFLOW_WEBHOOK_ALLOW_PRIVATE_IPS=true` and
   `MLFLOW_WEBHOOK_ALLOWED_SCHEMES=http,https` on the MLflow server.
@@ -151,7 +151,7 @@ prompts.
   an event lost after that is lost. A scheduled pipeline that compares the alias with the
   last scored version catches what a webhook missed.
 
-## Quirks of MLflow 3.17.0
+## Quirks of MLflow 3.19.0
 
 Found by calling every endpoint (`integration_tests/mlflow/test_mlflow_endpoints.py`):
 
@@ -163,5 +163,5 @@ Found by calling every endpoint (`integration_tests/mlflow/test_mlflow_endpoints
 | `/get-artifact`, `/model-versions/get-artifact` without `path` | 400 HTML page, not JSON |
 | `GET get-online-trace-details`, `GET unified-traces` | Empty 404 (Databricks only) |
 | `POST /api/2.0mlflow/experiments/search-datasets` | Registered without the `/`, as a not-implemented stub; the UI's `/ajax-api/2.0/mlflow/experiments/search-datasets` works. Evaluation datasets: `POST /api/3.0/mlflow/datasets/search` |
-| `workspaces` routes | 503 unless the server enables workspaces |
+| `workspaces` routes | 400 `FEATURE_DISABLED` unless the server enables workspaces (503 before 3.19) |
 | `GET mlflow-artifacts/presigned/...` | 501 unless the artifact store is in a cloud |

@@ -93,8 +93,6 @@ idna==3.21
     #   anyio
     #   requests
     #   yarl
-importlib-metadata==9.1.0
-    # via mlflow-skinny
 itsdangerous==2.2.0
     # via flask
 jinja2==3.1.6
@@ -113,11 +111,11 @@ markupsafe==3.0.4
     #   werkzeug
 matplotlib==3.11.2
     # via mlflow
-mlflow==3.17.0
+mlflow==3.19.0
     # via -r integration_tests/services/mlflow/requirements.txt
-mlflow-skinny==3.17.0
+mlflow-skinny==3.19.0
     # via mlflow
-mlflow-tracing==3.17.0
+mlflow-tracing==3.19.0
     # via mlflow
 multidict==7.2.1
     # via
@@ -181,7 +179,7 @@ protobuf==7.36.2
     #   opentelemetry-proto
 psycopg2-binary==2.9.11
     # via -r integration_tests/services/mlflow/requirements.txt
-pyarrow==25.0.1
+pyarrow==26.0.0
     # via
     #   -r integration_tests/services/mlflow/requirements.txt
     #   mlflow
@@ -206,6 +204,8 @@ python-dateutil==2.9.0.post0
     #   matplotlib
     #   pandas
 python-dotenv==1.2.4
+    # via mlflow-skinny
+python-multipart==0.0.37
     # via mlflow-skinny
 pywin32==312 ; sys_platform == 'win32'
     # via docker
@@ -286,5 +286,3 @@ werkzeug==3.1.9
     #   flask-cors
 yarl==1.25.1
     # via aiohttp
-zipp==4.1.2
-    # via importlib-metadata

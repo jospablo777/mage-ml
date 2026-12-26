@@ -17,7 +17,7 @@ import requests
 ENDPOINTS = Path(__file__).resolve().parents[2] / '.agents' / 'skills' / 'mageml-apis' \
     / 'references' / 'mlflow-endpoints.md'
 
-# What MLflow 3.17.0 answers to a call with placeholder ids and an empty body, where that is
+# What MLflow 3.19.0 answers to a call with placeholder ids and an empty body, where that is
 # not its usual JSON error; references/mlflow.md lists them.
 QUIRKS = {
     ('POST', '/api/2.0/mlflow/traces'): 500,              # int('') on an empty body
@@ -30,7 +30,7 @@ QUIRKS = {
     ('GET', '/model-versions/get-artifact'): 400,
 }
 OFF_HERE = {
-    'workspaces': 503,                  # MLFLOW_ENABLE_WORKSPACES is off
+    'workspaces': 400,                  # MLFLOW_ENABLE_WORKSPACES is off
     '/mlflow-artifacts/presigned/': 501,   # needs a cloud artifact store
 }
 
