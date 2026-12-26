@@ -259,6 +259,13 @@ class PublishWorkflowTest(unittest.TestCase):
             for result in ('failure', 'cancelled'):
                 self.assertIn(f"!contains(needs.*.result, '{result}')", condition, name)
 
+    def test_every_wheel_is_there_before_qualifying_and_publishing(self):
+        _, workflow = self.workflow('release.yml')
+        for name in ('qualify', 'publish'):
+            commands = [str(step.get('run', '')) for step in workflow['jobs'][name]['steps']]
+            check = next(i for i, c in enumerate(commands) if 'complete_wheels.py' in c)
+            self.assertTrue(all('release-wheels' not in c for c in commands[:check]), name)
+
     def test_the_release_neither_restores_nor_saves_a_cache(self):
         """A cache saved under a release tag serves no later run, and a release built from a
         restored cache ships what the cache held (I-820)."""
