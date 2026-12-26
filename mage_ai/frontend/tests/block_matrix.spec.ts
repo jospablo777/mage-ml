@@ -21,7 +21,7 @@ const FIRST_RUN_MS = 60000;
 
 type Case = {
   name: string;
-  block: { content: string; language?: string; type: string; configuration?: object };
+  block: { content: string; language?: string; type: string; configuration?: Record<string, unknown> };
   // What shows on the page once the block ran.
   shows: (page) => Promise<void>;
 };
