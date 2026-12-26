@@ -103,7 +103,8 @@ import pandas as pd
 
 data = os.environ.get('MAGE_DATA_DIR') or os.path.expanduser('~/.mage_data')
 files = glob.glob(f'{data}/**/.quarantine/**/*.parquet', recursive=True, include_hidden=True)
-moved = pd.read_parquet(max(files, key=os.path.getmtime))
+# One small file: no threads, which can abort a script that ends right after a read.
+moved = pd.read_parquet(max(files, key=os.path.getmtime), use_threads=False)
 print(moved[['order_id', 'amount', 'email', '_broken_rules']].to_string(index=False))
 ```
 
