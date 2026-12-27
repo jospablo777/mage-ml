@@ -11,6 +11,7 @@ changed files touch.
 Exit 1 when a check fails; the folders it names are advice (run them before pushing).
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -29,6 +30,10 @@ FAST_TESTS = [
     'mage_ai/tests/data_integrations/test_singer_runtime.py::ConnectorExtrasTest',
 ]
 FRONTEND_TEST = 'mage_ai/tests/server/test_frontend_builds.py'
+# The unit suite skips it outside CI, since it runs pipelines (about 20 seconds).
+EXAMPLES_TEST = ('mage_ai/tests/cli/test_cli_reference.py::CliReferenceTest::'
+                 'test_the_runnable_examples_run')
+CLI_PATHS = ('mage_ai/cli/', 'rust/mageml_cli/')
 
 SPARK_SERVICES = 'spark kafka minio iceberg-rest'
 
@@ -80,9 +85,9 @@ def changed(base: str) -> list:
     return sorted(set(output) | set(staged))
 
 
-def run(title: str, command: list) -> bool:
+def run(title: str, command: list, **variables: str) -> bool:
     print(f'== {title}', flush=True)
-    done = subprocess.run(command, cwd=ROOT)
+    done = subprocess.run(command, cwd=ROOT, env=dict(os.environ, **variables))
     if done.returncode:
         print(f'FAILED: {title}', flush=True)
     return done.returncode == 0
@@ -126,6 +131,10 @@ def main(argv=None) -> int:
     ok &= run('generated files, pins and locks',
               [sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider',
                '-p', 'no:warnings', *tests])
+    if any(p.startswith(CLI_PATHS) for p in paths):
+        ok &= run('the CLI examples run',
+                  [sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider',
+                   '-p', 'no:warnings', EXAMPLES_TEST], MAGE_TEST_CLI_EXAMPLES='1')
     names = folders(paths)
     if names:
         print('Integration tests the changes touch (run before pushing; SERVICES left empty '

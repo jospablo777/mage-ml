@@ -2,6 +2,7 @@
 import importlib.util
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location(
     'prepush', Path(__file__).resolve().parents[2] / 'scripts' / 'dev' / 'prepush.py',
@@ -56,3 +57,21 @@ class FoldersTest(unittest.TestCase):
         for path, expected in cases.items():
             with self.subTest(path=path):
                 self.assertEqual(prepush.folders([path]), expected)
+
+
+class ExamplesTest(unittest.TestCase):
+    def test_a_cli_change_runs_the_cli_examples(self):
+        # The unit suite skips them outside CI: an example that failed was seen after a push.
+        for path, expected in (('mage_ai/cli/examples.yaml', True),
+                               ('rust/mageml_cli/src/args.rs', True),
+                               ('mage_ai/io/postgres.py', False)):
+            with self.subTest(path=path), \
+                    mock.patch.object(prepush, 'changed', return_value=[path]), \
+                    mock.patch.object(prepush, 'published_unchanged', return_value=True), \
+                    mock.patch.object(prepush, 'run', return_value=True) as run:
+                self.assertEqual(prepush.main([]), 0)
+                ran = [call for call in run.call_args_list
+                       if prepush.EXAMPLES_TEST in call.args[1]]
+                self.assertEqual(bool(ran), expected)
+                if ran:
+                    self.assertEqual(ran[0].kwargs, {'MAGE_TEST_CLI_EXAMPLES': '1'})

@@ -78,10 +78,18 @@ class CliReferenceTest(unittest.TestCase):
             for example in items:
                 if not example.get('runs'):
                     continue
-                done = subprocess.run(mage + example['run'].split()[1:], cwd=work, env=env,
-                                      capture_output=True, text=True, timeout=600)
-                self.assertEqual(done.returncode, 0,
-                                 f'{example["run"]}: {done.stdout[-2000:]}{done.stderr[-2000:]}')
+                folder = work
+                for step in example['run'].split(' && '):
+                    program, *arguments = step.split()
+                    if program == 'cd':
+                        folder = os.path.join(folder, *arguments)
+                        continue
+                    self.assertEqual(program, 'mage', example['run'])
+                    done = subprocess.run(mage + arguments, cwd=folder, env=env,
+                                          capture_output=True, text=True, timeout=600)
+                    self.assertEqual(
+                        done.returncode, 0,
+                        f'{step}: {done.stdout[-2000:]}{done.stderr[-2000:]}')
 
 
 class ArgumentNameTest(unittest.TestCase):
