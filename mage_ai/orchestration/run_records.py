@@ -1139,16 +1139,14 @@ def _absolute_database_url(url: str) -> str:
     return url
 
 
-def _variables_base(pipeline) -> str:
-    """MAGE_DATA_DIR for a copy of the project to share this project's variables."""
-    variables_dir = os.path.realpath(pipeline.variable_manager.variables_dir)
-    repo_name = os.path.basename(os.path.realpath(pipeline.repo_path))
-    if os.path.basename(variables_dir) != repo_name or variables_dir.startswith(('s3', 'gs')):
+def _shared_variables(pipeline) -> str:
+    """The project's data folder, for a copy of the project to share."""
+    variables_dir = pipeline.variable_manager.variables_dir
+    if variables_dir.startswith(('s3', 'gs')):
         raise RunRecordError(
-            'Reproducing a run needs the variables in a local folder named like the project '
-            f'({variables_dir}).'
+            f'Reproducing a run needs the variables in a local folder ({variables_dir}).'
         )
-    return os.path.dirname(variables_dir)
+    return os.path.realpath(variables_dir)
 
 
 def _replaced_outputs_by_digest(pipeline, original, reproduced, blocks: List) -> List:
@@ -1200,9 +1198,10 @@ def reproduce(pipeline, original, log=print, keep: bool = False) -> Dict[str, An
     from mage_ai.orchestration.db import db_connection_url
     from mage_ai.orchestration.db.models.schedules import PipelineRun
     from mage_ai.orchestration.fusion_verify import compare_runs
+    from mage_ai.settings.data_folder import PROJECT_DATA_DIR
 
     recorded = manifest(pipeline, original.id)
-    base = _variables_base(pipeline)
+    variables = _shared_variables(pipeline)
     current = environment(pipeline)
     recorded_environment = environment_document(pipeline, recorded['environment']['digest'])
     environment_changes = _changes(
@@ -1225,7 +1224,7 @@ def reproduce(pipeline, original, log=print, keep: bool = False) -> Dict[str, An
         ]
         env = {
             **os.environ,
-            'MAGE_DATA_DIR': base,
+            PROJECT_DATA_DIR: variables,
             'MAGE_DATABASE_CONNECTION_URL': _absolute_database_url(db_connection_url),
             'PYTHONUNBUFFERED': '1',
         }

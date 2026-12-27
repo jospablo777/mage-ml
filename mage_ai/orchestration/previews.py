@@ -38,6 +38,7 @@ from mage_ai.data_preparation.models.constants import (
     BlockType,
 )
 from mage_ai.orchestration import preview_tables, run_records
+from mage_ai.settings.repo import in_project_folder
 from mage_ai.shared.utils import clean_name
 
 PARTITION_PREFIX = 'previews'
@@ -470,14 +471,15 @@ def _run_candidates(pipeline, preview: Dict[str, Any], rows: List[Dict[str, Any]
                       ignore_errors=True)
         log(f'Running {block.uuid}: {row["reason"]}')
         try:
-            block.execute_sync(
-                execution_partition=part,
-                global_vars=dict(variables),
-                run_all_blocks=True,
-                update_status=False,
-                analyze_outputs=False,
-                verify_output=False,
-            )
+            with in_project_folder(pipeline.repo_path):
+                block.execute_sync(
+                    execution_partition=part,
+                    global_vars=dict(variables),
+                    run_all_blocks=True,
+                    update_status=False,
+                    analyze_outputs=False,
+                    verify_output=False,
+                )
         except Exception as error:
             text = ''.join(traceback.format_exception(error))
             row.update(status='failed', error=error_line(text) or str(error))
@@ -597,9 +599,6 @@ def main(argv: List[str]) -> int:
 
     repo_path, pipeline_uuid, preview_id = argv
     set_repo_path(repo_path)
-    if repo_path not in sys.path:
-        sys.path.insert(0, repo_path)
-        sys.path.insert(0, os.path.dirname(repo_path))
     from mage_ai.orchestration.db import db_connection
 
     db_connection.start_session()

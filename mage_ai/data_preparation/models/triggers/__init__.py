@@ -11,6 +11,7 @@ import yaml
 
 from mage_ai.data_preparation.models.constants import PIPELINES_FOLDER
 from mage_ai.settings.repo import get_repo_path
+from mage_ai.shared import yaml_edit
 from mage_ai.shared.config import BaseConfig
 from mage_ai.shared.constants import VALID_ENVS
 from mage_ai.shared.croniter import croniter
@@ -477,6 +478,64 @@ def trigger_file_problems(pipeline_uuid: str, repo_path: str = None) -> List:
     return list((triggers_cache.get(path) or {}).get('problems') or [])
 
 
+# What MageML keeps about a trigger, not what a person decides: it lives in the database, and
+# a file has it only when a person or an earlier version wrote it there.
+STATE = ('last_enabled_at', 'token')
+# Fixed by the folder the file is in.
+IMPLIED = ('pipeline_uuid',)
+
+
+def _comparable(value):
+    """A date and time in UTC, a name of an enum as text: as the file and the database may
+    differ in how they hold the same value."""
+    if isinstance(value, datetime):
+        value = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    return value.value if isinstance(value, StrEnum) else value
+
+
+def _update_entry(entry: Dict, trigger: Trigger, pipeline_uuid: str) -> None:
+    """The trigger's values in the entry of the file, and nothing else in it: a value that is
+    the same keeps how it is written, and one that is empty is not added."""
+    try:
+        current = check_trigger(Trigger.load(config=dict(
+            copy.deepcopy(entry), pipeline_uuid=pipeline_uuid))).to_dict()
+    except Exception:
+        current = entry
+    for key, value in trigger.to_dict().items():
+        value = _comparable(value)
+        if key in entry and _comparable(current.get(key)) == value:
+            continue
+        if key not in entry and (key in (*STATE, *IMPLIED) or value in (None, '', [], {})):
+            continue
+        if value is None:
+            del entry[key]
+        else:
+            entry[key] = value.replace(tzinfo=None) if isinstance(value, datetime) else value
+
+
+def _new_entry(trigger: Trigger) -> Dict:
+    values = trigger.to_dict()
+    order = ('name', 'description', 'schedule_type', 'schedule_interval', 'start_time', 'status',
+             'settings', 'variables', 'sla', 'envs')
+    return {key: values[key] for key in order if values[key] not in (None, '', [], {})}
+
+
+def _change_triggers_file(pipeline_uuid: str, change) -> List[Dict]:
+    """Applies change to the list of entries of the pipeline's triggers.yaml and writes the
+    lines that differ: the comments and the order of the file are a person's (F-38)."""
+    content = load_triggers_file_content(pipeline_uuid) or ''
+    data = yaml.safe_load(content)
+    if not isinstance(data, dict):
+        data = {}
+    data['triggers'] = list(data.get('triggers') or [])
+    change(data['triggers'])
+    rewritten = yaml_edit.rewrite(content, data)
+    if rewritten != content:
+        safe_write(get_triggers_file_path(pipeline_uuid), rewritten)
+    return data['triggers']
+
+
 def add_or_update_trigger_for_pipeline_and_persist(
     trigger: Trigger,
     pipeline_uuid: str,
@@ -484,71 +543,56 @@ def add_or_update_trigger_for_pipeline_and_persist(
     old_trigger_name: str = None,
 ) -> Dict:
     """
-    Writes the trigger into the pipeline's triggers.yaml, in the place of its entry, and
-    leaves the other entries as they are. The file was rebuilt from a dict by name, which
-    merged two entries of one name into the last: the scheduler's own write-back of
-    last_enabled_at turned a duplicate it refused into a trigger it then ran (L-273). A
-    name the file has more than once is not written: which entry is meant is not known.
+    Writes the trigger into its entry of the pipeline's triggers.yaml, and leaves the other
+    entries as they are. A name the file has more than once is not written: which entry is
+    meant is not known (L-273).
     """
-    yaml_config = load_triggers_file_data(pipeline_uuid)
-    if not isinstance(yaml_config, dict):
-        yaml_config = {}
-    configs = list(yaml_config.get('triggers') or [])
-
-    # The Trigger class has an "envs" attribute that the PipelineSchedule class does not
-    # have: an existing entry keeps its envs.
     trigger_name = trigger.name if old_trigger_name is None else old_trigger_name
-    matches = [
-        index for index, config in enumerate(configs)
-        if isinstance(config, dict) and config.get('name') == trigger_name
-    ]
+    configs = load_triggers_file_data(pipeline_uuid)
+    configs = (configs.get('triggers') if isinstance(configs, dict) else None) or []
+    matches = [index for index, config in enumerate(configs)
+               if isinstance(config, dict) and config.get('name') == trigger_name]
     if len(matches) > 1:
         raise TriggerError(
             f'Trigger {trigger_name!r} of pipeline {pipeline_uuid!r} is defined '
             f'{len(matches)} times in triggers.yaml: it is not written there.')
-    if matches:
-        trigger.envs = configs[matches[0]].get('envs', [])
-        configs[matches[0]] = trigger.to_dict()
-    elif update_only_if_exists:
+    if not matches and update_only_if_exists:
         return None
-    else:
-        configs.append(trigger.to_dict())
 
-    yaml_config['triggers'] = configs
-    content = yaml.safe_dump(yaml_config)
-    trigger_file_path = get_triggers_file_path(pipeline_uuid)
-    safe_write(trigger_file_path, content)
+    def change(entries):
+        if matches:
+            # The Trigger class has an "envs" attribute that the PipelineSchedule class does
+            # not have: an existing entry keeps its envs.
+            trigger.envs = entries[matches[0]].get('envs') or []
+            _update_entry(entries[matches[0]], trigger, pipeline_uuid)
+        else:
+            entries.append(_new_entry(trigger))
 
-    return index_by(lambda config: config.get('name'), configs)
+    return index_by(lambda config: config.get('name'), _change_triggers_file(pipeline_uuid, change))
 
 
-def update_triggers_for_pipeline_and_persist(
-    trigger_configs: List[Dict],
-    pipeline_uuid: str,
-) -> Dict:
-    """
-    Used to update all of a pipeline's triggers saved in code at once.
-    Overwrites triggers in triggers.yaml config with updated triggers
-    passed as first argument.
-    """
-    yaml_config = dict(triggers=trigger_configs)
-    content = yaml.safe_dump(yaml_config)
-    trigger_file_path = get_triggers_file_path(pipeline_uuid)
-    safe_write(trigger_file_path, content)
+def update_trigger_statuses(statuses: Dict[str, str], pipeline_uuid: str) -> None:
+    """The status of triggers in the pipeline's triggers.yaml, by name."""
+    def change(entries):
+        for entry in entries:
+            if isinstance(entry, dict) and entry.get('name') in statuses:
+                entry['status'] = str(_comparable(statuses[entry['name']]))
 
-    return trigger_configs
+    if load_triggers_file_content(pipeline_uuid):
+        _change_triggers_file(pipeline_uuid, change)
 
 
 def remove_trigger(
     name: str,
     pipeline_uuid: str,
 ) -> Dict:
-    trigger_configs_by_name = get_trigger_configs_by_name(pipeline_uuid)
-    deleted_trigger = trigger_configs_by_name.pop(name, None)
-    if deleted_trigger is not None:
-        update_triggers_for_pipeline_and_persist(
-            list(trigger_configs_by_name.values()),
-            pipeline_uuid,
-        )
+    removed = []
 
-    return deleted_trigger
+    def change(entries):
+        for entry in [e for e in entries if isinstance(e, dict) and e.get('name') == name]:
+            entries.remove(entry)
+            removed.append(entry)
+
+    if load_triggers_file_content(pipeline_uuid):
+        _change_triggers_file(pipeline_uuid, change)
+    return removed[-1] if removed else None

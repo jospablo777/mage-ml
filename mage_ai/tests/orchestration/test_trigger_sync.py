@@ -106,7 +106,7 @@ class TriggerSyncTest(DBTestCase):
         self.assertEqual([s.name for s in self.schedules(pipeline)], ['t'])
 
     def test_a_file_the_scheduler_cannot_write_still_syncs(self):
-        """L-251: the sync writes last_enabled_at back into triggers.yaml. A file it cannot
+        """L-251: the sync wrote last_enabled_at back into triggers.yaml. A file it could not
         write (git-sync, a ConfigMap, an image) failed the batch: no trigger of any pipeline
         reached the database. And each start gave a new last_enabled_at, so a run due
         before the start was skipped as an initial run."""
@@ -118,11 +118,10 @@ class TriggerSyncTest(DBTestCase):
         self.addCleanup(os.chmod, folder, 0o755)
         self.addCleanup(os.chmod, path, 0o644)
 
-        logged = self.sync(pipeline)
+        self.sync(pipeline)
         [schedule] = self.schedules(pipeline)
         self.assertEqual(schedule.status, ScheduleStatus.ACTIVE)
         self.assertIsNotNone(schedule.last_enabled_at)
-        self.assertIn('last_enabled_at is kept in the database only', logged)
 
         enabled = schedule.last_enabled_at
         triggers_cache.clear()  # a restart
@@ -346,21 +345,47 @@ class TriggerSyncTest(DBTestCase):
             self.assertEqual((schedule.status, schedule.in_code),
                              (ScheduleStatus.ACTIVE, in_code), schedule.name)
 
-    def test_the_sync_writing_last_enabled_at_keeps_duplicate_entries(self):
-        """L-273: the sync's write-back of last_enabled_at rebuilt triggers.yaml from a dict
-        by name, which merged two entries of one name into one: the next read synced the
-        duplicate the sync had refused, and it ran."""
-        import yaml
-
+    def test_the_sync_leaves_the_file_as_a_person_wrote_it(self):
+        """The sync wrote last_enabled_at into triggers.yaml by dumping it again: the comments
+        and the order went, a token came (F-38), and two entries of one name became one
+        (L-273)."""
         pipeline = self.pipeline()
-        path = self.write(pipeline, f"triggers:\n- name: keep\n{HOURLY}- name: dup\n{HOURLY}"
+        path = self.write(pipeline, f"# Ours.\ntriggers:\n- name: keep  # hourly\n{HOURLY}"
+                                    f"- name: dup\n{HOURLY}"
                                     f"- name: dup\n{HOURLY.replace('0 * * * *', '30 * * * *')}")
+        with open(path) as file:
+            before = file.read()
         self.sync(pipeline)
-        triggers_cache.clear()  # the next read, after the write-back
+        triggers_cache.clear()
         self.sync(pipeline)
 
         self.assertEqual(sorted(s.name for s in self.schedules(pipeline)), ['keep'])
         with open(path) as file:
-            entries = yaml.safe_load(file)['triggers']
-        self.assertEqual([e['name'] for e in entries], ['keep', 'dup', 'dup'])
-        self.assertIsNotNone(entries[0]['last_enabled_at'])
+            self.assertEqual(file.read(), before)
+
+    def test_since_when_a_trigger_is_on(self):
+        """The database keeps the time; one in the file counts when it is newer."""
+        pipeline = self.pipeline()
+        off = HOURLY.replace('active', 'inactive')
+
+        def enabled(text):
+            self.write(pipeline, f'triggers:\n- name: t\n{text}')
+            triggers_cache.clear()
+            self.sync(pipeline)
+            [schedule] = self.schedules(pipeline)
+            schedule.refresh()
+            found = schedule.last_enabled_at
+            return found if found is None or found.tzinfo else found.replace(tzinfo=timezone.utc)
+
+        old = '  last_enabled_at: 2024-01-01 00:00:00\n'
+        self.assertIsNone(enabled(off))
+        start = datetime.now(timezone.utc)
+        first = enabled(HOURLY)
+        self.assertGreaterEqual(first, start)
+        self.assertEqual(enabled(HOURLY + old), first)
+        # Off and on again by hand, with the old time still there: on since now.
+        enabled(off + old)
+        self.assertGreater(enabled(HOURLY + old), first)
+        later = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)
+        self.assertEqual(
+            enabled(HOURLY + f'  last_enabled_at: {later:%Y-%m-%d %H:%M:%S}\n'), later)

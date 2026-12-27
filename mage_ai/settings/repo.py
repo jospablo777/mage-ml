@@ -1,16 +1,25 @@
 import logging
 import os
-import sys
+import shutil
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Dict, Optional
 
 from jinja2 import Template
 
 from mage_ai.settings.constants import PROJECT_METADATA_FILENAME, REPO_PATH_ENV_VAR
+from mage_ai.settings.data_folder import (
+    OWNER,
+    PROJECT_DATA_DIR,
+    own_data_folder,
+    owner_of,
+)
+from mage_ai.settings.mlflow_address import use_project_tracking_uri
 from mage_ai.settings.platform.constants import set_project_platform_activated_flag
 from mage_ai.settings.platform.utils import project_platform_activated
 from mage_ai.settings.utils import base_repo_dirname, base_repo_path
 from mage_ai.shared.environments import is_test
+from mage_ai.shared.import_path import add_project_to_sys_path
 from mage_ai.shared.yaml import load_yaml
 
 logger = logging.getLogger(__name__)
@@ -113,19 +122,6 @@ def get_repo_path(
         return None
 
 
-def add_project_to_sys_path(repo_path: str) -> None:
-    """
-    Makes the project's code importable: as `<project>.utils...` (the project's parent)
-    and as `utils...` (the project folder), the way the notebook kernel (which starts in
-    the project folder) and exported services already import it. Both go last on the
-    path, so an installed package keeps its name: a project folder called transformers/
-    does not hide the installed transformers package.
-    """
-    for path in (os.path.dirname(repo_path), repo_path):
-        if path and path not in sys.path:
-            sys.path.append(path)
-
-
 def set_repo_path(repo_path: str) -> None:
     # One project, one path: opened through a symbolic link, the project kept its runs under
     # the link's name, apart from the runs of its real folder (L-048).
@@ -135,6 +131,7 @@ def set_repo_path(repo_path: str) -> None:
         adopt_linked_data_folder(given, repo_path)
     os.environ[REPO_PATH_ENV_VAR] = repo_path
     add_project_to_sys_path(repo_path)
+    use_project_tracking_uri(repo_path)
     set_project_platform_activated_flag()
 
 
@@ -181,6 +178,27 @@ def get_metadata_path(
     return os.path.join(repo_path, PROJECT_METADATA_FILENAME)
 
 
+@contextmanager
+def in_project_folder(project: Optional[str] = None):
+    """
+    Runs its body, or the function it decorates, in the project's folder, where the relative
+    paths of a block start (docs/design/blocks/data-loader.mdx). A job starts where the server
+    did: with `mage start demo`, and in the Docker image, that is the folder above the project.
+    """
+    project = project or get_repo_path()
+    try:
+        started_in = os.getcwd()
+    except FileNotFoundError:
+        started_in = None
+    if project and os.path.isdir(project):
+        os.chdir(project)
+    try:
+        yield
+    finally:
+        if started_in and os.path.isdir(started_in):
+            os.chdir(started_in)
+
+
 def get_variables_dir(
     repo_path: Optional[str] = None,
     repo_config: Optional[Dict] = None,
@@ -190,6 +208,7 @@ def get_variables_dir(
     Fetches the variables directory for the project.
 
     Priority:
+        0. MAGE_PROJECT_DATA_DIR, the exact folder, for the project that is open
         1. os.getenv(MAGE_DATA_DIR_ENV_VAR)
         2. 'variables_dir' from repo_config argument
         3. 'variables_dir' from project's metadata.yaml file
@@ -206,13 +225,22 @@ def get_variables_dir(
     """
     if repo_path is None:
         repo_path = get_repo_path(root_project=root_project)
+    exact = os.getenv(PROJECT_DATA_DIR)
+    if exact and os.path.realpath(repo_path) == os.path.realpath(base_repo_path()):
+        # Relative to the project, as variables_dir: blocks run there.
+        exact = os.path.join(repo_path, exact)
+        os.makedirs(exact, exist_ok=True)
+        return exact
     repo_name = get_repo_name(repo_path=repo_path, root_project=root_project)
     variables_dir = configured_variables_dir(repo_path, repo_config, root_project)
 
     if not variables_dir.startswith('s3') and not variables_dir.startswith('gs'):
         if os.path.isabs(variables_dir) and variables_dir != repo_path:
             # If the variables_dir is an absolute path and not same as repo_path
-            variables_dir = os.path.join(variables_dir, repo_name)
+            try:
+                return own_data_folder(variables_dir, repo_name, repo_path)
+            except OSError:
+                variables_dir = os.path.join(variables_dir, repo_name)
         else:
             variables_dir = os.path.abspath(
                 os.path.join(repo_path, variables_dir),
@@ -279,18 +307,19 @@ def adopt_linked_data_folder(given: str, real: str) -> None:
         return
     linked = os.path.join(root, os.path.basename(given))
     resolved = os.path.join(root, os.path.basename(real))
-    if os.path.islink(linked) or not os.path.isdir(linked):
+    if os.path.islink(linked) or not os.path.isdir(linked) or \
+            owner_of(linked) not in (None, given, real):
         return
     try:
         if os.path.isdir(resolved):
-            if os.listdir(resolved):
+            if set(os.listdir(resolved)) - {OWNER}:
                 logger.warning(
                     'Project %s is opened through the link %s. Its data is in %s; the data '
                     'kept through the link is in %s and is not shown. Move what you need '
                     'from it, then remove it.', real, given, resolved, linked,
                 )
                 return
-            os.rmdir(resolved)
+            shutil.rmtree(resolved)
         os.rename(linked, resolved)
         os.symlink(resolved, linked)
         logger.info('Project %s: its data folder %s is now %s.', real, linked, resolved)

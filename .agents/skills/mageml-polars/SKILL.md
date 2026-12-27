@@ -147,7 +147,9 @@ names the replacement: read it and apply it.
 - **Python UDFs** (`map_elements`, `map_batches` with Python code) run one thread at a time.
 - **Strings with mixed types in CSV** are read by the first rows' type; pass a `schema` or
   `infer_schema_length=None`.
-- **`pl.from_pandas`** copies object columns; read with Polars from the start when you can.
+- **A block after a SQL block gets pandas** unless its parameter says otherwise: with
+  `def transform(sales: pl.DataFrame, *args, **kwargs)` (or `pl.LazyFrame`) MageML hands it
+  over in Polars. Don't write `pl.from_pandas` for it.
 - **Nanosecond datetimes** built from Python datetimes outside the years 1677 to 2262 wrap
   around (the year 1 becomes 1754): build such columns in microseconds
   (`pl.Datetime('us')`).

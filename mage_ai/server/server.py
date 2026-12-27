@@ -93,7 +93,7 @@ from mage_ai.server.scheduler_manager import (
     scheduler_manager,
 )
 from mage_ai.server.setup import initialize_globals
-from mage_ai.server.static.files import StaticFileHandler
+from mage_ai.server.static.files import StaticFileHandler, package_files
 from mage_ai.server.subscriber import get_messages
 from mage_ai.server.terminal_server import (
     MageTermManager,
@@ -336,27 +336,27 @@ def make_app(
         (
             r'/_next/static/(.*)',
             StaticFileHandler,
-            {'path': os.path.join(template_dir, '_next', 'static')},
+            package_files(template_dir, '_next', 'static'),
         ),
         (
             r'/fonts/(.*)',
             StaticFileHandler,
-            {'path': os.path.join(template_dir, 'fonts')},
+            package_files(template_dir, 'fonts'),
         ),
         (
             r'/images/(.*)',
             StaticFileHandler,
-            {'path': os.path.join(template_dir, 'images')},
+            package_files(template_dir, 'images'),
         ),
         (
             r'/monaco-editor/(.*)',
             StaticFileHandler,
-            {'path': os.path.join(template_dir, 'monaco-editor')},
+            package_files(template_dir, 'monaco-editor'),
         ),
         (
             r'/(favicon.ico)',
             StaticFileHandler,
-            {'path': template_dir},
+            package_files(template_dir),
         ),
         (r'/websocket/', WebSocketServer),
         (r'/websocket/terminal', TerminalWebsocketServer, {'term_manager': term_manager}),

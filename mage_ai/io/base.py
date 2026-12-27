@@ -659,10 +659,6 @@ class BaseFile(BaseIO):
                 return df.to_excel
             return df.to_parquet
 
-    def __del__(self):
-        if self.verbose and self.printer.exists_previous_message:
-            print('')
-
 
 class BaseSQLDatabase(BaseIO):
     """
@@ -753,8 +749,6 @@ class BaseSQLConnection(BaseSQLDatabase):
         if '_ctx' in self.__dict__:
             self._ctx.close()
             del self._ctx
-        if self.verbose and self.printer.exists_previous_message:
-            print('')
 
     def commit(self) -> None:
         """

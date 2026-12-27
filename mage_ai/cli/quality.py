@@ -12,7 +12,7 @@ import typer
 from rich import print
 
 from mage_ai.cli.app import PROJECT_HELP, _e, app
-from mage_ai.settings.repo import add_project_to_sys_path
+from mage_ai.shared.import_path import add_project_to_sys_path
 
 
 def _contract_block(project_path: str, pipeline_uuid: str, block_uuid: str):
@@ -290,7 +290,11 @@ def release_status(
             f'{model}: {policy.alias} is version {champion.version if champion else "none"}; '
             f'approval {policy.approval}.'
         )
-        for entry in releases.release_log(project_path, model)[-10:]:
+        log = releases.release_log(project_path, model)
+        if champion is None and log:
+            # "champion is version none" reads as a decision; the registry may be another one.
+            typer.echo(releases.where_it_looked(model, policy.alias))
+        for entry in log[-10:]:
             typer.echo(
                 f'- {entry["at"]} {entry["action"]} to version {entry["version"]} '
                 f'(was {entry["previous"] or "none"}) by {entry["actor"]}'

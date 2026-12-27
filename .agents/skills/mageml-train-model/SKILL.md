@@ -24,7 +24,8 @@ the one in use (`mageml-evaluate-model`).
 
 ## Set up
 
-- `MLFLOW_TRACKING_URI` in every environment that runs the pipeline (the server, workers,
+- `mlflow: tracking_uri:` in the project's `metadata.yaml`, or `MLFLOW_TRACKING_URI` in every
+  environment that runs the pipeline (the server, workers,
   exported services). Without it, runs go to a local `mlruns` folder nobody sees.
 - MLflow's client comes with `mage-ml[mlflow]`. Frameworks MageML's environment lacks, or
   needs at another version, go in a Python worker with its own lock

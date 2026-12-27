@@ -85,6 +85,12 @@ This might look like:
 
 Project-level data is stored in the `mage_data` directory, at the same level as your project folder in the container image (`MAGE_DATA_DIR=/home/src/mage_data`). Outside the image, the default is `~/.mage_data`; set `MAGE_DATA_DIR` to change it.
 
+Each project has a folder there, named as the project's folder. When another project of the
+same name exists on the machine (two clones of one repository, for example), the second one
+gets `[project_folder]-[digest of its path]`, so their runs, triggers and outputs stay apart;
+`mage config` prints the folder in use. A project that you move keeps its folder. To share one
+between copies of a project, set `MAGE_PROJECT_DATA_DIR` to it.
+
 `mage_data` holds project-level cache data and stores the result of Block runs, which are then returned to the user via the UI. Here are the locations for various components of `mage_data`:
 
 - SQLite DB: `mage_data/[project_folder]/mage-ai.db`

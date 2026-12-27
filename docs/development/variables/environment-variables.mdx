@@ -77,6 +77,8 @@ the `MAGE_REQUESTS_BASE_PATH` and `MAGE_ROUTES_BASE_PATH` environment variables 
 |                           |                                                                                     |
 | ------------------------- | ----------------------------------------------------------------------------------- |
 | `MAGE_BASE_PATH`          | Set base path for the entire app.                                                   |
+| `MAGE_PROJECT_DATA_DIR`          | The exact folder of the project's database, runs and outputs. Without it, MageML uses `<MAGE_DATA_DIR>/<project folder>`, or `<project folder>-<digest>` when another project of that name exists. Set it to share one folder between copies of a project. | `/data/sales` |
+| `MLFLOW_TRACKING_URI`            | Where MLflow is, for blocks, the CLI and the server. It wins over `mlflow: tracking_uri:` in the project's `metadata.yaml`. [More information](/guides/pipelines/experiments#where-mlflow-is) | `http://mlflow:5000` |
 | `MAGE_REQUESTS_BASE_PATH` | Set base path for frontend requests and urls, defaults to value of `MAGE_BASE_PATH` |
 | `MAGE_ROUTES_BASE_PATH`   | Set base path for backend routes, defaults to value of `MAGE_BASE_PATH`             |
 

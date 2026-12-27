@@ -82,6 +82,7 @@ Securing a server for a team: `mageml-secure-project`.
 | What | Default | Change it with |
 | --- | --- | --- |
 | Block outputs and run logs | `~/.mage_data/<project>/` | `MAGE_DATA_DIR`, or `variables_dir` in the project's `metadata.yaml` |
+| Two projects with one folder name | the second gets `<project>-<digest>/` | `MAGE_PROJECT_DATA_DIR`, the exact folder, to share one between copies |
 | Metadata database (runs, triggers, users, secrets) | SQLite in that folder, `mage-ai.db` | `MAGE_DATABASE_CONNECTION_URL` |
 | Secrets' encryption key | that folder | (keep it with the database) |
 

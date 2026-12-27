@@ -173,6 +173,53 @@ class ConformanceTest(unittest.TestCase):
         self.assertEqual(self.value(result['outputs'][0]), {'values': [1, 2, 3, 4]})
         self.assertEqual([b['block_uuid'] for b in result['blocks']], ['start', 'grow', 'again'])
 
+    def test_a_block_declares_the_datasets_it_reads_and_writes(self):
+        export = self.block('export', '''
+            from mage_ai.lineage import declare_output
+
+            @data_loader
+            def export(*args, **kwargs):
+                declare_output('file', '/data/sales.parquet')
+                return 1
+        ''', 'data_loader')
+        quiet = self.block('quiet', '''
+            @transformer
+            def quiet(data, *args, **kwargs):
+                return data
+        ''')
+        written = {'outputs': [{'namespace': 'file', 'name': '/data/sales.parquet'}]}
+        alone = self.worker.send(self.request(export))
+        self.assertEqual(alone.get('datasets'), written, alone)
+        self.assertNotIn('datasets', self.worker.send(self.request(quiet, inputs=[])))
+        chain = self.worker.send(dict(id='declared', chain=[export, quiet], inputs=[], kwargs={},
+                                      output_dir=str(self.directory / 'out' / 'declared')))
+        self.assertEqual([b.get('datasets') for b in chain['blocks']], [written, None])
+
+    def test_a_table_arrives_in_the_type_its_parameter_asks_for(self):
+        start = self.block('start', '''
+            import pandas as pd
+
+            @data_loader
+            def load(*args, **kwargs):
+                return pd.DataFrame({'a': [1, 2]})
+        ''', 'data_loader')
+        for hint, expected in (('pl.DataFrame', 'polars'), ('pl.LazyFrame', 'polars'),
+                               ('pd.DataFrame', 'pandas')):
+            with self.subTest(hint=hint):
+                typed = self.block('typed', f'''
+                    import pandas as pd
+                    import polars as pl
+
+                    @transformer
+                    def typed(data: {hint}, *args, **kwargs):
+                        return {{'type': type(data).__module__.split('.')[0]}}
+                ''')
+                result = self.worker.send(dict(
+                    id='typed', chain=[start, typed], inputs=[], kwargs={},
+                    output_dir=str(self.directory / 'out' / 'typed')))
+                self.assertTrue(result['ok'], result)
+                self.assertEqual(self.value(result['outputs'][0]), {'type': expected})
+
     def test_end_markers_follow_what_the_request_printed(self):
         loud = self.block('loud', '''
             import sys

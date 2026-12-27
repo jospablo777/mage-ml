@@ -153,7 +153,7 @@ feature_store:
 | `mage feature-store signature driver_model --save driver_model.json` | What a model trained on the service depends on; keep the file with the model |
 | `mage feature-store compare driver_model.json` | What changed since, component by component; exits with 1 when anything did |
 | `mage feature-store skew driver_model --entity driver_id=1001,1002` | The service's values online against the offline store now; exits with 1 when they differ |
-| `mage feature-store training-set driver_model --entities rows.parquet --out training.parquet` | A training set joined on when each feature row happened and when it was written, with the values Feast's own join would leak |
+| `mage feature-store training-set driver_model --entities rows.parquet --out training.parquet` | A training set joined on when each feature row happened and when it was written, with the values Feast's own join would leak, and the names of the on demand features it leaves out |
 
 A signature holds the features in their order with their types, the entity keys and their
 types, and for each view its TTL, its source (name, type, timestamp columns) and whether it

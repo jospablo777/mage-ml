@@ -1,6 +1,4 @@
-import io
 import pandas as pd
-import requests
 from pandas import DataFrame
 
 if 'data_loader' not in globals():
@@ -10,13 +8,11 @@ if 'test' not in globals():
 
 
 @data_loader
-def load_data_from_api(**kwargs) -> DataFrame:
+def load_titanic(**kwargs) -> DataFrame:
     """
-    Template for loading data from API
+    The Titanic's passengers, from a file of the project: blocks run in the project's folder.
     """
-    url = 'https://raw.githubusercontent.com/datasciencedojo/datasets/master/titanic.csv?raw=True'
-
-    return pd.read_csv(url)
+    return pd.read_csv('samples/titanic.csv')
 
 
 @test

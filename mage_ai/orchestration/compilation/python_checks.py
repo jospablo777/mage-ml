@@ -245,10 +245,8 @@ def _mageml_imports_in_workers(pipeline, uuids: List[str], workers) -> List[str]
         if modules:
             wanted.setdefault(alias, {})[uuid] = modules
     warnings = []
-    import mage_ai
+    from mage_ai.data_preparation.warm_workers import MAGEML_PATH
 
-    # The checkout or site-packages folder that holds mage_ai.
-    mage_root = str(Path(mage_ai.__file__).resolve().parents[1])
     for alias, blocks in wanted.items():
         worker = workers[alias]
         modules = sorted({m for found in blocks.values() for m in found})
@@ -256,7 +254,7 @@ def _mageml_imports_in_workers(pipeline, uuids: List[str], workers) -> List[str]
             probe = subprocess.run(
                 [str(worker.python_executable), '-c', _IMPORT_PROBE, *modules],
                 capture_output=True, text=True, timeout=120, cwd=pipeline.repo_path,
-                env={**os.environ, 'PYTHONPATH': mage_root},
+                env={**os.environ, 'PYTHONPATH': str(MAGEML_PATH)},
             )
         except (OSError, subprocess.TimeoutExpired):
             continue

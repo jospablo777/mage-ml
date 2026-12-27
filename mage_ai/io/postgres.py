@@ -381,8 +381,6 @@ class Postgres(BaseSQL):
         if getattr(self, 'ssh_tunnel', None) is not None:
             self.ssh_tunnel.stop()
             self.ssh_tunnel = None
-        if self.verbose and self.printer.exists_previous_message:
-            print('')
 
     def _rollback(self) -> None:
         """

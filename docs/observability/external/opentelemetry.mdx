@@ -93,6 +93,24 @@ OpenLineage events of its pipeline runs and block runs, as exported services do
   its io_config profile, so a catalog joins MageML's lineage with other tools' lineage of
   the same tables. A block's own output table is its output; with raw SQL, the tables it
   inserts into or creates are.
+- a Python block names the files and other datasets it uses with `declare_input` and
+  `declare_output`.
+
+```python
+from mage_ai.lineage import declare_output
+
+
+@data_exporter
+def export(sales, *args, **kwargs):
+    sales.write_parquet('data/sales.parquet')
+    declare_output('file', 'data/sales.parquet')
+```
+
+The two arguments are the namespace and the name that the other tool gives the dataset, so
+its graph continues from the block. A `file` is named by its absolute path. Feast names a
+source by its own name in its namespace: `declare_output('feast', 'sales_source')`, with the
+namespace of its `openlineage` settings. The calls work the same in Python workers and
+exported services, and do nothing without `OPENLINEAGE_URL`.
 
 `OPENLINEAGE_ENDPOINT` (default `api/v1/lineage`), `OPENLINEAGE_API_KEY`,
 `OPENLINEAGE_NAMESPACE` (default: the project's folder name) and `OPENLINEAGE_DISABLED`

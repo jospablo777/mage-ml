@@ -24,7 +24,7 @@ flowchart TD
 flowchart LR
   subgraph outputs ["Outputs and logs folder"]
     direction LR
-    a["MAGE_DATA_DIR"] -->|else| b["metadata.yaml<br/>variables_dir"] -->|else| c["~/.mage_data"]
+    p["MAGE_PROJECT_<br/>DATA_DIR"] -->|else| a["MAGE_DATA_DIR"] -->|else| b["metadata.yaml<br/>variables_dir"] -->|else| c["~/.mage_data"]
   end
   subgraph database ["Metadata database"]
     direction LR

@@ -25,6 +25,7 @@ DEFINITIONS = '''
 from datetime import timedelta
 
 from feast import Entity, FeatureService, FeatureView, Field, FileSource
+from feast.on_demand_feature_view import on_demand_feature_view
 from feast.types import Float64, Int64
 
 driver = Entity(name='driver', join_keys=['driver_id'])
@@ -35,6 +36,16 @@ driver_stats = FeatureView(
     source=stats,
 )
 driver_model = FeatureService(name='driver_model', features=[driver_stats])
+
+
+@on_demand_feature_view(sources=[driver_stats], schema=[Field(name='scaled', dtype=Float64)])
+def rating_scaled(inputs):
+    return (inputs[['rating']] * 2).rename(columns=dict(rating='scaled'))
+
+
+# The service lists the on demand view and not the rating it reads.
+scaled_model = FeatureService(name='scaled_model', features=[driver_stats[['trips']],
+                                                            rating_scaled])
 '''
 
 
@@ -65,7 +76,8 @@ if action == 'apply':
     spec = importlib.util.spec_from_file_location('definitions', f'{repo}/definitions.py')
     definitions = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(definitions)
-    store.apply([definitions.driver, definitions.driver_stats, definitions.driver_model])
+    store.apply([definitions.driver, definitions.driver_stats, definitions.driver_model,
+                 definitions.rating_scaled, definitions.scaled_model])
     store.materialize(start_date=datetime(2026, 11, 16, tzinfo=timezone.utc),
                       end_date=datetime(2026, 11, 18, tzinfo=timezone.utc))
 elif action == 'skew':
@@ -160,6 +172,30 @@ def test_a_file_registry_reads_signs_compares_and_finds_skew(feast_project, tmp_
         trained, parity.signature(parity.registry(project, str(repo), worker.alias),
                                   'driver_model'))
     assert compared['differences'] == ['feature driver_stats:trips is Float64, was Int64']
+
+
+def test_a_service_with_an_on_demand_view_whose_inputs_it_does_not_list(feast_project, tmp_path):
+    import pandas as pd
+
+    from mage_ai.feature_stores import parity
+
+    project, worker = feast_project
+    repo, act = file_repo(tmp_path, worker)
+    rows = [dict(driver_id=1), dict(driver_id=2)]
+    result = parity.skew(project, 'scaled_model', rows, str(repo), worker.alias)
+    assert result['same'], result['diff']
+    act('skew')
+    result = parity.skew(project, 'scaled_model', rows, str(repo), worker.alias)
+    assert result['diff']['columns'] == {'driver_stats__trips': 1}
+
+    entities, out = tmp_path / 'rows.parquet', tmp_path / 'training.parquet'
+    pd.DataFrame({
+        'driver_id': [1], 'event_timestamp': pd.to_datetime(['2026-11-17 12:30'], utc=True),
+    }).to_parquet(entities)
+    made = parity.training_set(project, 'scaled_model', str(entities), str(out), str(repo),
+                               worker.alias)
+    assert made['on_demand_left_out'] == ['rating_scaled:scaled']
+    assert list(pd.read_parquet(out)['driver_stats__trips']) == [11]
 
 
 def test_a_value_older_than_the_ttl_is_served_and_is_skew(feast_project, tmp_path):
@@ -311,7 +347,7 @@ def test_the_feature_stores_page_reads_saves_compares_and_checks_skew(feast_proj
         def page():
             return asyncio.run(FeatureStoreResource.member('default', None))
 
-        [service] = page().model['services']
+        service = page().model['services'][0]
         assert (service['name'], service['compared']) == ('driver_model', None)
 
         resource = page()
@@ -328,7 +364,7 @@ def test_the_feature_stores_page_reads_saves_compares_and_checks_skew(feast_proj
         (repo / 'definitions.py').write_text(
             definitions(repo / 'stats.parquet', trips_type='Float64'))
         act('apply')
-        [service] = page().model['services']
+        service = page().model['services'][0]
         assert service['compared']['differences'] == [
             'feature driver_stats:trips is Float64, was Int64']
     shutil.rmtree(Path(project, 'feature_signatures'), ignore_errors=True)

@@ -201,6 +201,18 @@ def compare(trained: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, Any]:
     return dict(same=not differences, differences=differences, notes=notes)
 
 
+def _entity_keys(snapshot: Dict[str, Any], current: Dict[str, Any]) -> List[str]:
+    """The keys Feast needs for the service: also those of the views an on demand view reads,
+    which the service may not list."""
+    views = {v['name']: v for v in snapshot['feature_views']}
+    keys = dict.fromkeys(current['entities'])
+    for view in current['views'].values():
+        for source in view.get('sources') or []:
+            for column in views.get(source, {}).get('entity_columns') or []:
+                keys.setdefault(column['name'])
+    return sorted(keys)
+
+
 def skew(repo_path: str, service: str, entity_rows: List[Dict[str, Any]],
          repo: Optional[str] = None, worker: Optional[str] = None) -> Dict[str, Any]:
     """
@@ -213,7 +225,7 @@ def skew(repo_path: str, service: str, entity_rows: List[Dict[str, Any]],
         raise FeatureStoreError('Give the entities to compare, such as --entity driver_id=1001.')
     snapshot = registry(repo_path, repo, worker)
     current = signature(snapshot, service)
-    keys = list(current['entities'])
+    keys = _entity_keys(snapshot, current)
     missing = [k for k in keys if any(k not in row for row in entity_rows)]
     if missing:
         raise FeatureStoreError(f"Each entity needs {', '.join(keys)}; "
@@ -243,14 +255,19 @@ def training_set(repo_path: str, service: str, entities: str, out: str,
     counts, per feature, the values Feast's join would give otherwise (`leaked`). Every
     entity row is in the result; `rows_left_out_by_feast` counts those Feast's join leaves
     out (the file offline store drops a row whose latest value is older than the TTL).
+    On demand features are not in it (`on_demand_left_out` names them).
     """
     import column_atlas_native
     import polars as pl
 
     snapshot = registry(repo_path, repo, worker)
     current = signature(snapshot, service)
-    refs = [f['ref'] for f in current['features'] if f['ref'].split(':')[0] in
-            {v['name'] for v in snapshot['feature_views']}]
+    stored = {v['name'] for v in snapshot['feature_views']}
+    refs = [f['ref'] for f in current['features'] if f['ref'].split(':')[0] in stored]
+    on_demand = [f['ref'] for f in current['features'] if f['ref'] not in refs]
+    if not refs:
+        raise FeatureStoreError(f'Feature service {service} has only on demand features, which '
+                                'a training set leaves out: add the views they read to it.')
     keys = list(current['entities'])
     with tempfile.TemporaryDirectory(prefix='mageml-feast-') as folder:
         answer = _call(repo_path, dict(command='history', features=refs,
@@ -297,4 +314,4 @@ def training_set(repo_path: str, service: str, entities: str, out: str,
     return dict(feature_service=service, rows=result.height, out=out,
                 leaked=diff.get('columns') or {}, rows_leaked=diff.get('changed') or 0,
                 rows_left_out_by_feast=diff.get('added') or 0,
-                no_written_time=unavailable, diff=diff)
+                no_written_time=unavailable, on_demand_left_out=on_demand, diff=diff)

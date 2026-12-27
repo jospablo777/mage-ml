@@ -121,6 +121,8 @@ mage runs wait <project> <run_id>
   so in the trigger's description.
 - **Nothing runs without the server** (`mage start`), and `mage status <project>` shows
   whether its scheduler is alive and which host holds the project.
+- **`mage triggers on` and `off` and the UI edit `triggers.yaml` in place**: the lines of
+  that setting, with your comments and order kept. The scheduler only reads the file.
 - **Removing a trigger from `triggers.yaml` doesn't delete it**: delete it in the UI (or turn
   it off with `mage triggers off`).
 - **`create_initial_pipeline_run`** with a start time in the past starts a run at once; leave

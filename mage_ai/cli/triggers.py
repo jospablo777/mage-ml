@@ -36,7 +36,8 @@ VARIABLES = typer.Option(None, '--var', help='a run variable, key=value (repeata
 
 
 def _setup(project_path: str, command: str = 'triggers list') -> str:
-    from mage_ai.settings.repo import add_project_to_sys_path, set_repo_path
+    from mage_ai.settings.repo import set_repo_path
+    from mage_ai.shared.import_path import add_project_to_sys_path
 
     project_path = os.path.realpath(project_path)
     if not os.path.isdir(project_path):

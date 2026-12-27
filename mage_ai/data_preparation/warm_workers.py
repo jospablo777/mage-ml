@@ -69,6 +69,10 @@ PLATFORM_SECRETS = (
 )
 
 
+# What a worker reads of MageML's environment: the package mage_ai alone.
+MAGEML_PATH = Path(__file__).resolve().parent / 'environments' / 'worker_path'
+
+
 class MemoryLimitExceeded(Exception):
     """The worker's processes used more memory than its limit; they were stopped."""
 
@@ -134,10 +138,10 @@ def worker_env(repo_path: str, reply_fd: int) -> Dict[str, str]:
         MAGE_SUPERVISE_PASS_FDS=str(reply_fd),
         PYTHONUNBUFFERED='1',
     )
-    # The environment's packages first; MageML's own code stays importable for blocks that
-    # use its helpers, as long as the environment has their dependencies.
-    mage_root = str(Path(__file__).resolve().parents[2])
-    env['PYTHONPATH'] = os.pathsep.join(p for p in (env.get('PYTHONPATH'), mage_root) if p)
+    # MageML's own code stays importable for blocks that use its helpers, as long as the
+    # environment has their dependencies: the folder has no other package of MageML's.
+    env['PYTHONPATH'] = os.pathsep.join(
+        p for p in (env.get('PYTHONPATH'), str(MAGEML_PATH)) if p)
     env.pop('VIRTUAL_ENV', None)
     # MageML's own cloudpickle, which a worker without one loads (only that package) to send
     # objects of a class defined in the block's file (worker._pickle_to).

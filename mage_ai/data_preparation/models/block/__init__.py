@@ -2258,6 +2258,9 @@ class Block(
                 block_uuid=self.uuid,
             )
             call_kwargs = call_kwargs or None
+        from mage_ai.shared.typed_inputs import as_hinted
+
+        call_args, call_kwargs = as_hinted(block_function, call_args, call_kwargs)
 
         if MEMORY_MANAGER_V2:
             log_message_prefix = self.uuid

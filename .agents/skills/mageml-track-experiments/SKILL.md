@@ -7,7 +7,9 @@ description: Tracks and compares training runs with MLflow, linked by MageML to 
 
 Use MLflow in blocks as usual (`mageml-train-model`): MageML tags each MLflow run a block
 starts with the MageML run, records the MLflow runs on the block run, and compares two
-runs' metrics. Nothing to configure beyond `MLFLOW_TRACKING_URI`. Guide:
+runs' metrics. The address goes in the project's
+`metadata.yaml` (`mlflow: tracking_uri:`), read by blocks, workers, the CLI and the server;
+`MLFLOW_TRACKING_URI` wins over it. Guide:
 [experiments](https://github.com/jospablo777/mage-ml/blob/main/docs-md/guides/pipelines/experiments.md).
 
 ## Use another skill when

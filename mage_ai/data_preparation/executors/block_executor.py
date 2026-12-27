@@ -658,7 +658,8 @@ class BlockExecutor:
                         attempt = self._lineage_start(block_run_id, pipeline_run)
                         traced = self._trace_start(pipeline_run)
                         try:
-                            result = self._execute(
+                            result = self._execute_declaring(
+                                attempt,
                                 analyze_outputs=analyze_outputs,
                                 block_run_id=block_run_id,
                                 block_run_outputs_cache=outputs_cache,
@@ -904,6 +905,18 @@ class BlockExecutor:
              'mage.attempt': attempt},
             error=f'{type(error).__name__}: {error}' if error is not None else None,
         ))
+
+    def _execute_declaring(self, attempt: Optional[Dict], **kwargs):
+        """_execute, with the datasets the block declares (mage_ai.lineage) in its attempt."""
+        from mage_ai.shared.declared_datasets import collected
+
+        with collected() as declared:
+            try:
+                return self._execute(**kwargs)
+            finally:
+                if attempt is not None:
+                    attempt['inputs'] = attempt['inputs'] + declared['inputs']
+                    attempt['tables'] = attempt['tables'] + declared['outputs']
 
     def _lineage_end(self, attempt: Optional[Dict], outcome: str, error=None) -> None:
         if attempt is None:

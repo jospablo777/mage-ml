@@ -29,6 +29,24 @@ def load_data(*args, **kwargs):
 
 If you return a pandas or Polars DataFrame, it’ll be serialized to disk using PyArrow and stored in Parquet format. When a downstream block loads an upstream block’s output data as an input argument, that data will be deserialized back to the data type before it was serialized.
 
+## Ask for Polars with a type hint
+
+A SQL block hands its result over as a pandas DataFrame. Name the type you want in the next
+block, and MageML converts it before the call:
+
+```python
+import polars as pl
+
+@transformer
+def top_products(sales: pl.DataFrame, *args, **kwargs):
+    return sales.group_by('product').agg(pl.col('amount').sum())
+```
+
+`pl.LazyFrame` works too, and each parameter follows its own hint. A named pandas index becomes
+a column. A table that Polars cannot hold (a column of mixed Python objects) arrives as it is,
+and the block's log says why. Without a hint, or with `pd.DataFrame`, a block gets what the
+block before it returned. The same holds in Python workers and exported services.
+
 <img src="https://media.graphassets.com/FBfwDhuzSnyc2O3pLyMS" />
 
 Using Polars and PyArrow here lowers memory usage when serializing data to disk and reading it back. It uses Polars lazy frames, PyArrow partitions, and Parquet features such as reading metadata and schema information without loading the raw data into memory.

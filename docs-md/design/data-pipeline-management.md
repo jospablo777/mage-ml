@@ -279,6 +279,8 @@ in the following ways.
 ```yaml
   variables_dir: /home/src/mage_data
   ```
+* `MAGE_PROJECT_DATA_DIR` is the exact folder for the project, without the project's name added to it. Use it to
+  share the data between copies of a project.
 * You can also use an external storage to store the block output variables by specifying the `remote_variables_dir` path in project's
   metadata.yaml.
   * AWS S3 storage:

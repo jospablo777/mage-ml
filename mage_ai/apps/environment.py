@@ -23,6 +23,8 @@ def database_url() -> str:
 
 def child_environment(repo_path: str) -> Dict[str, str]:
     from mage_ai.orchestration.constants import DATABASE_CONNECTION_URL_ENV_VAR
+    from mage_ai.settings.data_folder import PROJECT_DATA_DIR
+    from mage_ai.settings.repo import get_variables_dir
 
     repo = os.path.abspath(repo_path)
     env = dict(os.environ, MAGE_REPO_PATH=repo, PYTHONPATH=os.pathsep.join(
@@ -33,6 +35,9 @@ def child_environment(repo_path: str) -> Dict[str, str]:
     folder = data_dir(repo)
     if folder:
         env['MAGE_DATA_DIR'] = folder
+    variables = get_variables_dir(repo_path=repo)
+    if not variables.startswith(('s3', 'gs')):
+        env[PROJECT_DATA_DIR] = os.path.abspath(variables)
     # ENV=test_mage points a process at ./test.db whatever the URL says; the child reads
     # the database of the process that started it.
     if env.get('ENV') == 'test_mage':

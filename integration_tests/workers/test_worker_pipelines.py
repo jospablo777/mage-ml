@@ -382,22 +382,23 @@ def test_a_worker_block_is_retried_and_completes(workers, tmp_path):
     assert output(pipeline, pipeline_run, 'load') == {'attempts': 2}
 
 
-def test_an_unprepared_or_missing_worker_fails_its_block_with_what_to_do(workers):
+def test_an_unprepared_or_missing_worker_fails_the_run_before_any_block(workers):
     from mage_ai.data_preparation import environments
 
     write_worker(Path(workers, environments.WORKERS_DIR, 'later'), 'later', '>=3.12', [])
     try:
         pipeline = pipeline_of(workers, [
-            ('load', 'data_loader', 'later', '''
+            ('load', 'data_loader', None, '''
                 @data_loader
                 def load(*args, **kwargs):
                     return {'ok': True}
             '''),
-            ('after', 'transformer', None, IDENTITY.format(check='pass')),
+            ('after', 'transformer', 'later', IDENTITY.format(check='pass')),
         ])
         pipeline_run = run(pipeline)
-        assert statuses(pipeline_run)['load'] == 'failed'
-        message = error_of(by_name(pipeline_run)['load'])
+        assert pipeline_run.status == 'failed'
+        assert set(statuses(pipeline_run).values()) <= {'initial'}, statuses(pipeline_run)
+        message = pipeline_run.metrics['workers_error']
         assert 'not prepared' in message and 'mage workers prepare later' in message, message
 
         environments.prepare(environments.named_workers(workers)['later'], log=lambda _: None)
@@ -407,7 +408,7 @@ def test_an_unprepared_or_missing_worker_fails_its_block_with_what_to_do(workers
 
     missing = pipeline_of(workers, [('load', 'data_loader', 'pandsa2', VARIABLES)])
     pipeline_run = run(missing)
-    message = error_of(by_name(pipeline_run)['load'])
+    message = pipeline_run.metrics['workers_error']
     assert 'selects Python worker "pandsa2", which does not exist' in message, message
     assert 'pandas2' in message, message
 

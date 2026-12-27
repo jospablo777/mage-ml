@@ -1,6 +1,6 @@
 import asyncio
 import urllib.parse
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List
 
 from sqlalchemy import or_
@@ -37,8 +37,7 @@ from mage_ai.data_preparation.models.project import Project
 from mage_ai.data_preparation.models.project.constants import FeatureUUID
 from mage_ai.data_preparation.models.triggers import (
     ScheduleStatus,
-    get_trigger_configs_by_name,
-    update_triggers_for_pipeline_and_persist,
+    update_trigger_statuses,
 )
 from mage_ai.data_preparation.repo_manager import get_repo_config
 from mage_ai.orchestration.db import safe_db_query
@@ -674,23 +673,16 @@ class PipelineResource(BaseResource):
 
         @safe_db_query
         def update_schedule_status(status, pipeline_uuid):
-            trigger_configs_by_name = get_trigger_configs_by_name(pipeline_uuid)
-            triggers_in_code_to_update = []
             schedules = (
                 PipelineSchedule.query.filter(PipelineSchedule.pipeline_uuid == pipeline_uuid)
             ).all()
             for schedule in schedules:
-                trigger_config = trigger_configs_by_name.get(schedule.name)
-                if trigger_config is not None:
-                    trigger_config['status'] = status
-                    triggers_in_code_to_update.append(trigger_config)
-                schedule.update(status=status)
-
-            if triggers_in_code_to_update:
-                update_triggers_for_pipeline_and_persist(
-                    triggers_in_code_to_update,
-                    schedule.pipeline_uuid,
-                )
+                values = dict(status=status)
+                if status == ScheduleStatus.ACTIVE and schedule.status != status:
+                    # On since now, as when one trigger is switched on.
+                    values['last_enabled_at'] = datetime.now(timezone.utc)
+                schedule.update(**values)
+            update_trigger_statuses({s.name: status for s in schedules}, pipeline_uuid)
 
         @safe_db_query
         def cancel_pipeline_runs(

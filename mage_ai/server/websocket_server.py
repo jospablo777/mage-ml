@@ -65,7 +65,7 @@ from mage_ai.settings import (
     is_disable_pipeline_edit_access,
 )
 from mage_ai.settings.platform import project_platform_activated
-from mage_ai.settings.repo import get_repo_path
+from mage_ai.settings.repo import get_repo_path, in_project_folder
 from mage_ai.shared.constants import ENV_DEV
 from mage_ai.shared.hash import merge_dict
 from mage_ai.shared.processes import PROCESS_CONTEXT
@@ -77,6 +77,7 @@ logger = Logger().new_server_logger(__name__)
 MAX_EXECUTIONS_KEPT = 10_000
 
 
+@in_project_folder()
 def run_pipeline(
     pipeline: Pipeline,
     config_copy_path: str,

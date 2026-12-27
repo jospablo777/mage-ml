@@ -611,6 +611,65 @@ class NamedWorkerTest(DBTestCase):
         frame = pipeline.variable_manager.get_variable(pipeline.uuid, transform, 'output_0')
         self.assertEqual((frame['six'][0], frame['next_six'][0]), ('1.16.0', '1.17.0'))
 
+    def test_a_run_looks_for_its_workers_before_its_first_block(self):
+        self.worker('later')
+        pipeline, load, transform = self.pipeline(transform_worker='later')
+        unprepared, problems = environments.check_workers(pipeline)
+        self.assertEqual(([w.alias for w in unprepared], problems), (['later'], []))
+
+        # A condition may leave the block out of the run; another machine has its own.
+        block = pipeline.get_block(transform)
+        with patch.object(pipeline.get_block(load), 'conditional_blocks', ['weekday']):
+            self.assertEqual(environments.check_workers(pipeline), ([], []))
+        with patch.object(block, 'executor_type', 'k8s'):
+            self.assertEqual(environments.check_workers(pipeline), ([], []))
+        with patch.object(pipeline, 'executor_type', 'k8s'):
+            self.assertEqual(environments.check_workers(pipeline), ([], []))
+
+        block.configuration = dict(python_worker='nowhere')
+        unprepared, [problem] = environments.check_workers(pipeline)
+        self.assertEqual(unprepared, [])
+        self.assertIn('"nowhere", which does not exist', problem)
+
+    def test_a_triggered_run_without_its_worker_runs_no_block(self):
+        from mage_ai.orchestration.db.models.schedules import BlockRun, PipelineRun
+        from mage_ai.orchestration.pipeline_scheduler import PipelineScheduler
+        from mage_ai.orchestration.triggers.api import trigger_pipeline
+
+        self.worker('later')
+        pipeline, _, _ = self.pipeline(transform_worker='later')
+        run = trigger_pipeline(pipeline.uuid)
+        PipelineScheduler(run).start(should_schedule=False)
+        run.refresh()
+        self.assertEqual(run.status, PipelineRun.PipelineRunStatus.FAILED)
+        self.assertIn('mage workers prepare later', run.metrics['workers_error'])
+        self.assertEqual(
+            {b.status for b in BlockRun.query.filter(BlockRun.pipeline_run_id == run.id)}
+            - {BlockRun.BlockRunStatus.INITIAL}, set())
+
+    def test_mage_run_offers_to_prepare_a_worker_in_a_terminal(self):
+        import typer
+
+        from mage_ai.cli import main
+
+        self.worker('later')
+        pipeline, _, _ = self.pipeline(transform_worker='later')
+        for terminal, answer, expected in ((False, None, None), (True, False, None),
+                                           (True, True, ['later'])):
+            with self.subTest(terminal=terminal, answer=answer), \
+                    patch('sys.stdin') as stdin, \
+                    patch.object(typer, 'confirm', return_value=answer) as confirm, \
+                    patch.object(environments, 'prepare') as prepare:
+                stdin.isatty.return_value = terminal
+                if expected:
+                    main._workers_ready(pipeline)
+                    self.assertEqual([c.args[0].alias for c in prepare.call_args_list], expected)
+                else:
+                    with self.assertRaises(typer.Exit):
+                        main._workers_ready(pipeline)
+                    prepare.assert_not_called()
+                self.assertEqual(confirm.called, terminal)
+
     def test_an_unknown_worker_names_the_projects_workers(self):
         self.worker()
         pipeline, load, _ = self.pipeline(load_worker='faest')

@@ -142,6 +142,37 @@ class LineageTest(DBTestCase):
             namespace='shop', name=load_dataset, field='id',
             transformations=[dict(type='DIRECT', subtype='IDENTITY')])])
 
+    def test_a_blocks_declared_files_are_in_its_event(self):
+        self.block('export', 'data_loader', '''
+            from mage_ai.lineage import declare_input, declare_output
+
+            @data_loader
+            def export(*args, **kwargs):
+                declare_input('https://example.com', 'sales.csv')
+                declare_output('file', 'exports/sales.parquet')
+                declare_output('file', 'exports/sales.parquet')
+                return 1
+        ''')
+        self.run_pipeline()
+
+        for event in self.events:
+            validate(event)
+        name = self.pipeline.uuid
+        [ended] = [e for e in self.events if e['eventType'] == 'COMPLETE'
+                   and e['job']['name'] == f'{name}.{name}_export']
+        self.assertEqual(ended['inputs'],
+                         [dict(namespace='https://example.com', name='sales.csv')])
+        self.assertEqual(ended['outputs'][1:], [
+            dict(namespace='file', name=str(Path('exports/sales.parquet').absolute()))])
+
+    def test_a_declaration_says_what_is_wrong_with_it(self):
+        from mage_ai.lineage import declare_output
+
+        declare_output('file', Path('a.parquet'))  # outside a run: nothing to do
+        for arguments in (('file', None), ('', 'a'), (3, 'a')):
+            with self.subTest(arguments=arguments), self.assertRaises(ValueError):
+                declare_output(*arguments)
+
     def test_a_failed_block_sends_fail_with_its_error(self):
         self.block('broken', 'data_loader', '''
             @data_loader

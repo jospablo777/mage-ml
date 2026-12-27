@@ -200,8 +200,70 @@ def _folder_alias(repo_path: str, alias: str) -> str:
     return alias
 
 
+def _may_be_skipped(block) -> bool:
+    """Whether a condition, on the block or before it, can leave it out of a run."""
+    seen, waiting = set(), [block]
+    while waiting:
+        current = waiting.pop()
+        if current.uuid in seen:
+            continue
+        seen.add(current.uuid)
+        if current.conditional_blocks:
+            return True
+        waiting += current.upstream_blocks
+    return False
+
+
+def check_workers(pipeline) -> Tuple[List[NamedWorker], List[str]]:
+    """
+    Whether every block of a run finds its Python worker, asked before the first block: the
+    run stopped at the block that needed one, after the heavy blocks before it (F-43). The
+    workers to prepare, and what is wrong with the others.
+
+    Blocks that a condition may skip, and those that run on another machine (Kubernetes, Ray),
+    are not checked here: they look for their worker when they start.
+    """
+    from mage_ai.data_preparation.executors.executor_factory import ExecutorFactory
+    from mage_ai.data_preparation.models.constants import BlockLanguage, ExecutorType
+
+    from .base import SUPPORTED_BLOCK_TYPES
+
+    here = (ExecutorType.LOCAL_PYTHON, ExecutorType.LOCAL_PYTHON_FORCE)
+    if ExecutorFactory.get_pipeline_executor_type(pipeline) not in here:
+        return [], []
+    unprepared, problems = {}, []
+    for block in pipeline.blocks_by_uuid.values():
+        if block.language != BlockLanguage.PYTHON or \
+                str(getattr(block.type, 'value', block.type)) not in SUPPORTED_BLOCK_TYPES:
+            continue
+        if worker_selection(block) in (None, 'mage') or _may_be_skipped(block):
+            continue
+        if ExecutorFactory.get_block_executor_type(pipeline, block) not in here:
+            continue
+        try:
+            worker = _selected_worker(block)
+        except PipelineEnvironmentError as error:
+            problems.append(str(error))
+            continue
+        if worker is not None and not worker.prepared:
+            unprepared[worker.alias] = worker
+    return list(unprepared.values()), problems
+
+
+def not_prepared(alias: str) -> str:
+    return (f'Python worker "{alias}" is not prepared for its current pyproject.toml and '
+            f'uv.lock. Run "mage workers prepare {alias}" in the project.')
+
+
 def block_worker(block) -> Optional[NamedWorker]:
     """The prepared worker the block runs in; None for MageML's own Python."""
+    worker = _selected_worker(block)
+    if worker is not None and not worker.prepared:
+        raise PipelineEnvironmentError(not_prepared(worker.alias))
+    return worker
+
+
+def _selected_worker(block) -> Optional[NamedWorker]:
     alias = worker_selection(block)
     if alias is None or alias == 'mage':
         return None
@@ -218,10 +280,5 @@ def block_worker(block) -> Optional[NamedWorker]:
         raise PipelineEnvironmentError(
             f'Block {block.uuid} selects Python worker "{alias}", which does not exist. '
             f'Workers in this project: {known}.'
-        )
-    if not worker.prepared:
-        raise PipelineEnvironmentError(
-            f'Python worker "{alias}" is not prepared for its current pyproject.toml and '
-            f'uv.lock. Run "mage workers prepare {alias}" in the project.'
         )
     return worker

@@ -77,7 +77,7 @@ class WorkerSetUpTest(TestCase):
                     patch('mage_ai.settings.repo.get_repo_path', return_value=str(project)), \
                     patch('mage_ai.orchestration.queue.process_queue.Worker._set_up_process'):
                 engine_worker._set_up()
-                self.assertEqual(sys.path[-2:], [str(project.parent), str(project)])
+                self.assertEqual(sys.path[-2:], [str(project), str(project.parent)])
 
 
 def _engine():

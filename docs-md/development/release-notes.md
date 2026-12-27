@@ -1,5 +1,60 @@
 # Release notes
 
+## MageML 0.9.11 (unreleased)
+
+Fixes from building a feature store and a forecasting model on 0.9.9 and 0.9.10: 13 findings
+(F-32 to F-44). No schema migration.
+
+### Check before you upgrade
+
+- **A Python worker no longer sees the packages MageML is installed with.** They came before
+  the worker's own: a worker locked to pandas 2 ran with MageML's pandas 3. A block that
+  relied on a package its worker does not list now fails and names it; add it to the
+  worker's `pyproject.toml` (F-32).
+- **Two projects whose folders have the same name keep their data apart.** They shared
+  `~/.mage_data/<name>`. The first project opened after the upgrade keeps that folder, and the
+  other gets `<name>-<digest>`, with a line in the log that names both. Set
+  `MAGE_PROJECT_DATA_DIR` to share one folder on purpose, or to pick which project has it
+  (F-44).
+- **The project's folder and the one that holds it come after the installed packages** on
+  Python's path, so a folder `utils/` beside the project does not hide a package `utils`. A
+  project that replaced an installed package with a folder of the same name now gets the
+  package (F-33).
+- **A run whose Python workers are not all prepared does not start.** It used to stop at the
+  block that needed one. `mage run` offers to prepare them in a terminal (F-43).
+- **Triggered runs use the project's folder for relative paths**, as the editor and `mage run`
+  do. They used the folder the server was started from: the one above the project in the Docker
+  image and after `mage start <project>`. If a triggered block wrote to a relative path, its
+  files are there; move them into the project. The same holds for a relative DuckDB file in
+  `io_config.yaml`.
+- **The scheduler no longer writes `triggers.yaml`.** The file is edited only when someone
+  changes a trigger, on the lines of that setting (F-38).
+
+### New
+
+- A block's type hint `pl.DataFrame` or `pl.LazyFrame` gets its input in Polars, also after a
+  SQL block (F-35).
+- `mlflow: tracking_uri:` in the project's `metadata.yaml`, for blocks, workers, the `mage`
+  command and the server. `mage release-status` says which MLflow it read when the log has
+  promotions of a model MLflow does not know (F-39).
+- `declare_input` and `declare_output` in `mage_ai.lineage`: a Python block names the files it
+  reads and writes in its OpenLineage event (F-41).
+- The page Feature stores lists the on-demand views, their features and what they are computed
+  from (F-42).
+
+### Fixes
+
+- `mage feature-store skew` failed on a service with an on-demand view, and training sets
+  now say which on-demand features they leave out (F-34).
+- The web interface was empty when uv installed MageML with symlinks (F-37).
+- The database clients print each step as whole lines, so the output of blocks that run at the
+  same time no longer mixes inside a line (F-36).
+- The example pipeline of a new project reads a file that comes with it, and no longer needs
+  the internet.
+- In a narrow editor, a long block name is cut instead of pushing the run button out of the
+  block.
+- `mage-service --version` prints the version of the `mageml-engine` package.
+
 ## MageML 0.9.10 (2026-12-27)
 
 Fixes from building a Polars, Rust and DuckDB pipeline over 35 million rows on 0.9.9: 31

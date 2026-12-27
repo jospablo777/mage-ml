@@ -174,6 +174,9 @@ def training_set_command(
     except parity.FeatureStoreError as error:
         _fail(error)
     typer.echo(f"Wrote {result['rows']} rows to {out}.")
+    if result.get('on_demand_left_out'):
+        typer.echo(f"Without the on demand features {', '.join(result['on_demand_left_out'])}: "
+                   'compute them from these columns with the function of their view.')
     if result['rows_leaked']:
         typer.echo(f"Feast's own join gives other values in {result['rows_leaked']} rows, "
                    'from rows written after their time:')

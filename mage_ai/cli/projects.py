@@ -9,7 +9,7 @@ from rich import print
 
 from mage_ai.cli.app import PROJECT_HELP, RUN_RUNTIME_VARS_DEFAULT, _e, app
 from mage_ai.cli.utils import parse_runtime_variables
-from mage_ai.settings.repo import add_project_to_sys_path
+from mage_ai.shared.import_path import add_project_to_sys_path
 
 
 @app.command('verify-fusion')

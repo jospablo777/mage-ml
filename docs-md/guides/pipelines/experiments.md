@@ -13,7 +13,23 @@ pipeline run and block run that created it:
 - The pipeline run's page lists them with a link to MLflow, and comparing two runs shows
   which metrics changed.
 
-No configuration is needed beyond MLflow's own, such as `MLFLOW_TRACKING_URI`.
+## Where MLflow is
+
+Set the address in the project's `metadata.yaml`. Blocks, Python workers, the `mage` command
+and the server then use the same one:
+
+```yaml
+mlflow:
+  tracking_uri: sqlite:///../data/mlflow.db   # or http://mlflow:5000
+```
+
+A file path is relative to the project's folder, and `"{{ env_var('NAME') }}"` reads a
+variable. `MLFLOW_TRACKING_URI` in the environment wins over it. The server reads the setting
+when it starts. An exported service does not carry it: set `MLFLOW_TRACKING_URI` where the
+service runs. Without either, MLflow uses `mlflow.db` in the folder where the program runs.
+
+`mage release-status` says which MLflow it read when the release log has promotions of a model
+that MLflow does not know.
 
 ## Example
 

@@ -98,7 +98,9 @@ from .workers import (  # noqa: F401
     _scan_workers,
     block_worker,
     broken_workers,
+    check_workers,
     environment_bytes,
     named_workers,
+    not_prepared,
     worker_selection,
 )

@@ -225,6 +225,20 @@ def champion_of(client, policy: Policy):
         raise
 
 
+def where_it_looked(model: str, alias: str) -> str:
+    """For a model with promotions in the log whose alias MLflow does not have."""
+    import mlflow
+
+    from mage_ai.orchestration.experiments import _safe_uri
+
+    return (
+        f'The release log has promotions of {model}, and the MLflow at '
+        f'{_safe_uri(mlflow.get_tracking_uri())} has no version with the alias {alias}. If its '
+        'models are in another one, set mlflow.tracking_uri in the project\'s metadata.yaml, or '
+        'MLFLOW_TRACKING_URI.'
+    )
+
+
 def _run_metrics(client, run_id: Optional[str]) -> Dict[str, float]:
     if not run_id:
         return {}

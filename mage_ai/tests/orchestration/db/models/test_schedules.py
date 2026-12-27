@@ -521,10 +521,7 @@ class PipelineScheduleTests(DBTestCase):
             variables=None,
         )
 
-        with patch(
-            'mage_ai.orchestration.db.models.schedules.add_or_update_trigger_for_pipeline_and_persist'  # noqa: E501
-        ):
-            PipelineSchedule.create_or_update_batch([trigger_config])
+        PipelineSchedule.create_or_update_batch([trigger_config])
         pipeline_schedules = PipelineSchedule.query.filter(
             PipelineSchedule.pipeline_uuid == trigger_config.pipeline_uuid,
             PipelineSchedule.name == trigger_config.name,
@@ -541,10 +538,9 @@ class PipelineScheduleTests(DBTestCase):
 
         trigger_config.schedule_interval = '@hourly'
 
-        with patch(
-            'mage_ai.orchestration.db.models.schedules.add_or_update_trigger_for_pipeline_and_persist'  # noqa: E501
-        ):
-            PipelineSchedule.create_or_update_batch([trigger_config])
+        # The file keeps its old time: later syncs keep the database's, not the file's.
+        PipelineSchedule.create_or_update_batch([trigger_config])
+        PipelineSchedule.create_or_update_batch([trigger_config])
 
         updated_schedule = PipelineSchedule.query.filter(
             PipelineSchedule.id == schedule.id,
@@ -1382,11 +1378,7 @@ class PipelineScheduleTests(DBTestCase):
             ),
         ]
 
-        # Avoid touching YAML persistence layer; focus on DB behavior only.
-        with patch(
-            'mage_ai.orchestration.db.models.schedules.add_or_update_trigger_for_pipeline_and_persist'  # noqa: E501
-        ):
-            PipelineSchedule.create_or_update_batch(trigger_configs)
+        PipelineSchedule.create_or_update_batch(trigger_configs)
 
         ps1 = PipelineSchedule.query.filter(
             PipelineSchedule.name == 'test create batch trigger 1'

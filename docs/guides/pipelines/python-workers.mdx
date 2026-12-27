@@ -302,9 +302,11 @@ A [service](/production/pipeline-services) installs each R environment its block
   its packages, or uv takes the project for the package; new workers are named
   `mageml-worker-<name>`.
 - **Prepare.** `uv sync --locked` builds the environment from the lock, once per lock, in
-  the server's environment cache. A run never installs packages: a block whose worker is
-  not prepared fails, saying so and how to prepare it. Preparing keeps the last two
-  environments of a worker and removes older ones.
+  the server's environment cache. A run never installs packages: it looks for the worker of
+  every block before the first one, and does not start while one is missing or not prepared.
+  `mage run` in a terminal offers to prepare them. Blocks that a condition may skip, and
+  those that run on another machine, are checked when they start. Preparing keeps the last
+  two environments of a worker and removes older ones.
 - **Python.** Without `.python-version`, a worker runs on MageML's Python when its
   `requires-python` allows it, else on the closest version it allows.
 - **Runs.** A block in a worker runs in a warm process of that environment: MageML writes
@@ -327,6 +329,11 @@ time zones, categories, indexes and columns of lists come through, tested betwee
 has: a Polars table reaches a worker without Polars as pandas, and the other way round.
 Other Python objects (a fitted model, a set) cross as a pickle, which only Python with
 the same packages reads back; return a table or JSON values between workers instead.
+
+A worker sees its own packages and MageML's code, not the packages MageML is installed
+with: a block that imports one missing from the worker's `pyproject.toml` fails with the name
+to add. The project's folder and the one that holds it come after the installed packages, so
+a folder of yours named like a package does not hide it.
 
 ## Performance
 

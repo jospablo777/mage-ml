@@ -87,7 +87,7 @@ from mage_ai.settings.platform import (
     repo_path_from_database_query_to_project_repo_path,
 )
 from mage_ai.settings.platform.utils import get_pipeline_from_platform
-from mage_ai.settings.repo import get_repo_path
+from mage_ai.settings.repo import get_repo_path, in_project_folder
 from mage_ai.settings.server import RESTART_STREAMING_PIPELINES_ON_REQUIREMENTS_CHANGE
 from mage_ai.shared.array import find
 from mage_ai.shared.dates import as_utc, compare, utc_now
@@ -232,13 +232,15 @@ class PipelineScheduler:
 
         is_integration = PipelineType.INTEGRATION == self.pipeline.type
 
-        problem = self.__check_variables()
+        kind, problem = 'variables_error', self.__check_variables()
+        if not problem:
+            kind, problem = 'workers_error', self.__check_workers()
         if problem:
             lock.release_lock(lock_key)
             self.logger.error(problem, **tags)
             self.pipeline_run.update(
                 status=PipelineRun.PipelineRunStatus.FAILED,
-                metrics=merge_dict(self.pipeline_run.metrics or {}, dict(variables_error=problem)),
+                metrics=merge_dict(self.pipeline_run.metrics or {}, {kind: problem}),
             )
             self.notification_sender.send_pipeline_run_failure_message(
                 pipeline=self.pipeline,
@@ -313,6 +315,20 @@ class PipelineScheduler:
                 f'Checking whether the Python workers can run as one failed: {error}',
                 **self.build_tags(),
             )
+
+    def __check_workers(self) -> Optional[str]:
+        """What is wrong with the Python workers of the run's blocks, before the first (F-43)."""
+        from mage_ai.data_preparation import environments
+
+        try:
+            unprepared, problems = environments.check_workers(self.pipeline)
+        except Exception as error:
+            # Each block looks for its worker when it starts, and says what is wrong.
+            self.logger.warning(f'The Python workers were not checked: {error}',
+                                **self.build_tags())
+            return None
+        problems += [environments.not_prepared(worker.alias) for worker in unprepared]
+        return f'The run was not started: {" ".join(problems)}' if problems else None
 
     def __check_variables(self) -> Optional[str]:
         """
@@ -1471,6 +1487,7 @@ def run_integration_streams(
         run_integration_stream(stream, *args)
 
 
+@in_project_folder()
 def run_integration_stream(
     stream: Dict,
     executable_block_runs: Set[int],
@@ -1762,6 +1779,7 @@ BLOCK_RUN_MAX_CRASHES = int(os.getenv('MAGE_BLOCK_RUN_MAX_CRASHES') or 3)
 BLOCK_RUN_MAX_INTERRUPTIONS = int(os.getenv('MAGE_BLOCK_RUN_MAX_INTERRUPTIONS') or 10)
 
 
+@in_project_folder()
 def run_block(
     pipeline_run_id: int,
     block_run_id: int,
@@ -1901,6 +1919,7 @@ def run_block(
         _record_memory_peak(block_run, peak.bytes)
 
 
+@in_project_folder()
 def run_stage(
     pipeline_run_id: int,
     block_run_ids: List[int],
@@ -2107,6 +2126,7 @@ def _not_run_after_chain_failure(
             block_run.update(status=status)
 
 
+@in_project_folder()
 def run_pipeline(
     pipeline_run_id: int,
     variables: Dict,

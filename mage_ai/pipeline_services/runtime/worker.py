@@ -731,22 +731,25 @@ def _kwargs(request: Dict, block: Dict) -> Dict:
     return values
 
 
-def _checkpoints():
+def _mageml_file(name: str, *parts: str):
     """
-    checkpoints.py beside this file, loaded by its path: named workers' environments pin
-    their own packages, and MageML is not imported there (I-19).
+    A module of MageML's loaded by its path from this file: named workers' environments pin
+    their own packages, and MageML may not be importable there (I-19).
     """
-    name = 'mage_worker_checkpoints'
     module = sys.modules.get(name)
     if module is None:
         import importlib.util
 
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'checkpoints.py')
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), *parts)
         spec = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         sys.modules[name] = module
     return module
+
+
+def _checkpoints():
+    return _mageml_file('mage_worker_checkpoints', 'checkpoints.py')
 
 
 def _checkpoint(request: Dict, block: Dict):
@@ -953,18 +956,29 @@ def run_block(request: Dict) -> Dict:
         skipped = failed_condition(request, block, inputs)
         if skipped or request.get('conditions_only'):
             return dict(outputs=[], tests=[], seconds=0, skipped=skipped)
-    outputs, tests, seconds = execute_block(request, block, inputs)
+    with _declared().collected() as declared:
+        outputs, tests, seconds = execute_block(request, block, inputs)
     result = dict(outputs=_write_outputs(outputs, output_dir), tests=tests,
                   seconds=round(seconds, 6))
-    found = _lineage_datasets(request, block)
+    found = _lineage_datasets(request, block, declared)
     if found:
         result['datasets'] = found
     return result
 
 
-def _lineage_datasets(request: Dict, block: Dict) -> Dict:
-    """The tables a SQL block read and wrote, for the engine's OpenLineage events."""
-    if block.get('language') != 'sql' or not os.environ.get('OPENLINEAGE_URL'):
+def _declared():
+    return _mageml_file('mage_worker_declared_datasets', '..', '..', 'shared',
+                        'declared_datasets.py')
+
+
+def _lineage_datasets(request: Dict, block: Dict, declared: Dict) -> Dict:
+    """
+    The datasets a block read and wrote, for its OpenLineage events: the tables of a SQL
+    block, and what a Python block declared (mage_ai.lineage).
+    """
+    if block.get('language') != 'sql':
+        return {kind: found for kind, found in declared.items() if found}
+    if not os.environ.get('OPENLINEAGE_URL'):
         return {}
     from mage_ai.pipeline_services.runtime import sql
 
@@ -1107,13 +1121,14 @@ def run_chain(request: Dict) -> Dict:
             continue
         print(f"{BLOCK_MARKER}{block['uuid']}", flush=True)
         try:
-            values, block_tests, seconds = execute_block(request, block, values)
+            with _declared().collected() as declared:
+                values, block_tests, seconds = execute_block(request, block, values)
         except BlockError as error:
             error.block_uuid = error.block_uuid or block['uuid']
             raise
         tests.extend(dict(t, name=f"{block['uuid']}: {t['name']}") for t in block_tests)
         timing = dict(block_uuid=block['uuid'], seconds=round(seconds, 6))
-        found = _lineage_datasets(request, block)
+        found = _lineage_datasets(request, block, declared)
         if found:
             timing['datasets'] = found
         if request.get('keep_outputs') and position + 1 < len(blocks):
@@ -1225,7 +1240,8 @@ def execute_block(request: Dict, block: Dict, inputs: List) -> Tuple[List, List,
     try:
         for preprocessor in preprocessors:
             _call(preprocessor, inputs, kwargs)
-        result = _call(functions[0], inputs, kwargs)
+        typed = _mageml_file('mage_worker_typed_inputs', '..', '..', 'shared', 'typed_inputs.py')
+        result = _call(functions[0], *typed.as_hinted(functions[0], inputs, kwargs))
     except Exception as error:
         raise BlockError('run', f'{type(error).__name__}: {error}', _user_traceback())
     seconds = time.monotonic() - started
@@ -2292,10 +2308,12 @@ def main() -> None:
     logging.Logger.addHandler = _add_handler_once
     project = os.environ.get('MAGE_REPO_PATH')
     if project:
-        # Blocks import shared code as `<project>.utils...` and as `utils...`.
-        for path in (os.path.dirname(project), project):
-            if path not in sys.path:
-                sys.path.insert(0, path)
+        # Blocks import shared code as `<project>.utils...` and as `utils...`, after the
+        # installed packages, as in `mage run`. This file's folder is not theirs to import.
+        here = os.path.dirname(os.path.abspath(__file__))
+        sys.path[:] = [path for path in sys.path if os.path.abspath(path or '.') != here]
+        _mageml_file('mage_worker_import_path', '..', '..', 'shared',
+                     'import_path.py').add_project_to_sys_path(project)
         os.chdir(project)
     level, unknown = log_level(os.environ.get('MAGE_SERVICE_LOG_LEVEL'))
     logging.basicConfig(

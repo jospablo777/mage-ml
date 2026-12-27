@@ -133,6 +133,7 @@ def export_service(
     """
     from mage_ai.pipeline_services import definitions, export
     from mage_ai.pipeline_services.exports import EXPORT_LIMITS, model_registry
+    from mage_ai.settings.mlflow_address import user_tracking_uri
 
     registry = None
     if service:
@@ -147,7 +148,7 @@ def export_service(
         include = [*saved['include'], *include]
         model = [*[f"{m['name']}={m['uri']}" for m in saved['models']], *model]
         # MLFLOW_TRACKING_URI in the environment wins, so CI can reach the registry its way.
-        if not os.environ.get('MLFLOW_TRACKING_URI'):
+        if not user_tracking_uri():
             registry = saved['model_registry']
     if not pipelines:
         typer.echo('Name the pipelines to export, or a saved service with --service.', err=True)

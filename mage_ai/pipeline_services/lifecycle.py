@@ -9,7 +9,6 @@ a reviewer what moved: the project files, the requirements, a model version, the
 """
 import hashlib
 import json
-import os
 import re
 import shutil
 from dataclasses import dataclass, field
@@ -19,6 +18,7 @@ from typing import Dict, List, Optional
 import yaml
 
 from mage_ai.pipeline_services import definitions, export, exports
+from mage_ai.settings.mlflow_address import user_tracking_uri
 from mage_ai.shared.flags import flag
 
 BUILD_DIR = Path('.mage') / 'build'
@@ -62,7 +62,7 @@ def capture(repo_path: str, name: str) -> export.Capture:
     from mage_ai.pipeline_services.exports import EXPORT_LIMITS, model_registry
 
     saved = definitions.load_definition(repo_path, name)
-    registry = None if os.environ.get('MLFLOW_TRACKING_URI') else saved['model_registry']
+    registry = None if user_tracking_uri() else saved['model_registry']
     with model_registry(registry, EXPORT_LIMITS):
         return export.capture(
             repo_path,
@@ -461,7 +461,7 @@ class PromoteError(definitions.DefinitionError):
 
 def _registry(repo_path: str, name: str):
     saved = definitions.load_definition(repo_path, name)
-    registry = None if os.environ.get('MLFLOW_TRACKING_URI') else saved['model_registry']
+    registry = None if user_tracking_uri() else saved['model_registry']
     return saved, exports.model_registry(registry, exports.CHECK_LIMITS)
 
 

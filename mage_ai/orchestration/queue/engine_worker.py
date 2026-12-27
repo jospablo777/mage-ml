@@ -95,7 +95,8 @@ def _set_up() -> None:
     """As the process queue sets up each worker: error reporting, tracing, log format."""
     from mage_ai.orchestration.queue.process_queue import Worker
     from mage_ai.settings import SENTRY_DSN
-    from mage_ai.settings.repo import add_project_to_sys_path, get_repo_path
+    from mage_ai.settings.repo import get_repo_path
+    from mage_ai.shared.import_path import add_project_to_sys_path
 
     worker = Worker.__new__(Worker)
     worker.dsn = SENTRY_DSN

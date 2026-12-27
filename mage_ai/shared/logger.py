@@ -1,7 +1,7 @@
 import json
 import logging
 import time
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from typing import Callable, List
 
 from mage_ai.settings import SERVER_LOGGING_TEMPLATE
@@ -125,6 +125,25 @@ class LoggingLevel(StrEnum):
         return level.upper() in cls.__members__
 
 
+@contextmanager
+def _step(message: str):
+    """
+    A line when a step starts and one when it ends, each whole and in one write: `...DONE`
+    without an end of line ran into the next message, and into those of a block that ran at
+    the same time (F-36). The second names its step by the first line of the message (the
+    rest is the query).
+    """
+    name = next((line.strip() for line in message.splitlines() if line.strip()), message)
+    print(f'{message}...\n', end='')
+    start = time.monotonic()
+    try:
+        yield
+    except BaseException:
+        print(f'{name}: failed after {time.monotonic() - start:.1f} s\n', end='')
+        raise
+    print(f'{name}: done in {time.monotonic() - start:.1f} s\n', end='')
+
+
 class VerboseFunctionExec:
     def __init__(
         self,
@@ -132,40 +151,25 @@ class VerboseFunctionExec:
         prefix: str = '',
         verbose: bool = True,
     ):
-        self.message = message
-        self.verbose = verbose
-        self.prefix = prefix
+        self.step = _step(f'{prefix} {message}'.strip()) if verbose else nullcontext()
 
     def __enter__(self):
-        if self.verbose:
-            enter_message = f'{self.prefix} {self.message}...'
-            print(enter_message, end='')
+        self.step.__enter__()
 
     def __exit__(self, exc_type, exc_value, exc_tb):
-        if self.verbose:
-            if exc_type is None:
-                print(f'{self.prefix} DONE')
-            else:
-                print(f'{self.prefix} FAILED')
+        self.step.__exit__(exc_type, exc_value, exc_tb)
 
 
 class VerbosePrintHandler:
     def __init__(self, start_msg, verbose=False):
         self.verbose = verbose
         if verbose:
-            print(start_msg)
-        self.exists_previous_message = False
+            print(f'{start_msg}\n', end='')
 
     @contextmanager
     def print_msg(self, msg):
-        if self.verbose:
-            if self.exists_previous_message:
-                print('\r├─ ')
-            print(f'└─ {msg}...', end='')
-        yield msg
-        if self.verbose:
-            print('DONE', end='')
-            self.exists_previous_message = True
+        with _step(f'└─ {msg}') if self.verbose else nullcontext():
+            yield msg
 
 
 class BlockFunctionExec:

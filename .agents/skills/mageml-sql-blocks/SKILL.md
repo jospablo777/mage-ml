@@ -124,6 +124,8 @@ mage run <project> <pipeline>
   runs; check them before trusting a row count downstream.
 - **`mage preview` runs PostgreSQL and DuckDB SQL blocks into a preview schema**, never
   their own tables; raw SQL blocks and other databases don't run in previews.
+- **The result reaches a Python block as pandas**, or as Polars when the block's parameter
+  has the type hint `pl.DataFrame` or `pl.LazyFrame`.
 - `exact_numbers: true` (PostgreSQL, DuckDB) keeps decimals exact instead of floats.
 - Templates for incremental loads, deduplication, date spines, running totals and data
   quality reports are in the editor's SQL block templates; they run on PostgreSQL and DuckDB.

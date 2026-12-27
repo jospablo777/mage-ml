@@ -251,5 +251,8 @@ def run_block(
             raise PipelineEnvironmentError(
                 message + (f' {hint}' if hint else '') + (f'\n\n{details}' if details else '')
             )
+        from mage_ai.shared import declared_datasets
+
+        declared_datasets.add(result.get('datasets'))
         outputs = [worker.read_input(record) for record in result.get('outputs') or []]
         return outputs, list(result.get('tests') or [])

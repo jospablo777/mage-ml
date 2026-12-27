@@ -27,8 +27,8 @@ MAGE_WORKER_COMMAND="python /path/to/other_worker.py" \
   names. The worker makes both descriptors non-inheritable, so programs a block starts
   cannot write to them.
 - stdout and stderr: what blocks print. MageML files it under the block that is running.
-- `MAGE_REPO_PATH`: the project. The worker puts it and its parent on `sys.path` and starts
-  in it.
+- `MAGE_REPO_PATH`: the project. The worker puts it and its parent at the end of `sys.path`,
+  after the installed packages, and starts in it.
 
 ### Messages
 

@@ -57,7 +57,6 @@ from mage_ai.data_preparation.models.triggers import (
     ScheduleType,
     SettingsConfig,
     Trigger,
-    add_or_update_trigger_for_pipeline_and_persist,
 )
 from mage_ai.data_preparation.variable_manager import get_global_variables
 from mage_ai.orchestration import trigger_rules
@@ -105,24 +104,33 @@ def repo_path_forms(repo_path: str) -> List[str]:
             forms.append(real)
     return forms
 
-def _write_back(trigger_config: Trigger) -> None:
+
+def _enabled_at(trigger_config: Trigger, existing: Optional['PipelineSchedule']) -> datetime:
     """
-    last_enabled_at into triggers.yaml. A file the scheduler cannot write (git-sync, a
-    ConfigMap, an image) failed the sync of every pipeline's triggers (L-251): the database
-    keeps the time, and the file is left as it is.
+    Since when the trigger of a triggers.yaml is on. The database keeps it: the sync wrote it
+    into the file, which dropped the file's comments (F-38). A file that has a time, written
+    by a person or an earlier version, counts when it is newer than the database's.
     """
-    try:
-        add_or_update_trigger_for_pipeline_and_persist(
-            trigger_config,
-            trigger_config.pipeline_uuid,
-        )
-    except (OSError, ValueError) as error:
-        # ValueError: TriggerError, a name the file has twice (L-273).
-        logger.warning(
-            f'Trigger {trigger_config.name!r} of pipeline {trigger_config.pipeline_uuid!r}: '
-            f'last_enabled_at is kept in the database only; triggers.yaml was not written '
-            f'({error}).'
-        )
+    written = _in_utc(trigger_config.last_enabled_at)
+    if trigger_config.status != ScheduleStatus.ACTIVE:
+        return written or (existing and existing.last_enabled_at)
+    if existing is None:
+        return written or datetime.now(tz=pytz.UTC)
+    kept = _in_utc(existing.last_enabled_at)
+    if existing.schedule_interval != trigger_config.schedule_interval:
+        return datetime.now(tz=pytz.UTC)
+    if written and (kept is None or written > kept):
+        return written
+    # Switched on in the file since the last sync, or on all along.
+    if existing.status != ScheduleStatus.ACTIVE or kept is None:
+        return datetime.now(tz=pytz.UTC)
+    return kept
+
+
+def _in_utc(value: Optional[datetime]) -> Optional[datetime]:
+    if not isinstance(value, datetime):
+        return None
+    return value.astimezone(pytz.UTC) if value.tzinfo else value.replace(tzinfo=pytz.UTC)
 
 
 # An @always_on trigger's wait after failed runs (always_on_may_restart, L-274).
@@ -413,36 +421,7 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
                 traceback.print_exc()
                 continue
 
-            last_enabled_at = trigger_config.last_enabled_at
-            if (
-                trigger_config.status == ScheduleStatus.ACTIVE
-                and trigger_config.last_enabled_at is None
-                and existing_trigger is not None
-                and existing_trigger.status == ScheduleStatus.ACTIVE
-                and existing_trigger.last_enabled_at is not None
-                and existing_trigger.schedule_interval == trigger_config.schedule_interval
-            ):
-                # Enabled since then: a file the scheduler cannot write (L-251) gave a new
-                # time on each start, and a run due before it was skipped as an initial run.
-                last_enabled_at = existing_trigger.last_enabled_at
-                trigger_config.last_enabled_at = last_enabled_at
-            elif (
-                trigger_config.status == ScheduleStatus.ACTIVE
-                and trigger_config.last_enabled_at is None
-            ):
-                last_enabled_at = datetime.now(tz=pytz.UTC)
-                trigger_config.last_enabled_at = last_enabled_at
-                _write_back(trigger_config)
-            elif (
-                trigger_config.status == ScheduleStatus.ACTIVE
-                and trigger_config.last_enabled_at is not None
-                and existing_trigger is not None
-                and existing_trigger.schedule_interval != trigger_config.schedule_interval
-            ):
-                last_enabled_at = datetime.now(tz=pytz.UTC)
-                trigger_config.last_enabled_at = last_enabled_at
-                _write_back(trigger_config)
-
+            last_enabled_at = _enabled_at(trigger_config, existing_trigger)
             kwargs = dict(
                 description=trigger_config.description,
                 last_enabled_at=last_enabled_at,
@@ -463,7 +442,7 @@ class PipelineSchedule(PipelineScheduleProjectPlatformMixin, BaseModel):
             if existing_trigger:
                 if any([
                     existing_trigger.in_code is not True,
-                    existing_trigger.last_enabled_at != kwargs.get('last_enabled_at'),
+                    _in_utc(existing_trigger.last_enabled_at) != _in_utc(last_enabled_at),
                     existing_trigger.description != kwargs.get('description'),
                     existing_trigger.name != kwargs.get('name'),
                     existing_trigger.pipeline_uuid != kwargs.get('pipeline_uuid'),

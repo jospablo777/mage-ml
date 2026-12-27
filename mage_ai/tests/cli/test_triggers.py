@@ -130,6 +130,55 @@ class TriggersCliTest(DBTestCase):
             enabled = enabled.replace(tzinfo=timezone.utc)
         self.assertGreater(enabled, before)
 
+    def test_on_changes_one_line_of_a_file_a_person_wrote(self):
+        """It wrote the whole file again, without its comments, and added the trigger's token,
+        a secret, for the next git add to take (F-38)."""
+        path = os.path.join(self.repo_path, 'pipelines', self.sales.uuid, 'triggers.yaml')
+        with open(path, encoding='utf-8') as file:
+            kept = file.read()
+        self.addCleanup(lambda: open(path, 'w', encoding='utf-8').write(kept))
+        name = self.nightly.name
+        self.nightly.update(description=None, settings={}, variables={}, sla=None,
+                            start_time=None)
+        text = f"""# Runs after the sales arrive.
+triggers:
+- name: {name}   # the only one
+  status: inactive
+  schedule_type: {self.nightly.schedule_type.value}
+  schedule_interval: '{self.nightly.schedule_interval}'
+"""
+        with open(path, 'w', encoding='utf-8') as file:
+            file.write(text)
+        self.nightly.update(status='inactive')
+        answer = self.cli('on', self.repo_path, str(self.nightly.id))
+        self.assertEqual(answer.exit_code, 0, answer.output)
+        with open(path, encoding='utf-8') as file:
+            result = file.read()
+        self.assertEqual(result, text.replace('inactive', 'active'))
+
+    def test_a_token_a_file_has_follows_the_database(self):
+        from mage_ai.data_preparation.models import triggers
+
+        def trigger(**values):
+            return triggers.Trigger(name='t', pipeline_uuid=self.other.pipeline_uuid,
+                                    schedule_type='api', status='active', **values)
+
+        path = triggers.get_triggers_file_path(self.other.pipeline_uuid)
+        self.assertFalse(os.path.exists(path))
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        triggers.add_or_update_trigger_for_pipeline_and_persist(
+            trigger(token='secret'), self.other.pipeline_uuid)
+        with open(path, encoding='utf-8') as file:
+            self.assertEqual(
+                file.read(), 'triggers:\n- name: t\n  schedule_type: api\n  status: active\n')
+        with open(path, 'a', encoding='utf-8') as file:
+            file.write('  token: before\n')
+        for token, line in (('rotated', '  token: rotated\n'), (None, '')):
+            triggers.add_or_update_trigger_for_pipeline_and_persist(
+                trigger(token=token), self.other.pipeline_uuid)
+            with open(path, encoding='utf-8') as file:
+                self.assertTrue(file.read().endswith('status: active\n' + line))
+
     def test_several_at_once_ask_first(self):
         keys = [str(self.hook.id), str(self.other.id)]
         declined = self.runner.invoke(app, ['triggers', 'on', self.repo_path, *keys],

@@ -9,7 +9,6 @@ import uuid
 
 import pytest
 
-from integration_tests.example_project import local_example
 from integration_tests.postgres.test_db_copy import mage
 
 
@@ -39,7 +38,6 @@ def test_a_project_moves_from_sqlite_to_sql_server(tmp_path, empty_database):
 
     sqlite = f'sqlite:///{tmp_path / "mage.db"}'
     assert mage(tmp_path, sqlite, 'init', 'shop').returncode == 0
-    local_example(tmp_path / 'shop')
     ran = mage(tmp_path, sqlite, 'run', 'shop', 'example_pipeline')
     assert ran.returncode == 0, ran.stdout + ran.stderr
 

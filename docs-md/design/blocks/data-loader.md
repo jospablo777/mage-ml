@@ -27,8 +27,9 @@ will be made available in all blocks that depend on this block.
 A relative path in a block, such as `data/orders.parquet`, starts at the MageML project. Python,
 SQL, R and Rust blocks run in the project folder in the editor, in triggered runs and with
 `mage run`, wherever the server or the command was started from. A DuckDB SQL block's
-`read_parquet('data/orders.parquet')` reads the same file. Before 0.9.3, the editor and `mage
-run` ran Python blocks in the folder the command was started from.
+`read_parquet('data/orders.parquet')` reads the same file. Before 0.9.11, a
+triggered run used the folder the server was started from, which in the Docker image is the one
+above the project.
 
 ## Templates
 

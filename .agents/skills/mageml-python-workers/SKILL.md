@@ -107,6 +107,10 @@ pipeline runs.
 
 - **A `mage_ai.io` connector fails in a worker**: the worker has only its own packages; add
   the connector's (the error names them).
+- **A block fails with a missing package that MageML has**: the worker doesn't see MageML's
+  packages. Add it to the worker's `pyproject.toml`, lock and prepare.
+- **A run that doesn't start** names a worker to prepare: every block's worker is checked
+  before the first block.
 - **Dynamic and replicated blocks** run in MageML's Python; compiling refuses them in a
   worker.
 - **A lock that resolves is not proof of a working set**: an old release may allow versions

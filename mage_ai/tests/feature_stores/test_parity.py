@@ -128,3 +128,51 @@ class CommandTest(TestCase):
         self.assertIn('driver_model is as the model was trained on it', same.output)
         self.assertEqual(different.exit_code, 1, different.output)
         self.assertIn('view driver_stats: its TTL changed (604800.0 to 60.0)', different.output)
+
+
+class OnDemandTest(TestCase):
+    """Feast's offline answer has the inputs of an on demand view, its online answer does
+    not: skew failed with a KeyError on such a service (F-34)."""
+
+    def values(self, online, offline):
+        import tempfile
+        from types import SimpleNamespace
+
+        import pandas as pd
+        import pyarrow.parquet as pq
+
+        from mage_ai.feature_stores import feast_reader
+
+        store = SimpleNamespace(
+            get_online_features=lambda **_: SimpleNamespace(to_dict=lambda: online),
+            get_historical_features=lambda entity_df, **_: SimpleNamespace(
+                to_df=lambda: pd.DataFrame(offline).assign(
+                    event_timestamp=entity_df['event_timestamp'])),
+        )
+        with tempfile.TemporaryDirectory() as out:
+            feast_reader.values(store, dict(
+                features=['rating_scaled:scaled'], entity_rows=[dict(driver_id=1)], out=out))
+            return [pq.read_table(f'{out}/{name}.parquet').to_pydict()
+                    for name in ('offline', 'online')]
+
+    def test_the_inputs_of_an_on_demand_view_are_not_compared(self):
+        offline, online = self.values(
+            dict(driver_id=[1], rating_scaled__scaled=[9.0]),
+            dict(driver_id=[1], driver_stats__rating=[4.5], rating_scaled__scaled=[9.0]),
+        )
+        self.assertEqual(offline, dict(driver_id=[1], rating_scaled__scaled=[9.0]))
+        self.assertEqual(online, offline)
+
+    def test_a_feature_that_was_asked_for_is_never_left_out(self):
+        with self.assertRaisesRegex(ValueError, 'online answer lacks rating_scaled__scaled'):
+            self.values(dict(driver_id=[1]), dict(driver_id=[1], rating_scaled__scaled=[9.0]))
+
+    def test_the_keys_of_the_views_an_on_demand_view_reads_are_needed(self):
+        found = snapshot()
+        found['feature_services'][0]['projections'] = [
+            dict(view='rating_scaled', features=['scaled'])]
+        with patch.object(parity, 'registry', return_value=found):
+            with self.assertRaisesRegex(parity.FeatureStoreError, 'needs driver_id'):
+                parity.skew('/project', 'driver_model', [dict(region='eu')])
+            with self.assertRaisesRegex(parity.FeatureStoreError, 'only on demand features'):
+                parity.training_set('/project', 'driver_model', 'rows.parquet', 'out.parquet')

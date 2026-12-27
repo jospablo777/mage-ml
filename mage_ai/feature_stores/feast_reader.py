@@ -132,6 +132,15 @@ def values(store, request):
         entity_df=entity_df, features=features, full_feature_names=True,
     ).to_df().drop(columns=['event_timestamp'])
     offline_table = pa.Table.from_pandas(offline, preserve_index=False)
+    asked = [ref.replace(':', '__', 1) for ref in features]
+    for where, names in (('online', online), ('offline', offline_table.column_names)):
+        absent = [name for name in asked if name not in names]
+        if absent:
+            raise ValueError(f"Feast's {where} answer lacks {', '.join(absent)}.")
+    # The offline answer also has the inputs of an on demand view, which were not asked for
+    # and the online answer leaves out.
+    offline_table = offline_table.select(
+        [name for name in offline_table.column_names if name in online])
     online_table = pa.table({name: online[name] for name in offline_table.column_names})
     try:
         online_table = online_table.cast(offline_table.schema)

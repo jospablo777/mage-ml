@@ -17,8 +17,8 @@ from mage_ai.cli.app import (
 from mage_ai.cli.utils import parse_runtime_variables, parse_var_options
 from mage_ai.data_preparation.repo_manager import ProjectType
 from mage_ai.services.newrelic import initialize_new_relic
-from mage_ai.settings.repo import add_project_to_sys_path
 from mage_ai.shared.constants import ENV_VAR_INSTANCE_TYPE, InstanceType
+from mage_ai.shared.import_path import add_project_to_sys_path
 
 INIT_CLUSTER_TYPE_DEFAULT = typer.Option(
     None,
@@ -276,6 +276,34 @@ def start(
     )
 
 
+def _workers_ready(pipeline) -> None:
+    """
+    The Python workers a run needs, before its first block; in a terminal it offers to
+    prepare those that are not (F-43).
+    """
+    from mage_ai.data_preparation import environments
+
+    unprepared, problems = environments.check_workers(pipeline)
+    for problem in problems:
+        print(f'[red]{_e(problem)}[/red]')
+    if not problems and unprepared and sys.stdin.isatty():
+        names = ', '.join(worker.alias for worker in unprepared)
+        if typer.confirm(f'Python workers not prepared: {names}. Prepare them now?',
+                         default=True):
+            try:
+                for worker in unprepared:
+                    environments.prepare(worker, log=typer.echo)
+            except environments.PipelineEnvironmentError as error:
+                problems.append(str(error))
+                print(f'[red]{_e(error)}[/red]')
+            unprepared = []
+    for worker in unprepared:
+        print(f'[red]{_e(environments.not_prepared(worker.alias))}[/red]')
+    if problems or unprepared:
+        print('[red]No block ran.[/red]')
+        raise typer.Exit(code=1)
+
+
 @app.command()
 def run(
     project_path: str = RUN_PROJECT_PATH_DEFAULT,
@@ -440,6 +468,8 @@ def run(
             except RunVariableError as error:
                 print(f'[red]{_e(error)}[/red]')
                 raise typer.Exit(code=2)
+            if block_uuid is None:
+                _workers_ready(pipeline)
             default_variables = get_global_variables(pipeline_uuid)
             from mage_ai.orchestration.run_variables import manual_run_defaults
 

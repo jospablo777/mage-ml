@@ -22,7 +22,7 @@ def run(
     from mage_ai.shared.hash import merge_dict
 
     project_path = os.getcwd() if project_path is None else os.path.abspath(project_path)
-    from mage_ai.settings.repo import add_project_to_sys_path
+    from mage_ai.shared.import_path import add_project_to_sys_path
 
     add_project_to_sys_path(project_path)
     pipeline = Pipeline(pipeline_uuid, project_path)
