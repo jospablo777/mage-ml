@@ -5350,12 +5350,12 @@ dev = [
 
 [[package]]
 name = "mageml-cli"
-version = "0.1.7"
+version = "0.1.8"
 source = { editable = "rust/mageml_cli" }
 
 [[package]]
 name = "mageml-engine"
-version = "0.2.12"
+version = "0.2.13"
 source = { editable = "packages/mageml-engine" }
 
 [[package]]

@@ -96,8 +96,47 @@ fn metadata_variables_dir(project: &Path) -> Result<Option<String>, ProjectError
     }
 }
 
+/// FNV-1a of a project's path, 8 hexadecimal digits (`path_digest` in
+/// `mage_ai/settings/data_folder.py`).
+fn path_digest(path: &Path) -> String {
+    let hash = path
+        .as_os_str()
+        .as_encoded_bytes()
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{hash:016x}")[..8].to_string()
+}
+
+/// The project's folder in the data folder: `<name>`, or `<name>-<digest>` when another
+/// project that exists has that one (`own_data_folder` in `mage_ai/settings/data_folder.py`,
+/// which also writes the owner's path; here nothing is written).
+fn own_data_folder(root: &Path, name: &str, project: &Path) -> PathBuf {
+    let folder = root.join(name);
+    let apart = root.join(format!("{name}-{}", path_digest(project)));
+    if apart.is_dir() {
+        return apart;
+    }
+    let owner = std::fs::read_to_string(folder.join(".project_path"))
+        .map(|text| PathBuf::from(text.trim()))
+        .unwrap_or_default();
+    let same = owner == project
+        || std::fs::canonicalize(&owner)
+            .is_ok_and(|real| std::fs::canonicalize(project).is_ok_and(|p| p == real));
+    if !same && !owner.as_os_str().is_empty() && owner.join("metadata.yaml").is_file() {
+        apart
+    } else {
+        folder
+    }
+}
+
 /// `get_variables_dir(repo_path)` for a project that is not on the project platform.
 pub fn variables_dir(project: &Path) -> Result<PathBuf, ProjectError> {
+    if let Some(exact) = env("MAGE_PROJECT_DATA_DIR") {
+        // Relative to the project, as variables_dir; an absolute path stays as it is.
+        return Ok(project.join(exact));
+    }
     let configured = match env("MAGE_DATA_DIR") {
         Some(dir) => dir,
         None => metadata_variables_dir(project)?.unwrap_or_else(|| "~/.mage_data".to_string()),
@@ -110,7 +149,7 @@ pub fn variables_dir(project: &Path) -> Result<PathBuf, ProjectError> {
     let dir = expand_user(&configured);
     let name = project.file_name().unwrap_or_default();
     if dir.is_absolute() && dir != project {
-        Ok(dir.join(name))
+        Ok(own_data_folder(&dir, &name.to_string_lossy(), project))
     } else {
         Ok(absolute(&project.join(dir)))
     }
@@ -237,6 +276,38 @@ mod tests {
             from_url("mysql://u@h/d"),
             Err(ProjectError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn two_projects_of_one_name_have_a_data_folder_each() {
+        let root = std::env::temp_dir().join(format!("mage-cli-folders-{}", std::process::id()));
+        let (first, second) = (root.join("a/demo"), root.join("b/demo"));
+        let data = root.join("data");
+        for folder in [&first, &second] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("metadata.yaml"), "").unwrap();
+        }
+        // Nobody's yet.
+        assert_eq!(own_data_folder(&data, "demo", &first), data.join("demo"));
+        std::fs::create_dir_all(data.join("demo")).unwrap();
+        std::fs::write(
+            data.join("demo/.project_path"),
+            format!("{}\n", first.display()),
+        )
+        .unwrap();
+        assert_eq!(own_data_folder(&data, "demo", &first), data.join("demo"));
+        let apart = data.join(format!("demo-{}", path_digest(&second)));
+        assert_eq!(own_data_folder(&data, "demo", &second), apart);
+        // The first one is gone: the second may be it, moved.
+        std::fs::remove_file(first.join("metadata.yaml")).unwrap();
+        assert_eq!(own_data_folder(&data, "demo", &second), data.join("demo"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_paths_digest_is_the_one_python_computes() {
+        // mage_ai/tests/settings/test_data_folder.py has the same pair.
+        assert_eq!(path_digest(Path::new("/work/a/demo")), "40679af5");
     }
 
     #[test]

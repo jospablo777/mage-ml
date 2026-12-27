@@ -56,7 +56,9 @@ pub fn settings(project: &Project) -> Vec<Setting> {
         value: Some(project.path.display().to_string()),
         source: "argument".into(),
     }];
-    let variables_source = if env("MAGE_DATA_DIR").is_some() {
+    let variables_source = if env("MAGE_PROJECT_DATA_DIR").is_some() {
+        "MAGE_PROJECT_DATA_DIR"
+    } else if env("MAGE_DATA_DIR").is_some() {
         "MAGE_DATA_DIR"
     } else if std::fs::read_to_string(project.path.join("metadata.yaml")).is_ok_and(|t| {
         t.lines()

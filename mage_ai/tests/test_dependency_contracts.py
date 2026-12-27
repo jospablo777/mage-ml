@@ -38,6 +38,19 @@ SECURITY_FLOORS = {
 }
 
 
+class EngineVersionTest(unittest.TestCase):
+    def test_the_engine_prints_its_wheels_version(self):
+        # mage-service --version printed 0.1.0 whatever wheel it came from.
+        import tomllib
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[2]
+        wheel = tomllib.loads((root / 'packages/mageml-engine/pyproject.toml').read_text())
+        crate = tomllib.loads((root / 'mage_ai/pipeline_services/service/crates/service'
+                               / 'Cargo.toml').read_text())
+        self.assertEqual(crate['package']['version'], wheel['project']['version'])
+
+
 class SecurityFloorTest(unittest.TestCase):
     def test_installed_versions_meet_floors(self):
         for package, floor in sorted(SECURITY_FLOORS.items()):
