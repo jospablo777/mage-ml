@@ -39,7 +39,7 @@ Check the usage line; a few take it as an option (`--project`).
 | --- | --- |
 | Which pipelines, with their last run | `mage pipelines list <project>` |
 | A pipeline's blocks, variables and triggers | `mage pipelines show <project> <pipeline>` |
-| Is the wiring right, does the code parse | `mage pipelines validate <project> <pipeline>` |
+| Is the wiring right, does the code parse | `mage pipelines validate <project> <pipeline>`; every pipeline without `<pipeline>` |
 | Recent runs, by status | `mage runs list <project>` |
 | One run's blocks and durations | `mage runs show <project> <run_id>` |
 | A run's log, every line | `mage logs <project> <run_id>` |
@@ -51,6 +51,10 @@ Check the usage line; a few take it as an option (`--project`).
 | Whether the setup works, with fixes | `mage doctor <project>` |
 
 These read commands answer in milliseconds, without starting MageML's Python.
+
+Every command that works on a project takes it as its first argument, with `--project`, or
+from the current folder when that is a project (it has a `metadata.yaml`):
+`mage run shop sales`, `mage run --project shop sales`, and `mage run sales` inside `shop`.
 
 ## Script it
 
@@ -95,6 +99,10 @@ These read commands answer in milliseconds, without starting MageML's Python.
 
 ## Gotchas
 
+- **Ctrl+C stops `mage run`**: the block that runs is stopped with the programs it started,
+  no other block starts, and the exit code is 130. A second Ctrl+C ends it at once.
+- **`mage doctor <project> --fix`** removes what is safe to remove: the `variables_dir` line
+  pipelines from mage-ai carry, a path of another machine that MageML ignores.
 - **`mage` runs the MageML of its environment.** In a uv project, run `uv run mage ...` so it
   is the project's version; another `mage` on PATH may be another version with other
   commands.

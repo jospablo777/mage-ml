@@ -215,7 +215,9 @@ retries, callbacks, conditionals, statuses and logs behave as they do today.
 - **Cheaper writes, for every mode.** Intermediate outputs do not need the analysis
   files and pandas type passes they get today. This saves the write cost without the
   races of writing in a background thread, which this proposal dropped.
-- **Polars lazy chains, opt-in.** A chain of blocks that return LazyFrames could pass the
+- **Polars lazy chains, opt-in.** Today a LazyFrame a Python block returns is written to
+  storage in batches and the next block scans the file; a frame returned unchanged is linked,
+  not written again. A chain of blocks that return LazyFrames could pass the
   plan, so Polars optimizes the chain as one query and runs it once at the end of the
   stage. It changes what a run means: the run page could show only the schema, a sample
   would run the plan again, and errors would surface in the last block. It needs its own

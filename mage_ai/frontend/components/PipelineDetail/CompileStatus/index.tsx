@@ -246,17 +246,22 @@ function UnitRow({ unit }: { unit: CompilationUnitType }) {
     <UnitRowStyle>
       <FlexContainer alignItems="center" justifyContent="space-between">
         <FlexContainer alignItems="center">
-          {unit.state === 'compiling' && <Spinner size={UNIT * 1.25} />}
-          {done && !warned && <Check size={UNIT * 1.5} success />}
-          {warned && <AlertTriangle size={UNIT * 1.5} warning />}
-          {unit.state === 'failed' && <AlertTriangle danger size={UNIT * 1.5} />}
-          {unit.state === 'pending' && <Lightning muted size={UNIT * 1.5} />}
+          <div style={{ flexShrink: 0 }}>
+            {unit.state === 'compiling' && <Spinner size={UNIT * 1.25} />}
+            {done && !warned && <Check size={UNIT * 1.5} success />}
+            {warned && <AlertTriangle size={UNIT * 1.5} warning />}
+            {unit.state === 'failed' && <AlertTriangle danger size={UNIT * 1.5} />}
+            {unit.state === 'pending' && <Lightning muted size={UNIT * 1.5} />}
+          </div>
           <Spacing ml={1} />
           <div style={{ minWidth: 0 }}>
             <Text muted xsmall>{UNIT_KINDS[unit.kind] || unit.kind}</Text>
-            <Text monospace small title={unit.label}>
-              {unit.label}
-            </Text>
+            {/* A chain is a list: a line for each of its blocks, in order. */}
+            {(unit.kind === 'rust_chain' ? unit.block_uuids : [unit.label]).map(name => (
+              <Text key={name} monospace small title={name} wordBreak>
+                {name}
+              </Text>
+            ))}
           </div>
         </FlexContainer>
         <Spacing ml={1}>

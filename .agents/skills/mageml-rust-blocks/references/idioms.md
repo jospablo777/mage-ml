@@ -137,6 +137,7 @@ fn transform(orders: DataFrame) -> Result<DataFrame> {
 | E0597 `does not live long enough` | A `&str` from a `String` that is dropped at the end of the statement | Bind the owner to a `let` that outlives the borrow |
 | E0308 `mismatched types` with `Option` | A nullable column read as plain values | Match the `Option`: `.flatten()`, `let Some(..) else`, or `fill_null` first |
 | E0277 `the trait bound ... is not satisfied` | A type Polars can't put in a column, or `?` on an error without `From` | Convert to a supported type; add `.context("..")` or `map_err` |
+| E0659 `zip` is ambiguous | A crate named like a module of the Polars prelude | A leading `::`: `use ::zip::ZipArchive;` |
 | `the ? operator can only be used in a function that returns Result` | A closure that returns a plain value | Return `Result` from the closure and collect into `Result<Vec<_>>` |
 
 Read the first error only; later ones usually follow from it. `mage rust build <project>`
@@ -149,7 +150,7 @@ prints each with the block file's line.
   `CARGO_TARGET_DIR` set to MageML's build folder (`mageml-engineering-practices`).
 - No `unwrap()` or `expect()` on data; every `ensure!` and `bail!` says what and how many.
 - Nulls are `Option`, never a stand-in value; narrowing uses `try_from`.
-- The frame stays lazy until an exporter or a test needs rows.
+- The frame stays lazy until an exporter needs rows; tests take `&LazyFrame`.
 - Measured against what it replaced, on the same data.
 
 Sources, ideas only: the Rust API Guidelines; *Effective Rust* (Drysdale); the MIT-licensed

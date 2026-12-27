@@ -33,10 +33,26 @@ BINARY_CACHE_MB = int(os.getenv('MAGE_RUST_BINARY_CACHE_MB') or 5000)
 _LOCK = threading.Lock()
 
 
+# What cargo says when it could not download a crate, a build another attempt can finish.
+_NETWORK = re.compile(
+    r'failed to download|failed to fetch|spurious network error|'
+    r'could not resolve host|connection (?:refused|reset|timed out)|operation timed out|'
+    r'network failure|unable to update registry',
+    re.I,
+)
+
+
 class RustBuildError(Exception):
-    def __init__(self, message: str, diagnostics: Optional[List['Diagnostic']] = None):
+    """
+    The block does not build. The same code fails the same way, so a run does not try it
+    again (it waited 30, 60 and 120 seconds first), unless a download failed (F-15).
+    """
+
+    def __init__(self, message: str, diagnostics: Optional[List['Diagnostic']] = None,
+                 retryable: bool = False):
         super().__init__(message)
         self.diagnostics = diagnostics or []
+        self.retryable = retryable
 
 
 @dataclass
@@ -543,7 +559,8 @@ def _failure(prepared: Prepared, result: subprocess.CompletedProcess, verb: str)
         )
     # A dependency, the workspace or the toolchain failed: cargo says why on stderr.
     tail = '\n'.join(result.stderr.strip().splitlines()[-40:])
-    return RustBuildError(f'{verb} the Rust block failed:\n\n{tail}', diagnostics)
+    return RustBuildError(f'{verb} the Rust block failed:\n\n{tail}', diagnostics,
+                          retryable=bool(_NETWORK.search(result.stderr)))
 
 
 def _used_marker(binary: Path) -> Path:
@@ -668,6 +685,7 @@ def build(prepared: Prepared, stream: bool = True) -> Built:
     with _LOCK:
         if _cached_program(cached):
             return Built(binary=cached, cached=True, seconds=0.0)
+        ws.remove_stale_crates(prepared.workspace)
         result = _run_cargo(['build', '--release'], prepared, stream)
         if result.returncode != 0:
             raise _failure(prepared, result, 'Building')
@@ -690,7 +708,7 @@ def build(prepared: Prepared, stream: bool = True) -> Built:
         )
         cached = binary_cache_dir() / prepared.key / prepared.crate
         cached.parent.mkdir(parents=True, exist_ok=True)
-        staging = cached.with_name(f'.{prepared.crate}.{os.getpid()}.tmp')
+        staging = cached.with_name(f'.{prepared.crate}.{os.getpid()}.{threading.get_ident()}.tmp')
         shutil.copy2(binary, staging)
         os.replace(staging, cached)
         _mark_used(cached)
@@ -711,6 +729,7 @@ def build(prepared: Prepared, stream: bool = True) -> Built:
 def check(prepared: Prepared) -> List[Diagnostic]:
     """The compiler's errors and warnings for the block, without building it."""
     with _LOCK:
+        ws.remove_stale_crates(prepared.workspace)
         result = _run_cargo(['check', '--release'], prepared, stream=False)
     diagnostics = parse_messages(result.stdout, prepared)
     if result.returncode != 0 and not any(item.level == 'error' for item in diagnostics):

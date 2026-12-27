@@ -23,7 +23,7 @@ they all exit 0.
 
 | Command | Exit code | Catches |
 | --- | --- | --- |
-| `mage pipelines validate <project> <pipeline>` | 1 on a problem | Missing upstream blocks, cycles, missing files, syntax errors, missing decorators |
+| `mage pipelines validate <project>` | 1 when a pipeline has a problem | In every pipeline (or the one named after the project): missing upstream blocks, cycles, missing files, syntax errors, missing decorators |
 | `mage run <project> <pipeline> --var day=2026-01-31` | 1 when a block or `@test` fails, 2 when the run is refused (a missing or wrong variable) | Code that fails, checks that fail |
 | `mage golden compare <project> <pipeline>` | 1 when an output differs from `golden/<pipeline>.yaml` | Changed results (record with `mage golden record`) |
 | `mage verify-fusion <project> <pipeline> --yes` | 1 when fused and block-by-block outputs differ, 2 when it cannot run | Blocks whose outputs change when fused |
@@ -51,8 +51,8 @@ jobs:
       - run: uv venv && uv pip install "mage-ml==<the version the project runs>"
       - name: Validate and run every pipeline
         run: |
+          uv run mage pipelines validate shop
           for pipeline in $(uv run mage pipelines list shop --json | jq -r '.pipelines[].pipeline'); do
-            uv run mage pipelines validate shop "$pipeline"
             uv run mage run shop "$pipeline" --var day=2026-01-31
             if [ -f "shop/golden/$pipeline.yaml" ]; then uv run mage golden compare shop "$pipeline"; fi
           done

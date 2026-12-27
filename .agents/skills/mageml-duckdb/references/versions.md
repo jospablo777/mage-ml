@@ -5,7 +5,7 @@ MageML runs on DuckDB 1.5 and 2. Which one a block gets:
 | Where | DuckDB |
 | --- | --- |
 | Python and SQL blocks | The `duckdb` package of the environment: 1.5 from MageML's lock; `uv pip install "mage-ml[duckdb]"` in another environment can install 2 |
-| Rust blocks (`mage::duckdb`) | 1.5, compiled into the block by the `duckdb` crate |
+| Rust blocks (`mage::duckdb`) | 2, compiled into the block by the `duckdb` crate; opens the files of both versions |
 | R blocks | The `duckdb` package of the project's rv library (1.5 in MageML's R environment) |
 
 Check the Python one with `python -c "import duckdb; print(duckdb.__version__)"` in the
@@ -22,7 +22,7 @@ versions between 64 and 68
 
 So that a file one block writes opens in every other block, MageML's connections on DuckDB 2
 write the 1.5 format (`storage_compatibility_version = 'v1.5.0'`). That covers SQL blocks,
-`mage_ai.io.duckdb.DuckDB` and development data. Set
+`mage_ai.io.duckdb.DuckDB`, `mage::duckdb` and development data. Set
 `MAGE_DUCKDB_STORAGE_VERSION=latest` once every language of the project runs DuckDB 2.
 
 A connection a block opens itself (`duckdb.connect(path)`) on DuckDB 2 writes the new format,
@@ -66,7 +66,7 @@ non-string keys become MAPs; `Decimal("1E+2")` becomes DECIMAL(3,0); new relatio
    main one: `uv venv /tmp/duck2 && uv pip install --python /tmp/duck2/bin/python
    "mage-ml[duckdb]" "duckdb>=2,<3"`, then `mage run` with that environment
    (`mageml-test-pipeline` compares outputs with golden fingerprints).
-3. Keep `MAGE_DUCKDB_STORAGE_VERSION` unset while R or Rust blocks read the files.
+3. Keep `MAGE_DUCKDB_STORAGE_VERSION` unset while R blocks read the files.
 4. Back up `.duckdb` files first. A file DuckDB 2 wrote in the new format can't be opened by
    the 1.5 a rollback brings back.
 

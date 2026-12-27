@@ -325,7 +325,8 @@ def _block_entry(pipeline, block, project: Path, repo_config, capture_: Capture,
         retry=dict(
             retries=int(retry.retries or 0),
             delay_seconds=float(retry.delay or 0),
-            max_delay_seconds=float(retry.max_delay or 0),
+            # A delay above max_delay is kept, as in MageML (shared/retry.py, retry_wait).
+            max_delay_seconds=float(max(retry.max_delay or 0, retry.delay or 0)),
             exponential_backoff=bool(retry.exponential_backoff),
         ),
         configuration=_json_safe(block.configuration or {}),

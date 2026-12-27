@@ -32,6 +32,7 @@ from .base import (
 from .blocks import r_system_packages
 from .connectors import IBM_MQ_CLIENT_SHA256, IBM_MQ_CLIENT_URL
 from .pipelines import describe_trigger
+from .variables import dockerfile_variables
 
 # Deployment files, rendered with the service's name: (template, destination).
 # The arm64 entry of the image workflow's matrix, left out when the image is amd64 only.
@@ -641,6 +642,7 @@ RUN if [ "$TARGETARCH" != "amd64" ]; then \\
     # The project's LLM gateway settings (llm_settings.py), which the engine serves.
     copy_llm = ('COPY --chown=mage:mage llm.json ./llm.json\n'
                 if (capture_.project / 'llm.yaml').is_file() else '')
+    project_env = dockerfile_variables(capture_)
     if capture_.models:
         copy_models = 'COPY --chown=mage:mage models ./models\n'
         models_env = ' \\\n    MAGE_SERVICE_MODELS_DIR=/srv/mage-service/models'
@@ -677,7 +679,7 @@ ENV MAGE_SERVICE_DIR=/srv/mage-service \\
     MAGE_SERVICE_DATA=/var/lib/mage-service \\
     MAGE_SERVICE_HOST=0.0.0.0 \\
     MAGE_SERVICE_PORT=8080{models_env}{python_env}{ibm_mq_env}
-USER mage
+{project_env}USER mage
 VOLUME /var/lib/mage-service
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \\

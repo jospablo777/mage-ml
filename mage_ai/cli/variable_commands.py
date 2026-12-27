@@ -8,13 +8,14 @@ from typing import Any, Dict, Optional
 
 import typer
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, ProjectCommands, _e, app
 from mage_ai.cli.messages import close_names, error
 
-variables_app = typer.Typer(help="List, set and unset a pipeline's global variables.")
+variables_app = typer.Typer(
+    cls=ProjectCommands, help="List, set and unset a pipeline's global variables.")
 app.add_typer(variables_app, name='variables')
 
-PROJECT = typer.Argument(..., help='path of the MageML project.')
+PROJECT = typer.Argument(..., help=PROJECT_HELP)
 PIPELINE = typer.Argument(..., help="the pipeline's UUID.")
 NAME = typer.Argument(..., help="the variable's name, as blocks read it from kwargs.")
 VALUE = typer.Argument(..., help='the value: JSON when it reads as JSON (42, true, null, '

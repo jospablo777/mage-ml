@@ -11,13 +11,14 @@ from typing import Any, Dict, List, Optional
 
 import typer
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, ProjectCommands, _e, app
 from mage_ai.cli.messages import close_names, error
 
-outputs_app = typer.Typer(help="List and show the outputs a pipeline's blocks stored.")
+outputs_app = typer.Typer(
+    cls=ProjectCommands, help="List and show the outputs a pipeline's blocks stored.")
 app.add_typer(outputs_app, name='outputs')
 
-PROJECT = typer.Argument(..., help='path of the MageML project.')
+PROJECT = typer.Argument(..., help=PROJECT_HELP)
 PIPELINE = typer.Argument(..., help="the pipeline's UUID.")
 BLOCK = typer.Argument(..., help="the block's UUID.")
 RUN = typer.Option(None, '--run', help='id of the pipeline run; the latest completed one by '

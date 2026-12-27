@@ -79,6 +79,7 @@ function OverwriteVariables({
   const buildValueRowEl = (uuid: string, value: string) => {
     const sharedValueElProps = {
       borderless: true,
+      fullWidth: true,
       key: `variable_uuid_input_${uuid}`,
       monospace: true,
       onChange: (e) => {
@@ -90,6 +91,7 @@ function OverwriteVariables({
       },
       paddingHorizontal: 0,
       placeholder: 'Variable value',
+      title: value === null || typeof value === 'undefined' ? undefined : String(value),
       value,
     };
 

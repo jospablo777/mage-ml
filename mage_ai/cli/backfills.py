@@ -10,13 +10,14 @@ from typing import Dict, List, Optional
 
 import typer
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, ProjectCommands, _e, app
 from mage_ai.cli.messages import close_names, error
 
-backfills_app = typer.Typer(help='List, create, run and cancel backfills.')
+backfills_app = typer.Typer(
+    cls=ProjectCommands, help='List, create, run and cancel backfills.')
 app.add_typer(backfills_app, name='backfills')
 
-PROJECT = typer.Argument(..., help='path of the MageML project.')
+PROJECT = typer.Argument(..., help=PROJECT_HELP)
 BACKFILL = typer.Argument(..., help='the backfill, by id or by name.')
 PIPELINE_FILTER = typer.Option(None, '--pipeline', help="only this pipeline's backfills.")
 JSON_OUTPUT = typer.Option(False, '--json', help='print JSON (documented keys) instead of a '

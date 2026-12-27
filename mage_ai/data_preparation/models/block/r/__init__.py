@@ -34,6 +34,9 @@ def _replayed_test(result: Dict) -> Callable:
 
 
 class RBlock(Block):
+    # They ran in R; run_tests reports them.
+    tests_read_outputs = False
+
     def _execute_block(
         self,
         outputs_from_input_vars,

@@ -47,7 +47,7 @@ mage apps [OPTIONS] PROJECT_PATH [NAME]
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `NAME` | an app, to run it. |
 | `--port` | the port to run the app on, at 127.0.0.1. (default `8600`) |
 
@@ -81,7 +81,7 @@ mage export service [OPTIONS] PROJECT_PATH [PIPELINES]...
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINES` | uuids of the pipelines to export; optional with --service. |
 | `--out, -o` | directory for the Docker build context. (required) |
 | `--name` | service name; defaults to the pipeline. |
@@ -105,7 +105,7 @@ mage export spark-stream [OPTIONS] PROJECT_PATH PIPELINE_UUID OUTPUT
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the streaming pipeline. (required) |
 | `OUTPUT` | the folder to write. (required) |
 
@@ -119,7 +119,7 @@ mage project-export [OPTIONS] PROJECT_PATH OUTPUT
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `OUTPUT` | the zip to write. (required) |
 | `--pipelines` | pipelines to export, comma separated; all if empty. |
 
@@ -140,7 +140,7 @@ mage project-import [OPTIONS] PROJECT_PATH ARCHIVE
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `ARCHIVE` | a zip made by mage project-export. (required) |
 | `--mode` | skip: leave pipelines the project has; replace: overwrite them. (default `skip`) |
 | `--dry-run, --no-dry-run` | print what would change, and write nothing. |
@@ -189,7 +189,7 @@ mage reports [OPTIONS] PROJECT_PATH [NAME]
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `NAME` | a report, to show its renders. |
 | `--render, --no-render` | render the report now and wait for it. |
 
@@ -211,7 +211,7 @@ mage service build [OPTIONS] NAME
 | Argument or option | What it is |
 | --- | --- |
 | `NAME` |   (required) |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 | `--image` | also build the Docker image. |
 | `--tag` | image tag; defaults to the service name. |
 | `--platform` | platforms to build for with --build, such as linux/amd64,linux/arm64; uses docker buildx. Several platforms need --push. |
@@ -231,7 +231,7 @@ mage service call [OPTIONS] NAME [PIPELINE]
 | `NAME` |   (required) |
 | `PIPELINE` | the pipeline; optional when the service has one. |
 | `--env` | a deployed environment; without it, the local `mage service run`. |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 | `--var` | a run variable (JSON values allowed); repeatable. (default `[]`) |
 | `--block` | the block whose output to print; the last one with an output by default. |
 | `--wait` | seconds to wait for the run. (default `120`) |
@@ -247,7 +247,7 @@ mage service check [OPTIONS] [NAME]
 | Argument or option | What it is |
 | --- | --- |
 | `NAME` |   |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 | `--affected` | check the services that changed files touch, for CI. |
 | `--base` | with --affected, the Git ref the changes are against. (default `origin/main`) |
 | `--locked` | also fail when service.lock is not the build's, for CI. |
@@ -263,7 +263,7 @@ mage service ci [OPTIONS]
 
 | Argument or option | What it is |
 | --- | --- |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 | `--deploy` | deploy the services that define ENV on a push to BRANCH or a tag; repeatable. (default `[]`) |
 | `--promote` | ENV's rule deploys the image SOURCE runs instead of building; repeatable. (default `[]`) |
 | `--force, --no-force` | replace the workflow. |
@@ -280,7 +280,7 @@ mage service deploy [OPTIONS] NAME
 | --- | --- |
 | `NAME` |   (required) |
 | `--env` | the environment to deploy to. (required) |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 | `--timeout` | seconds to wait for the service to be healthy. (default `120`) |
 | `--allow-uncommitted` | deploy uncommitted changes; the reason is recorded on the deployment. |
 | `--if-changed` | do nothing when the environment already runs this lock with these values. |
@@ -301,7 +301,7 @@ mage service diff [OPTIONS] NAME
 | --- | --- |
 | `NAME` |   (required) |
 | `--env` | the environment to deploy to. (required) |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage service export
 
@@ -316,7 +316,7 @@ mage service export [OPTIONS] NAME
 | `NAME` |   (required) |
 | `--out, -o` | folder for the build context. (required) |
 | `--force, --no-force` | replace a non-empty folder. |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage service list
 
@@ -328,7 +328,7 @@ mage service list [OPTIONS]
 
 | Argument or option | What it is |
 | --- | --- |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 | `--env` | only the services that define this environment. |
 | `--json` | as JSON, for CI. |
 
@@ -351,7 +351,7 @@ mage service logs [OPTIONS] NAME
 | --- | --- |
 | `NAME` |   (required) |
 | `--env` | a deployed environment; without it, the local `mage service run`. |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 | `--run` | the run; the latest by default. |
 | `--block` | only this block's lines. |
 | `--tail` | only the last lines. |
@@ -368,7 +368,7 @@ mage service migrate [OPTIONS]
 
 | Argument or option | What it is |
 | --- | --- |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage service models
 
@@ -381,7 +381,7 @@ mage service models [OPTIONS] NAME
 | Argument or option | What it is |
 | --- | --- |
 | `NAME` |   (required) |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage service new
 
@@ -396,7 +396,7 @@ mage service new [OPTIONS] NAME
 | `NAME` | service name: lowercase letters, digits and -. (required) |
 | `--pipelines` | pipeline uuids, separated by commas. (required) |
 | `--description` | what the service does. |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage service promote
 
@@ -415,7 +415,7 @@ mage service promote [OPTIONS] NAME
 | `--move-alias` | move the uri's alias to the version in the registry. |
 | `--reason` | recorded with it. |
 | `--env` | then build, test and deploy to this environment. |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage service rollback
 
@@ -429,7 +429,7 @@ mage service rollback [OPTIONS] NAME
 | --- | --- |
 | `NAME` |   (required) |
 | `--env` | the environment to deploy to. (required) |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage service rollout
 
@@ -445,7 +445,7 @@ mage service rollout [OPTIONS] NAME [ACTION] [MODEL]
 | `ACTION` | status, or pause, resume, promote or rollback. |
 | `MODEL` | the model; every one for status. |
 | `--env` | a deployed environment; without it, the local `mage service run`. |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage service run
 
@@ -458,7 +458,7 @@ mage service run [OPTIONS] NAME
 | Argument or option | What it is |
 | --- | --- |
 | `NAME` |   (required) |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 | `--env` | the environment whose values to use. (default `dev`) |
 | `--port` | the port of the service API. (default `6790`) |
 | `--reload` | start it again, from a new build, when its files change. |
@@ -475,7 +475,7 @@ mage service runs [OPTIONS] NAME
 | --- | --- |
 | `NAME` |   (required) |
 | `--env` | a deployed environment; without it, the local `mage service run`. |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 | `--pipeline` | only this pipeline's runs. |
 | `--status` | queued, running, completed, failed or cancelled. |
 | `--limit` | the most recent runs to show. (default `20`) |
@@ -491,7 +491,7 @@ mage service status [OPTIONS] [NAME]
 | Argument or option | What it is |
 | --- | --- |
 | `NAME` |   |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage service test
 
@@ -504,7 +504,7 @@ mage service test [OPTIONS] NAME
 | Argument or option | What it is |
 | --- | --- |
 | `NAME` |   (required) |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage shares
 
@@ -516,7 +516,7 @@ mage shares [OPTIONS] PROJECT_PATH [ACTION] [SHARE] [RECIPIENT]
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `ACTION` | token or revoke. |
 | `SHARE` | the share, as in shares.yaml. |
 | `RECIPIENT` | a recipient of the share. |
@@ -541,7 +541,7 @@ mage spark-stream [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the streaming pipeline. (required) |
 | `--remote` | the Spark Connect server, sc://host:15002. (required) |
 | `--checkpoint` | where Spark keeps the positions: a durable path it writes. (required) |

@@ -1,7 +1,7 @@
 # Data exporter blocks (Python)
 
-A data exporter writes its input to a destination. What it returns is not used; return
-nothing.
+A data exporter writes its input to a destination. Return the data when another block
+follows, which gets it as its input; otherwise return nothing.
 
 ```python
 from os import path

@@ -10,9 +10,9 @@ start from it.
 from datetime import timedelta
 from os import path
 
-from mage_ai.data_preparation.repo_manager import get_repo_path
 from mage_ai.io.amplitude import Amplitude
 from mage_ai.io.config import ConfigFileLoader
+from mage_ai.settings.repo import get_repo_path
 
 if 'data_loader' not in globals():
     from mage_ai.data_preparation.decorators import data_loader, test
@@ -81,9 +81,9 @@ def test_one_row_per_user(output, *args) -> None:
 ```python
 from os import path
 
-from mage_ai.data_preparation.repo_manager import get_repo_path
 from mage_ai.io.amplitude import Amplitude
 from mage_ai.io.config import ConfigFileLoader
+from mage_ai.settings.repo import get_repo_path
 
 if 'data_exporter' not in globals():
     from mage_ai.data_preparation.decorators import data_exporter

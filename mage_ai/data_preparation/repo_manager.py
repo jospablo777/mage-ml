@@ -3,13 +3,13 @@ import logging
 import os
 import traceback
 import uuid
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 from warnings import warn
 
 import ruamel.yaml
 
 from mage_ai.cluster_manager.constants import ClusterType
-from mage_ai.data_preparation.templates.utils import copy_template_directory
+from mage_ai.data_preparation.templates.utils import add_template_directory
 from mage_ai.settings import INITIAL_METADATA, settings
 from mage_ai.settings.repo import (
     DEFAULT_MAGE_DATA_DIR,
@@ -76,6 +76,7 @@ class RepoConfig:
         self.queue_config = None
         self._pipelines = None
         self.retry_config = None
+        self.env = None
         self.ldap_config = None
         self.s3_bucket = None
         self.s3_path_prefix = None
@@ -169,6 +170,8 @@ class RepoConfig:
             )
             # Change previews: SQL blocks on or off, and their schema (preview_tables.py).
             self.previews = repo_config.get('previews') or dict()
+            # The variables of its blocks (environment_variables.py).
+            self.env = repo_config.get('env')
             # The Feast repository and worker for parity checks (feature_stores/parity.py).
             self.feature_store = repo_config.get('feature_store') or dict()
         except Exception as err:
@@ -254,11 +257,17 @@ def init_repo(
     cluster_type: str = None,
     project_uuid: str = None,
     root_project: bool = False,
-) -> None:
+    into_existing: bool = False,
+) -> List[str]:
     """
-    Initialize a repository under the current path.
+    Makes a project at repo_path. With into_existing the folder may exist: the files it has
+    stay as they are, the others are created, and the ones that stayed are returned. A folder
+    with a metadata.yaml is refused: it is a project already, or another program's.
     """
-    if os.path.exists(repo_path):
+    if os.path.exists(repo_path) and (
+        not into_existing or not os.path.isdir(repo_path)
+        or os.path.exists(os.path.join(repo_path, 'metadata.yaml'))
+    ):
         raise FileExistsError(f'Repository {repo_path} already exists')
 
     new_config = dict()
@@ -268,7 +277,7 @@ def init_repo(
         except Exception:
             logger.exception('Error loading initial metadata.')
     if project_type == ProjectType.MAIN:
-        copy_template_directory('main', repo_path)
+        kept = add_template_directory('main', repo_path)
         new_config.update(
             cluster_type=cluster_type,
         )
@@ -278,7 +287,7 @@ def init_repo(
             os.path.expanduser(os.getenv(MAGE_DATA_DIR_ENV_VAR) or DEFAULT_MAGE_DATA_DIR),
             exist_ok=True,
         )
-        copy_template_directory('repo', repo_path)
+        kept = add_template_directory('repo', repo_path)
         new_config.update(
             project_type=ProjectType.SUB.value,
             cluster_type=cluster_type,
@@ -290,12 +299,13 @@ def init_repo(
             os.path.expanduser(os.getenv(MAGE_DATA_DIR_ENV_VAR) or DEFAULT_MAGE_DATA_DIR),
             exist_ok=True,
         )
-        copy_template_directory('repo', repo_path)
+        kept = add_template_directory('repo', repo_path)
 
     if not project_uuid:
         project_uuid = uuid.uuid4().hex
     new_config.update(project_uuid=project_uuid)
     get_repo_config(repo_path, root_project=root_project).save(**new_config)
+    return kept
 
 
 def get_repo_config(

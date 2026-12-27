@@ -50,6 +50,7 @@ class BinaryCacheTest(unittest.TestCase):
             pass
 
         with patch.object(build, 'binary_cache_dir', return_value=self.root), \
+                patch.object(build.ws, 'remove_stale_crates'), \
                 patch.object(build, '_run_cargo', side_effect=Built) as cargo:
             with self.assertRaises(Built):
                 build.build(prepared, stream=False)

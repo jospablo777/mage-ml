@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Tuple
 
 from mage_ai.data_preparation.models.block.rust.inputs import StoredTable
+from mage_ai.data_preparation.models.variables import table_files
 from mage_ai.shared.loaded import lazy_module
 
 pd = lazy_module('pandas')
@@ -85,7 +86,13 @@ def write_value(value: Any, directory: str, index: int) -> Dict:
         return dict(kind='frame', format='parquet', path=value.path)
     frame_path = os.path.join(directory, f'input_{index}.arrow')
     if isinstance(value, pl.LazyFrame):
-        value = value.collect()
+        source = table_files.file_of(value)
+        if source is not None:
+            # A stored table as it is: the block reads its file.
+            return dict(kind='frame', format='parquet', path=os.path.abspath(source.path))
+        # Written as it is computed, without the whole table in Python's memory.
+        value.sink_ipc(frame_path, compression='uncompressed')
+        return dict(kind='frame', format='ipc', path=os.path.basename(frame_path))
     if isinstance(value, pl.DataFrame):
         value.write_ipc(frame_path, compression='uncompressed')
         return dict(kind='frame', format='ipc', path=os.path.basename(frame_path))
@@ -139,6 +146,11 @@ def read_outputs(result: Dict, job_dir: str) -> Tuple[List[Any], List[Dict]]:
         kind = record.get('kind')
         if kind == 'frame':
             path = os.path.join(job_dir, record['path'])
+            if record.get('format') == 'parquet':
+                # Stored as this file, without the table in Python's memory; the caller
+                # keeps the job directory for as long as the frame.
+                outputs.append(table_files.scan(path, eager=True))
+                continue
             # From bytes in memory, never a memory map: the job directory is removed
             # after the run.
             with open(path, 'rb') as file:

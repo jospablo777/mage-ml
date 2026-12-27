@@ -41,7 +41,7 @@ flowchart LR
 | [`mage create-spark-cluster`](#mage-create-spark-cluster) | Create EMR cluster for MageML project. |
 | [`mage db copy`](#mage-db-copy) | Copy the project's metadata database (runs, triggers, users, roles, secrets) into an empty one, such as PostgreSQL when the project outgrows SQLite. Stop the server and the scheduler first: writes during the copy are not copied. Then set MAGE_DATABASE_CONNECTION_URL to the new database. |
 | [`mage db repoint`](#mage-db-repoint) | Re-point a project's triggers, secrets and jobs to where the project is now, after a restore or a move to another path. The metadata database keeps them under the path the project had, so at a new path the project sees none of them. A server re-points them at start when the old path no longer holds the project; this command is for the other cases its warning names. Stop the server first: the command refuses while a server holds the scheduler lease. A trigger made again at the new path since (same pipeline and name) is removed when it has no runs, and the old one, which has the run history, is kept; one with runs, or a secret set under both paths, stops the command with a list. Exits 0 when re-pointed, 1 when such a clash stopped it, 2 when a server runs or the project is missing. |
-| [`mage doctor`](#mage-doctor) | Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed. |
+| [`mage doctor`](#mage-doctor) | Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed. --fix corrects what is safe to correct. |
 | [`mage help`](#mage-help) | Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose. |
 | [`mage status`](#mage-status) | Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine. |
 | [`mage upgrade-check`](#mage-upgrade-check) | Check for a newer MageML release than the one installed (the repository's latest release, as the server's header badge does). Exits 0 when up to date, 1 when a newer release is out, 3 when the release list cannot be reached: a script can act on it. |
@@ -179,7 +179,7 @@ Would re-point 1 trigger(s), 1 secret(s), 0 job(s) from /home/me/projects/demo t
 
 ## mage doctor
 
-Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed.
+Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed. --fix corrects what is safe to correct.
 
 ```text
 mage doctor [OPTIONS] [PROJECT_PATH]
@@ -189,6 +189,7 @@ mage doctor [OPTIONS] [PROJECT_PATH]
 | --- | --- |
 | `PROJECT_PATH` | path of the MageML project (the current folder by default). |
 | `--json` | print JSON (documented keys). |
+| `--fix` | remove the variables_dir lines pipelines keep from mage-ai, which MageML ignores. |
 
 **Check the setup; each problem comes with its fix (exit 1 when one must be fixed)**
 

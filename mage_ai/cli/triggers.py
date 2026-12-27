@@ -14,13 +14,14 @@ from typing import Dict, List, Optional
 
 import typer
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, ProjectCommands, _e, app
 from mage_ai.cli.messages import close_names, error
 
-triggers_app = typer.Typer(help='List, show, turn on and off, and run triggers.')
+triggers_app = typer.Typer(
+    cls=ProjectCommands, help='List, show, turn on and off, and run triggers.')
 app.add_typer(triggers_app, name='triggers')
 
-PROJECT = typer.Argument(..., help='path of the MageML project.')
+PROJECT = typer.Argument(..., help=PROJECT_HELP)
 PIPELINE_FILTER = typer.Option(None, '--pipeline', help="only this pipeline's triggers.")
 STATUS_FILTER = typer.Option(None, '--status', help='only active or inactive triggers.')
 TYPE_FILTER = typer.Option(None, '--type', help='only triggers of this type: time, api, event '

@@ -5,13 +5,13 @@ from typing import List
 import typer
 from rich import print
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, _e, app
 from mage_ai.cli.quality import SPARK_ENV_DEFAULT, _run_records_setup
 
 
 @app.command('spark-stream')
 def spark_stream_run(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the streaming pipeline.'),
     remote: str = typer.Option(..., '--remote', help='the Spark Connect server, sc://host:15002.'),
     checkpoint: str = typer.Option(

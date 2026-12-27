@@ -12,6 +12,10 @@ Every command of the `mage` CLI, by what it is for. `mage help <command>` and
 In a uv project, run them as `uv run mage ...`. `mage help <group>`, such as
 `mage help triggers`, lists the commands of a group.
 
+Every command that works on a project takes it in three ways: as its first argument
+(`mage run shop sales`), with `--project` (`mage run --project shop sales`), or not at
+all inside the project's folder (`mage run sales`).
+
 When a command fails, the error says what went wrong and what to run next, then
 links the command's help and its section of this reference:
 
@@ -67,7 +71,7 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage golden compare`: Compare a run with `golden/<pipeline>.yaml:` each block equal or different (rows, columns, values), and each effect count. Exits with 1 when anything differs.
 - `mage golden record`: Write `golden/<pipeline>.yaml` from a completed run: a fingerprint of each block's outputs and the counts of the effect probes the file declares.
 - `mage health`: Show how a pipeline is doing: its runs over 30 days (a strip of statuses, success rates, p50 and p95 durations), the blocks that failed with their last error, and its triggers; a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded (--once, --json), for cron and CI.
-- `mage init`: Initialize MageML project.
+- `mage init`: Initialize MageML project. In a folder that exists, such as the current one (mage init .), it creates the files a project needs and leaves the folder's own as they are.
 - `mage logs`: Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on.
 - `mage openapi`: Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables.
 - `mage outputs list`: List each block's stored outputs for a run: type, rows and columns. Run with no outputs stored (an exporter that returns nothing) are left out.
@@ -76,10 +80,10 @@ Create a project, start the server, run pipelines and look into their runs.
 - `mage pipelines graph`: Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run.
 - `mage pipelines list`: List a project's pipelines: type, blocks, triggers (active of all) and the last run.
 - `mage pipelines show`: Show a pipeline: its blocks with what each waits for, the settings its runs use (retries, concurrency, executor, each block's own) with where each is set, its global variables, its triggers, its last runs and the editor's address for it.
-- `mage pipelines validate`: Check a pipeline: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one.
+- `mage pipelines validate`: Check a pipeline, or every pipeline of the project, a line for each: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one.
 - `mage preview`: Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters and sensors never run; SQL blocks on PostgreSQL or DuckDB write to a preview schema, never their own tables; so nothing reaches a destination.
 - `mage reproduce`: Run a pipeline run again with the code it ran with (restored from its run record), its variables and its execution date, then compare every block's outputs with the original run's. The pipeline runs in full, so exporters write again.
-- `mage run`: Run pipeline.
+- `mage run`: Run a pipeline here, without the server: each block as it starts and ends, then the seconds and tests of each. Exits with 1 when a block or a test fails. Ctrl+C stops the block that runs, with the programs it started, and exits with 130.
 - `mage run-diff`: Compare what two runs of a pipeline ran with: code (with a diff of each changed file), Python, MageML and package versions, variables, and which blocks' outputs differ.
 - `mage run-timeline`: Show how long each block of a run waited, sat in the queue and ran.
 - `mage runs cancel`: Cancel a run that has not finished, as the UI's Cancel does: its jobs stop.
@@ -201,7 +205,7 @@ Check the setup, see what runs, clean stored outputs and logs, and cloud cluster
 - `mage create-spark-cluster`: Create EMR cluster for MageML project.
 - `mage db copy`: Copy the project's metadata database (runs, triggers, users, roles, secrets) into an empty one, such as PostgreSQL when the project outgrows SQLite. Stop the server and the scheduler first: writes during the copy are not copied. Then set MAGE_DATABASE_CONNECTION_URL to the new database.
 - `mage db repoint`: Re-point a project's triggers, secrets and jobs to where the project is now, after a restore or a move to another path. The metadata database keeps them under the path the project had, so at a new path the project sees none of them. A server re-points them at start when the old path no longer holds the project; this command is for the other cases its warning names. Stop the server first: the command refuses while a server holds the scheduler lease. A trigger made again at the new path since (same pipeline and name) is removed when it has no runs, and the old one, which has the run history, is kept; one with runs, or a secret set under both paths, stops the command with a list. Exits 0 when re-pointed, 1 when such a clash stopped it, 2 when a server runs or the project is missing.
-- `mage doctor`: Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed.
+- `mage doctor`: Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed. --fix corrects what is safe to correct.
 - `mage help`: Show a command's reference: what it does, its usage, arguments and options, and examples with their output. Without a command, every command by group with its purpose.
 - `mage status`: Show what runs now: whether the server answers, which host's scheduler holds the project (and its last heartbeat), runs running and waiting, the database and the engine.
 - `mage upgrade-check`: Check for a newer MageML release than the one installed (the repository's latest release, as the server's header badge does). Exits 0 when up to date, 1 when a newer release is out, 3 when the release list cannot be reached: a script can act on it.

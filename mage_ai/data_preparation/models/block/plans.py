@@ -35,17 +35,25 @@ _next_in_stage: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
 _pipeline_run_id: contextvars.ContextVar[Optional[int]] = contextvars.ContextVar(
     'mage_plan_pipeline_run', default=None,
 )
+# Whether a chain that fails is tried again as the failed block's retry_config says; a chain
+# read outside a stage (the editor) runs once.
+_retries: contextvars.ContextVar[bool] = contextvars.ContextVar('mage_plan_retries', default=False)
 
 
 @contextmanager
-def stage_context(next_block_uuid: Optional[str], pipeline_run_id: Optional[int]) -> Iterator:
-    """While a stage runs a block: the next block of the stage of the same language."""
-    tokens = (_next_in_stage.set(next_block_uuid), _pipeline_run_id.set(pipeline_run_id))
+def stage_context(
+    next_block_uuid: Optional[str], pipeline_run_id: Optional[int], retries: bool = True,
+) -> Iterator:
+    """While a stage runs a block: the next block of the stage of the same language, and
+    whether a chain's blocks are tried again."""
+    tokens = (_next_in_stage.set(next_block_uuid), _pipeline_run_id.set(pipeline_run_id),
+              _retries.set(retries))
     try:
         yield
     finally:
         _next_in_stage.reset(tokens[0])
         _pipeline_run_id.reset(tokens[1])
+        _retries.reset(tokens[2])
 
 
 class Plan(dict):
@@ -277,10 +285,95 @@ def resolve(
     return outputs[0] if outputs else None
 
 
+def _retry_config(block, block_uuid: str):
+    from mage_ai.data_preparation.shared.retry import RetryConfig, resolve_retry_config
+
+    pipeline = block.pipeline
+    member = (pipeline.get_block(block_uuid) if pipeline is not None else None) or block
+    return RetryConfig.load(config=resolve_retry_config(
+        pipeline.repo_config.retry_config if pipeline is not None else None,
+        pipeline.retry_config if pipeline is not None else None,
+        member.retry_config,
+    ))
+
+
 def run(plan: Plan, block, execution_partition: Optional[str] = None):
-    """Runs a plan's chain; returns the run: the last block's outputs and the tests."""
+    """
+    Runs a plan's chain; returns the run: the last block's outputs and the tests. In a
+    stage, a chain that fails runs again as many times as the block that failed says in its
+    own retry_config, as block by block it would, with the plan and its inputs in memory. The
+    retries of every block but the last one were ignored, and the last one's read the plan
+    from storage and ran the chain as two programs with the whole table between them (F-13).
+    """
+    from mage_ai.shared import stopping
+    from mage_ai.shared.retry import retry_wait, retryable
+
+    last = plan.steps[-1]['block_uuid']
+    failures: Dict[str, int] = {}
+    while True:
+        try:
+            run_ = _run_once(plan, block, execution_partition)
+            break
+        except Exception as error:
+            if not _retries.get():
+                raise _reported(error, plan.steps)
+            uuid = getattr(error, 'block_uuid', None) or last
+            config = _retry_config(block, uuid)
+            failures[uuid] = failures.get(uuid, 0) + 1
+            again = failures[uuid] <= config.retries and retryable(error) \
+                and not stopping.requested()
+            if again:
+                wait = retry_wait(
+                    failures[uuid], config.delay, config.max_delay, config.exponential_backoff)
+                print(f'[WARNING] Block {uuid} failed in the compiled chain (attempt '
+                      f'{failures[uuid]} of {config.retries + 1}): {error}. Running the chain '
+                      f'again in {wait:g} s.')
+                again = stopping.pause(wait)
+            if not again:
+                failure = _reported(error, plan.steps)
+                # Its retries are used up here: the block that runs the chain has none left.
+                failure.retryable = False
+                raise failure
+            if 'retry' in plan.global_vars:
+                # The blocks see which attempt this is, as in a run block by block.
+                plan.global_vars = dict(plan.global_vars, retry=dict(
+                    plan.global_vars['retry'] or {}, attempts=sum(failures.values()) + 1))
+    # What each block took inside the program, for the summary of mage run.
+    block.chain_blocks = list(getattr(run_, 'blocks', None) or [])
+    block.chain_tests = list(run_.tests or [])
+    for uuid, count in _passed_before(plan.steps, block.chain_tests).items():
+        print(f'{uuid}: {count}/{count} tests passed.')
+    return run_
+
+
+def _passed_before(steps: List[Dict], tests: List[Dict]) -> Dict[str, int]:
+    """
+    The tests of the blocks before the last, which have no output of their own to report
+    them with; one that fails ends the chain with an error. The last block reports its own.
+    """
+    counts: Dict[str, int] = {}
+    for step in steps[:-1]:
+        prefix = f"{step['block_uuid']}: "
+        count = sum(str(t.get('name', '')).startswith(prefix) for t in tests)
+        if count:
+            counts[step['block_uuid']] = count
+    return counts
+
+
+def _reported(error: Exception, steps: List[Dict]) -> Exception:
+    """The error of a block of the chain as the run shows it, with its block runs marked."""
+    if isinstance(error, ChainFailure):
+        failure = _chain_failure(error.block_uuid, str(error), steps)
+        failure.__cause__ = error.__cause__
+        return failure
+    return error
+
+
+def _run_once(plan: Plan, block, execution_partition: Optional[str] = None):
+    """One attempt of a plan's chain; a ChainFailure names the block that failed."""
     from mage_ai.data_preparation import block_environments
     from mage_ai.data_preparation.models.constants import BlockType
+    from mage_ai.data_preparation.models.variables import table_files
 
     steps = plan.steps
     if plan.language == 'rust':
@@ -304,9 +397,10 @@ def run(plan: Plan, block, execution_partition: Optional[str] = None):
                     block.pipeline.get_block(steps[-1]['block_uuid']) or block,
                 ),
                 environment=block_environments.selection(block, 'rust'),
+                tables_as_files=table_files.wanted(block),
             )
         except rust.RustChainError as error:
-            raise _chain_failure(error.block_uuid, str(error), steps) from error
+            raise ChainFailure(str(error), error.block_uuid, error.retryable) from error
         return run_
     from mage_ai.data_preparation.models.block.r import execution
 
@@ -322,16 +416,17 @@ def run(plan: Plan, block, execution_partition: Optional[str] = None):
             environment=block_environments.selection(block, 'r'),
         )
     except execution.RChainError as error:
-        raise _chain_failure(error.block_uuid, str(error), steps) from error
+        raise ChainFailure(str(error), error.block_uuid, error.retryable) from error
     return run_
 
 
 class ChainFailure(Exception):
     """A block of a compiled chain failed; block_uuid names it."""
 
-    def __init__(self, message: str, block_uuid: Optional[str]):
+    def __init__(self, message: str, block_uuid: Optional[str], retryable: bool = True):
         super().__init__(message)
         self.block_uuid = block_uuid
+        self.retryable = retryable
 
 
 def _chain_failure(block_uuid: Optional[str], message: str, steps: List[Dict]) -> ChainFailure:

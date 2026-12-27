@@ -315,6 +315,7 @@ const SHARED_STYLES = css<{
 
   ${props => props.primaryAlternate && `
     background-color: ${(props.theme.brand || dark.brand).wind400};
+    color: ${(props.theme.monotone || dark.monotone).white};
   `}
 
   ${props => props.borderColor && `

@@ -27,6 +27,7 @@ from .blocks import _r_project
 from .pipelines import _pipeline_entry
 from .requirements import _requirements
 from .settings import _environment
+from .variables import capture_variables
 
 
 def capture(
@@ -83,6 +84,7 @@ def capture(
         if entry:
             pipelines.append(entry)
         environments[uuid] = _pipeline_environment(pipeline, problems, capture_)
+        capture_variables(pipeline, capture_, problems)
     _check_after_runs(pipelines, notes, problems)
     for entry in pipelines:
         _check_integers(entry, problems)

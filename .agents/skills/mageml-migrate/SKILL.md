@@ -50,7 +50,7 @@ below for the blocks.
 | Upgrade | What changes for blocks | How |
 | --- | --- | --- |
 | pandas 2 to 3 | Text is `str`, copy-on-write, `object` checks fail | [references/libraries.md](references/libraries.md); `mageml-pandas` |
-| Polars 1 to 2 | Nanosecond datetimes outside 1677 to 2262 wrap; what Polars 1 deprecated may be gone | Run with `-W error::DeprecationWarning` on Polars 1 first; `mageml-polars` |
+| Polars 0.19 or 1 to 2 | Texts in `then()` name columns, `dtype is` is false (the table in `mageml-polars`); nanosecond datetimes outside 1677 to 2262 wrap; what Polars 1 deprecated may be gone | Run with `-W error::DeprecationWarning` on Polars 1 first; `mageml-polars` |
 | DuckDB 1 to 2 | Relation methods and result fetching | `mageml-duckdb` (its `versions.md` maps every changed call) |
 | A library only some blocks need at an old major | Keep those blocks on it | A Python worker with its own lock (`mageml-python-workers`) |
 
@@ -87,6 +87,13 @@ after (`mageml-optimize-pipeline`); a rewrite that is not faster isn't worth kee
 - **Golden files must come from the same input**: record and compare on the same day's
   data, or a fixed sample.
 - **Exporters write during these runs**: point them at a test target while migrating.
+- **Two gains, in two steps.** Blocks from mage-ai with only the changes their libraries
+  need already run faster on MageML; taking and returning a `LazyFrame` is the second step,
+  and the larger one for memory. On five years of a sales table (10.7 million rows, Polars
+  0.19 blocks): 79 s and 36 GB on mage-ai 0.9.75, 21 s and 21 GB on MageML with the same
+  blocks, 7.5 s and 1.1 GB with LazyFrames.
+- **`mage doctor <project> --fix`** removes the `variables_dir` lines mage-ai saved in each
+  pipeline, paths of the old machine that MageML ignores.
 - **Older databases**: a database from any MageML release since 0.1.0 migrates on start;
   keep the backup until the new version has run for a while.
 - **No way back on the same database**: from 0.9.9, an older MageML stops on a database a

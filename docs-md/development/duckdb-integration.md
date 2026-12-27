@@ -32,6 +32,15 @@ Round trips from `exact_types=True` and `polars=True` loads leave every column o
 Test: `test_round_trip`, `test_created_types`, `test_numpy_backed_pandas_frames`,
 `test_object_columns`, `test_columns_are_matched_by_name_not_position`.
 
+A Polars LazyFrame goes into the table in batches of 122,880 rows, DuckDB's row group, in
+the same transaction and in the frame's order. It was collected first: an export with a
+memory limit of 1 GB took 7.4 GB at its peak and takes 3.8 GB. With unique constraints the
+frame is still collected, since duplicates are looked for in all of it. A table in memory is
+handed over in the same batches: DuckDB 1.5 inserted 6 million rows in one batch in 4.5 s and
+in many in 0.55 s.
+
+Test: `mage_ai/tests/io/test_duckdb_lazy_export.py`.
+
 ### Conflicts
 
 - With `unique_conflict_method='UPDATE'`, DuckDB keeps the first of several rows that

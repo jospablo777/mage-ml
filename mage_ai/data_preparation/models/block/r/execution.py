@@ -7,13 +7,14 @@ its own (see mage_ai/pipeline_services/runtime/worker.py).
 """
 import json
 import os
-import shutil
+import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from mage_ai.data_preparation.models.constants import BlockType
+from mage_ai.shared import stopping
 from mage_ai.shared.error_hints import describe_exit, r_hint
 
 from . import exchange, runtime
@@ -27,8 +28,24 @@ BLOCK_TYPES = (
 EXECUTABLE_BLOCK_TYPES = BLOCK_TYPES + (BlockType.CONDITIONAL,)
 
 
+# How R's error starts when the block's code does not parse: the file, line and column.
+_PARSE_ERROR = re.compile(r'^\S*block(?:_\d+)?\.R:\d+:\d+: ')
+
+
 class RBlockError(Exception):
-    """An R block failed. The message holds R's error and the block's calls."""
+    """
+    An R block failed. The message holds R's error and the block's calls. Code that does not
+    parse fails the same way each time, so it is not tried again (F-15).
+    """
+
+    def __init__(self, message: str, retryable: bool = True):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+def _parses(job_dir: str) -> bool:
+    """Whether a failed job's code parsed."""
+    return _PARSE_ERROR.match(_read_text(os.path.join(job_dir, 'error.txt'))) is None
 
 
 @dataclass
@@ -58,8 +75,8 @@ def _write_json(job_dir: str, name: str, value: Any, private: bool = False) -> N
 class RChainError(RBlockError):
     """A block of an R chain failed; block_uuid names it."""
 
-    def __init__(self, message: str, block_uuid: Optional[str]):
-        super().__init__(message)
+    def __init__(self, message: str, block_uuid: Optional[str], retryable: bool = True):
+        super().__init__(message, retryable)
         self.block_uuid = block_uuid
 
 
@@ -135,7 +152,7 @@ def execute_r_chain(
     config = runtime.r_config(repo_path, environment)
     libraries = runtime.prepare(config)
 
-    job_dir = tempfile.mkdtemp(prefix='mage_r_chain_')
+    job_dir = stopping.track_folder(tempfile.mkdtemp(prefix='mage_r_chain_'))
     try:
         entries, warnings = exchange.write_inputs(input_vars or [], job_dir)
         values, skipped = exchange.globals_for_r(global_vars)
@@ -176,6 +193,7 @@ def execute_r_chain(
             block = _read_text(os.path.join(job_dir, 'error_block.txt')) or None
             raise RChainError(
                 _failure_text(job_dir, exit_code, block or steps[0]['block_uuid']), block,
+                retryable=_parses(job_dir),
             )
 
         def read_json(name, default):
@@ -199,7 +217,7 @@ def execute_r_chain(
             outputs = [value] if returned else []
         return RChainRun(outputs=outputs, tests=tests, blocks=blocks, kept=kept)
     finally:
-        shutil.rmtree(job_dir, ignore_errors=True)
+        stopping.drop_folder(job_dir)
 
 
 def execute_r_code(
@@ -219,7 +237,7 @@ def execute_r_code(
     config = runtime.r_config(repo_path, environment)
     libraries = runtime.prepare(config)
 
-    job_dir = tempfile.mkdtemp(prefix='mage_r_')
+    job_dir = stopping.track_folder(tempfile.mkdtemp(prefix='mage_r_'))
     try:
         entries, warnings = exchange.write_inputs(input_vars or [], job_dir)
         values, skipped = exchange.globals_for_r(global_vars)
@@ -246,7 +264,8 @@ def execute_r_code(
         _write_settings(job_dir, databases, secrets)
         exit_code = _run_job(config, libraries, job_dir, repo_path)
         if exit_code != 0:
-            raise RBlockError(_failure_text(job_dir, exit_code, block_uuid))
+            raise RBlockError(_failure_text(job_dir, exit_code, block_uuid),
+                              retryable=_parses(job_dir))
 
         tests_path = os.path.join(job_dir, 'tests.json')
         tests = []
@@ -258,4 +277,4 @@ def execute_r_code(
         returned, value = exchange.read_output(job_dir)
         return RRun(outputs=[value] if returned else [], tests=tests)
     finally:
-        shutil.rmtree(job_dir, ignore_errors=True)
+        stopping.drop_folder(job_dir)

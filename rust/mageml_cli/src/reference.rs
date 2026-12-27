@@ -67,6 +67,16 @@ pub fn reference() -> &'static Reference {
     })
 }
 
+impl Command {
+    /// Its positional arguments, in order.
+    pub fn arguments(&self) -> Vec<&Param> {
+        self.params
+            .iter()
+            .filter(|p| p.kind == "argument")
+            .collect()
+    }
+}
+
 impl Reference {
     pub fn find(&self, path: &str) -> Option<&Command> {
         self.commands.iter().find(|command| command.path == path)

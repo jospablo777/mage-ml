@@ -76,8 +76,9 @@ When the cost is a warehouse or cloud bill rather than time:
   container limits for enforcement (`mageml-configure-pipeline`).
 - A fused stage starts a new process when it holds more than half the machine's memory
   (`MAGE_STAGE_MAX_MEMORY_SHARE`).
-- Stream large inputs in pieces (a Rust block with lazy Polars scans, `iter_events`-style
-  iterators, SQL that aggregates) instead of loading everything into one frame.
+- Stream large inputs in pieces (blocks that take and return a `LazyFrame`, in Python or
+  Rust, `iter_events`-style iterators, SQL that aggregates) instead of loading everything
+  into one frame.
 
 ## 4. Check the result
 

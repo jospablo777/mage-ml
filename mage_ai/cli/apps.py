@@ -7,13 +7,13 @@ from typing import Union
 import typer
 from rich import print
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, _e, app
 from mage_ai.cli.promotions import _project
 
 
 @app.command('apps')
 def apps_command(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     name: Union[str, None] = typer.Argument(None, help='an app, to run it.'),
     port: int = typer.Option(8600, help='the port to run the app on, at 127.0.0.1.'),
 ):

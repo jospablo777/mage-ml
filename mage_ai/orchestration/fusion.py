@@ -25,6 +25,7 @@ from mage_ai.data_preparation.models.constants import (
 )
 from mage_ai.orchestration.db import db_connection, patience
 from mage_ai.orchestration.db.models.schedules import BlockRun, PipelineRun
+from mage_ai.orchestration.run_progress import Progress, print_run_summary
 from mage_ai.orchestration.trigger_rules import (
     Decision,
     block_trigger_rule,
@@ -32,6 +33,8 @@ from mage_ai.orchestration.trigger_rules import (
     decide,
     has_trigger_rule,
 )
+from mage_ai.shared import stopping
+from mage_ai.shared.retry import retry_wait, retryable
 
 logger = logging.getLogger(__name__)
 
@@ -283,6 +286,14 @@ def passes_in_memory(output: Any) -> bool:
             return False
         return not any(dtype == object_dtype for dtype in value.dtypes)
     return False
+
+
+def is_planned(output: Any) -> bool:
+    """Whether a block returned a plan, which a later block of its compiled chain runs."""
+    from mage_ai.data_preparation.models.block.plans import PLAN_KEY, VIEW_KEY
+
+    return isinstance(output, list) and len(output) == 1 and isinstance(output[0], dict) and (
+        PLAN_KEY in output[0] or VIEW_KEY in output[0])
 
 
 def copy_for_reader(output: Optional[List]) -> Optional[List]:
@@ -616,23 +627,55 @@ def error_text(error: BaseException, limit: int = 4000) -> str:
     return ''.join(lines).rstrip()[-limit:]
 
 
+def _blame_chain_member(error: BaseException, ran: List[str], summary: List[Dict],
+                        statuses: Dict[str, str]) -> None:
+    """
+    When an earlier block of a compiled chain failed, that block is the failed one, and the
+    planned blocks after it and the one that ran the chain did not run, as in a scheduled
+    run (_not_run_after_chain_failure).
+    """
+    from mage_ai.data_preparation.models.block.plans import ChainFailure
+
+    failure = error
+    while failure is not None and not isinstance(failure, ChainFailure):
+        failure = failure.__cause__ or failure.__context__
+    if failure is None or failure.block_uuid not in ran[:-1]:
+        return
+    rows = {row['block']: row for row in summary}
+    message = rows.get(ran[-1], {}).get('error')
+    after = ran[ran.index(failure.block_uuid):]
+    for uuid in after:
+        statuses[uuid] = BlockRun.BlockRunStatus.UPSTREAM_FAILED
+        if uuid in rows:
+            rows[uuid].update(failed=False, planned=False, error=None,
+                              status=BlockRun.BlockRunStatus.UPSTREAM_FAILED)
+    statuses[failure.block_uuid] = BlockRun.BlockRunStatus.FAILED
+    if failure.block_uuid in rows:
+        rows[failure.block_uuid].update(failed=True, error=message, status=None)
+
+
 def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tests: bool,
                           update_status: bool, execution_partition: Optional[str] = None,
                           tracking: Optional[Dict] = None,
                           summary: Optional[List] = None,
                           statuses: Optional[Dict[str, str]] = None,
-                          retry: bool = True) -> None:
+                          retry: bool = True,
+                          progress: Optional[Progress] = None) -> None:
     """Runs a stage's blocks in order, each taking the previous block's output in memory;
     a Rust or R block followed by one of its language may plan (block/plans.py). Each
-    block's status goes in statuses as a block run's would."""
+    block's status goes in statuses as a block run's would. After a Ctrl+C no other block
+    starts and the stage ends with RunStopped."""
     from mage_ai.data_preparation.models.block import plans
+    from mage_ai.data_preparation.models.variables import table_files
     from mage_ai.orchestration import planning
     from mage_ai.orchestration.db import end_transaction
 
     statuses = statuses if statuses is not None else {}
+    progress = progress or Progress(len(stage))
     previous = None
     plan = planning.plan_pipeline(pipeline, groups=True)
     for index, uuid in enumerate(stage):
+        stopping.check()
         block = pipeline.get_block(uuid)
         following = pipeline.get_block(stage[index + 1]) if index + 1 < len(stage) else None
         next_block = following.uuid if following is not None and \
@@ -645,6 +688,7 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
                 if summary is not None:
                     summary.append(dict(block=skipped, seconds=None, tests=None, failed=False,
                                         status=BlockRun.BlockRunStatus.CONDITION_FAILED))
+                progress.skipped(skipped)
             return
         if previous:
             outputs_cache = {previous[0]: previous[1]}
@@ -661,17 +705,18 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
                    started_at=datetime.now(timezone.utc), completed_at=None)
         if summary is not None:
             summary.append(row)
-        block.test_summary = None
+        block.test_summary = block.chain_blocks = block.chain_tests = None
         end_transaction()
         statuses[uuid] = BlockRun.BlockRunStatus.RUNNING
+        progress.start(uuid)
         try:
             config = _retry_config(pipeline, block) if retry else None
-            attempts = (config.retries if config else 0) + 1
-            wait = config.delay if config else 0
+            attempts = max(config.retries if config else 0, 0) + 1
             for attempt in range(1, attempts + 1):
                 try:
-                    with _block_tracking(tracking, uuid), \
-                            plans.stage_context(next_block, None):
+                    with _block_tracking(tracking, uuid), stopping.running(uuid), \
+                            plans.stage_context(next_block, None, retries=retry), \
+                            table_files.outputs_as_files():
                         result = block.execute_sync(
                             block_run_outputs_cache=outputs_cache,
                             execution_partition=execution_partition,
@@ -689,18 +734,21 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
                         finally:
                             row.update(seconds=time.monotonic() - started,
                                        tests=getattr(block, 'test_summary', None),
-                                       completed_at=datetime.now(timezone.utc))
+                                       completed_at=datetime.now(timezone.utc),
+                                       chain=block.chain_blocks,
+                                       chain_tests=block.chain_tests)
                     break
                 except Exception as failure:
                     # retry_config, as a triggered run applies it (I-1098): mage run made one
                     # attempt, so a flaky block failed here and passed in production.
-                    if attempt == attempts or getattr(failure, 'retryable', True) is False:
+                    if attempt == attempts or not retryable(failure) or stopping.requested():
                         raise
+                    wait = retry_wait(
+                        attempt, config.delay, config.max_delay, config.exponential_backoff)
                     print(f'[WARNING] Block {uuid} failed (attempt {attempt} of {attempts}): '
-                          f'{type(failure).__name__}: {failure}. Trying again in {wait} s.')
-                    time.sleep(wait)
-                    if config.exponential_backoff:
-                        wait = min(wait * 2, config.max_delay)
+                          f'{type(failure).__name__}: {failure}. Trying again in {wait:g} s.')
+                    if not stopping.pause(wait):
+                        raise
                     # A failed attempt may have changed its input in place: later attempts
                     # read the stored outputs of the blocks before it, as a new process would.
                     if previous:
@@ -712,8 +760,10 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
             # output is gone (I-1055).
             row.update(error=error_text(error), completed_at=datetime.now(timezone.utc))
             statuses[uuid] = BlockRun.BlockRunStatus.FAILED
+            _blame_chain_member(error, stage[:index + 1], summary or [], statuses)
             for later in stage[index + 1:]:
                 statuses[later] = BlockRun.BlockRunStatus.UPSTREAM_FAILED
+            progress.failed(uuid, time.monotonic() - started)
             raise
         if tracking:
             # As a triggered run does: the model versions the block registered are checked
@@ -723,6 +773,8 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
         row['failed'] = False
         statuses[uuid] = BlockRun.BlockRunStatus.COMPLETED
         output = result.get('output') if isinstance(result, dict) else None
+        row['planned'] = is_planned(output)
+        progress.done(uuid, row)
         previous = (uuid, output) if passes_in_memory(output) else None
         if previous is not None:
             from mage_ai.data_preparation import contracts
@@ -734,7 +786,7 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
 
 
 def _record_cli_run(pipeline, prepared, summary, global_vars, started_at, failed,
-                    execution_partition) -> None:
+                    execution_partition, stopped=False) -> None:
     """
     Records the run as a pipeline run (cli_runs.py); a failure to record is reported, not
     raised: the run itself is done. A project no server has started has no run history
@@ -749,6 +801,7 @@ def _record_cli_run(pipeline, prepared, summary, global_vars, started_at, failed
     def record():
         return cli_runs.record(
             pipeline, prepared, summary, global_vars, started_at, failed, execution_partition,
+            stopped=stopped,
         )
 
     try:
@@ -795,42 +848,6 @@ def stages_apply_to_cli(pipeline) -> bool:
     )
 
 
-def print_run_summary(rows: List[Dict], run_tests: bool) -> None:
-    """Each block's time and tests, then the tests in total: tests are off by default in
-    mage run, so a pipeline full of @test functions passed without running one, silently."""
-    if not rows:
-        return
-    width = max(len(r['block']) for r in rows)
-    lines = [f'{"Block":<{width}}  {"Seconds":>8}  Tests']
-    defined = ran = passed = 0
-    for row in rows:
-        tests = row.get('tests') or {}
-        defined += tests.get('defined', 0)
-        ran += tests.get('ran', 0)
-        passed += tests.get('passed', 0)
-        if tests.get('ran'):
-            text = f'{tests["passed"]}/{tests["ran"]} passed'
-        elif tests.get('defined'):
-            text = f'{tests["defined"]} not run'
-        else:
-            text = '-'
-        seconds = '' if row.get('seconds') is None else f'{row["seconds"]:.2f}'
-        if row.get('failed'):
-            text += ' (failed)' if text != '-' else 'failed'
-        elif row.get('status') == BlockRun.BlockRunStatus.CONDITION_FAILED:
-            text = 'skipped'
-        elif row.get('status') == BlockRun.BlockRunStatus.UPSTREAM_FAILED:
-            text = 'not run: upstream failed'
-        lines.append(f'{row["block"]:<{width}}  {seconds:>8}  {text}')
-    blocks = len(rows)
-    if ran:
-        outcome = 'all passed' if passed == ran else f'{ran - passed} failed'
-        lines.append(f'{ran} tests in {blocks} blocks, {outcome}.')
-    if defined > ran and not run_tests:
-        lines.append(f'{defined - ran} block tests were not run: run with --test to run them.')
-    print('\n'.join(lines))
-
-
 def _block_tracking(tracking: Optional[Dict], block_uuid: str):
     from contextlib import nullcontext
 
@@ -875,7 +892,8 @@ async def execute_in_stages(
     stage whose first block has a trigger rule starts as the rule says (trigger_rules.py).
     After a stage fails, no stage starts, unless the pipeline has an all_done block: then
     the stages that can still run do. The run waits for the stages already running (a thread
-    cannot be stopped) and raises the first failure, with the others noted.
+    cannot be stopped) and raises the first failure, with the others noted. After a Ctrl+C
+    (shared/stopping.py) no block starts, and the run ends with RunStopped.
     """
     import asyncio
 
@@ -903,6 +921,7 @@ async def execute_in_stages(
     failures: List = []
     # An all_done block runs after a failed block, as in a scheduled run.
     keep_going = continues_after_failure(pipeline)
+    progress = Progress(sum(map(len, pending)))
 
     def decision(stage: List[str]) -> Decision:
         """Whether the stage runs, waits, or ends as its first block's rule says."""
@@ -926,6 +945,7 @@ async def execute_in_stages(
                         statuses[uuid] = BlockRun.BlockRunStatus(outcome.value)
                         summary.append(dict(block=uuid, seconds=None, tests=None,
                                             failed=False, status=outcome.value))
+                        progress.skipped(uuid)
 
     def exclusive(stage: List[str]) -> bool:
         # Blocks that change process-wide state (environment, MLflow's tracking URI,
@@ -935,41 +955,52 @@ async def execute_in_stages(
             for uuid in stage
         )
 
-    while pending or running:
-        if not failures or keep_going:
-            settle()
-            for stage in [s for s in pending if decision(s) == Decision.RUN]:
-                if limit is not None and len(running) >= limit:
+    async def run_stages() -> None:
+        while pending or running:
+            if (not failures or keep_going) and not stopping.requested():
+                settle()
+                for stage in [s for s in pending if decision(s) == Decision.RUN]:
+                    if limit is not None and len(running) >= limit:
+                        break
+                    if running and over_memory_limit():
+                        break
+                    # An exclusive stage starts when nothing runs, and nothing starts beside
+                    # it; admission stops while it waits, so it is not starved.
+                    if running and (exclusive(stage) or any(map(exclusive, running.values()))):
+                        break
+                    task = asyncio.ensure_future(asyncio.to_thread(
+                        _run_stage_in_process, pipeline, stage, global_vars, run_tests,
+                        update_status, execution_partition, tracking, summary, statuses, retry,
+                        progress,
+                    ))
+                    running[task] = stage
+                    pending.remove(stage)
+            if not running:
+                if failures or not pending or stopping.requested():
                     break
-                if running and over_memory_limit():
-                    break
-                # An exclusive stage starts when nothing runs, and nothing starts beside
-                # it; admission stops while it waits, so it is not starved.
-                if running and (exclusive(stage) or any(map(exclusive, running.values()))):
-                    break
-                task = asyncio.ensure_future(asyncio.to_thread(
-                    _run_stage_in_process, pipeline, stage, global_vars, run_tests,
-                    update_status, execution_partition, tracking, summary, statuses, retry,
-                ))
-                running[task] = stage
-                pending.remove(stage)
-        if not running:
-            if failures or not pending:
-                break
-            raise RuntimeError(
-                'The pipeline has blocks whose upstream blocks never run: '
-                + ', '.join(s[0] for s in pending),
-            )
-        finished, _ = await asyncio.wait(list(running), return_when=asyncio.FIRST_COMPLETED)
-        for task in finished:
-            stage = running.pop(task)
-            error = task.exception()
-            if error is not None:
-                failures.append((stage, error))
-    print_run_summary(summary, run_tests)
-    if record_run:
-        _record_cli_run(pipeline, prepared, summary, global_vars, started_at, bool(failures),
-                        execution_partition)
+                raise RuntimeError(
+                    'The pipeline has blocks whose upstream blocks never run: '
+                    + ', '.join(s[0] for s in pending),
+                )
+            finished, _ = await asyncio.wait(list(running), return_when=asyncio.FIRST_COMPLETED)
+            for task in finished:
+                stage = running.pop(task)
+                error = task.exception()
+                if error is not None and not isinstance(error, stopping.RunStopped):
+                    failures.append((stage, error))
+
+    def record(stopped: bool = False) -> None:
+        if record_run:
+            _record_cli_run(pipeline, prepared, summary, global_vars, started_at,
+                            bool(failures), execution_partition, stopped=stopped)
+
+    # The second Ctrl+C ends the process here and now: the run is recorded as cancelled.
+    with stopping.before_exit(lambda: record(stopped=True)):
+        await run_stages()
+    print_run_summary(summary, run_tests, blocks=progress.total)
+    # Stopped when a Ctrl+C left something not run; one during the last block changed nothing.
+    stopped = stopping.requested() and not failures and progress.started < progress.total
+    record(stopped=stopped)
     if failures:
         error = failures[0][1]
         for stage, other in failures[1:]:
@@ -979,3 +1010,5 @@ async def execute_in_stages(
                 'Not started after the failure: ' + ', '.join(s[0] for s in pending),
             )
         raise error
+    if stopped:
+        raise stopping.RunStopped('The run was stopped with Ctrl+C.')

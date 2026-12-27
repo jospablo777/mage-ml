@@ -110,6 +110,15 @@ impl Drop for Scratch {
     }
 }
 
+/// The storage format of project files, as MageML's Python client writes them: DuckDB 1.5,
+/// which R blocks may run, can't open a file in DuckDB 2's own format.
+fn storage_version() -> String {
+    std::env::var("MAGE_DUCKDB_STORAGE_VERSION")
+        .ok()
+        .filter(|version| !version.is_empty())
+        .unwrap_or_else(|| "v1.5.0".into())
+}
+
 fn lock_timeout() -> Duration {
     let seconds = std::env::var("MAGE_DUCKDB_LOCK_TIMEOUT")
         .ok()
@@ -203,12 +212,17 @@ impl DuckDb {
         loop {
             let opened = if database == ":memory:" {
                 Connection::open_in_memory()
-            } else if let (true, Some(token)) = (database.starts_with("md:"), motherduck_token) {
-                duckdb::Config::default()
-                    .with("motherduck_token", token)
-                    .and_then(|config| Connection::open_with_flags(database, config))
+            } else if database.starts_with("md:") {
+                match motherduck_token {
+                    Some(token) => duckdb::Config::default()
+                        .with("motherduck_token", token)
+                        .and_then(|config| Connection::open_with_flags(database, config)),
+                    None => Connection::open(database),
+                }
             } else {
-                Connection::open(database)
+                duckdb::Config::default()
+                    .with("storage_compatibility_version", storage_version())
+                    .and_then(|config| Connection::open_with_flags(database, config))
             };
             match opened {
                 Ok(connection) => {
@@ -314,6 +328,29 @@ impl DuckDb {
 
     /// Writes the frame to the table; returns the rows written.
     pub fn write(&self, frame: &DataFrame, table: &str, policy: WritePolicy) -> Result<usize> {
+        self.write_lazy(frame.clone().lazy(), table, policy)
+    }
+
+    /// Writes a query's rows to the table as the query computes them, without the whole
+    /// table in memory; returns the rows written.
+    pub fn write_lazy(&self, frame: LazyFrame, table: &str, policy: WritePolicy) -> Result<usize> {
+        let scratch = Scratch::new();
+        frame
+            .sink(
+                SinkDestination::File {
+                    target: SinkTarget::Path(PlRefPath::try_from_path(scratch.path())?),
+                },
+                FileWriteFormat::Parquet(Arc::new(ParquetWriteOptions::default())),
+                UnifiedSinkArgs::default(),
+            )?
+            .collect_with_engine(Engine::Streaming)
+            .context("Computing the rows for DuckDB")?;
+        self.write_file(&scratch, table, policy)?;
+        let mut reader = ParquetReader::new(File::open(scratch.path())?);
+        Ok(reader.get_metadata()?.num_rows)
+    }
+
+    fn write_file(&self, scratch: &Scratch, table: &str, policy: WritePolicy) -> Result<()> {
         let full = self.full_name(table);
         let schema = table
             .split_once('.')
@@ -322,10 +359,6 @@ impl DuckDb {
         if exists && policy == WritePolicy::Fail {
             bail!("The table {full} exists, and the write policy is Fail");
         }
-        let scratch = Scratch::new();
-        let mut copy = frame.clone();
-        let file = File::create(scratch.path()).context("Writing the frame for DuckDB")?;
-        ParquetWriter::new(file).finish(&mut copy)?;
         let source = format!("read_parquet({})", scratch.literal());
         let sql = match (policy, exists) {
             (WritePolicy::Append, true) => {
@@ -341,8 +374,7 @@ impl DuckDb {
                 quote(schema)
             ),
         };
-        self.execute(&sql)?;
-        Ok(frame.height())
+        self.execute(&sql)
     }
 }
 
@@ -459,6 +491,38 @@ mod tests {
         assert_eq!(ids.height(), 1);
         db.write(&frame, "t", WritePolicy::Recreate).unwrap();
         assert_eq!(amount_type(&db), "DOUBLE");
+    }
+
+    #[test]
+    fn a_lazy_frame_is_written_with_every_policy() {
+        let db = memory();
+        let rows = || df!("id" => [1i64, 2, 3]).unwrap().lazy();
+        let big = || rows().filter(col("id").gt(lit(1)));
+        assert_eq!(db.write_lazy(rows(), "t", WritePolicy::Replace).unwrap(), 3);
+        assert_eq!(db.write_lazy(big(), "t", WritePolicy::Append).unwrap(), 2);
+        assert_eq!(db.load("SELECT * FROM t").unwrap().height(), 5);
+        assert!(db.write_lazy(rows(), "t", WritePolicy::Fail).is_err());
+    }
+
+    #[test]
+    fn a_new_file_has_the_format_duckdb_1_5_reads() {
+        // Python on DuckDB 2 and R on 1.5 share the project's file (F-10).
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("shared.duckdb");
+        let db = DuckDb::open(path.to_str().unwrap()).unwrap();
+        db.execute("CREATE TABLE t AS SELECT 1 AS id").unwrap();
+        let tags = db
+            .load("SELECT CAST(tags AS VARCHAR) AS tags FROM duckdb_databases() WHERE database_name = 'shared'")
+            .unwrap();
+        let tags = tags
+            .column("tags")
+            .unwrap()
+            .str()
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .to_string();
+        assert!(tags.contains("v1.5"), "{tags}");
     }
 
     #[test]

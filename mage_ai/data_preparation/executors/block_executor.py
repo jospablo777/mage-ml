@@ -44,6 +44,7 @@ from mage_ai.data_preparation.models.constants import (
 from mage_ai.data_preparation.models.project import Project
 from mage_ai.data_preparation.models.project.constants import FeatureUUID
 from mage_ai.data_preparation.models.triggers import ScheduleInterval, ScheduleType
+from mage_ai.data_preparation.models.variables import table_files
 from mage_ai.data_preparation.shared.retry import RetryConfig, resolve_retry_config
 from mage_ai.orchestration.attempt_fence import SupersededAttempt
 from mage_ai.orchestration.db import end_transaction
@@ -1373,25 +1374,28 @@ class BlockExecutor:
         )
         library_logs.__enter__()
         try:
-            result = self.block.execute_sync(
-                analyze_outputs=analyze_outputs,
-                block_run_outputs_cache=block_run_outputs_cache,
-                execution_partition=self.execution_partition,
-                global_vars=global_vars,
-                logger=self.logger,
-                logging_tags=logging_tags,
-                run_all_blocks=True,
-                update_status=update_status,
-                input_from_output=input_from_output,
-                verify_output=verify_output,
-                runtime_arguments=runtime_arguments,
-                dynamic_block_index=dynamic_block_index,
-                dynamic_block_indexes=dynamic_block_indexes,
-                dynamic_block_uuid=dynamic_block_uuid,
-                dynamic_upstream_block_uuids=dynamic_upstream_block_uuids,
-                store_variables=store_variables,
-                **extra_options,
-            )
+            files = table_files.outputs_as_files(
+                store_variables and not cache_block_output_in_memory)
+            with files:
+                result = self.block.execute_sync(
+                    analyze_outputs=analyze_outputs,
+                    block_run_outputs_cache=block_run_outputs_cache,
+                    execution_partition=self.execution_partition,
+                    global_vars=global_vars,
+                    logger=self.logger,
+                    logging_tags=logging_tags,
+                    run_all_blocks=True,
+                    update_status=update_status,
+                    input_from_output=input_from_output,
+                    verify_output=verify_output,
+                    runtime_arguments=runtime_arguments,
+                    dynamic_block_index=dynamic_block_index,
+                    dynamic_block_indexes=dynamic_block_indexes,
+                    dynamic_block_uuid=dynamic_block_uuid,
+                    dynamic_upstream_block_uuids=dynamic_upstream_block_uuids,
+                    store_variables=store_variables,
+                    **extra_options,
+                )
         finally:
             library_logs.__exit__(None, None, None)
             current_pipeline_run_id.reset(lineage)
@@ -1406,6 +1410,9 @@ class BlockExecutor:
             # In a stage the next block gets the outputs from memory: a test that changes
             # its copy does not change them. Read back, they were a separate copy.
             outputs = copy_for_reader(outputs)
+            if any(table_files.is_eager(output) for output in outputs):
+                # A table that never was in memory; what needs it reads the stored output.
+                outputs = None
 
         if BlockType.DBT == self.block.type:
             self.block.run_tests(

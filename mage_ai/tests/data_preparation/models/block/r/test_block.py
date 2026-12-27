@@ -26,7 +26,8 @@ class RBlockTestsTest(TestCase):
         with patch('builtins.print') as printed:
             block.run_tests(outputs=[1], update_tests=True)
 
-        self.assertIn('1/1 tests passed.', [c.args[0] for c in printed.call_args_list if c.args])
+        lines = [c.args[0] for c in printed.call_args_list if c.args]
+        self.assertIn('r_block: 1/1 tests passed.', lines)
 
     def test_failing_r_tests_fail_the_block(self):
         block = r_block()

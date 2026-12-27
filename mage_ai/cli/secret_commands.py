@@ -9,13 +9,14 @@ from typing import Optional
 
 import typer
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, ProjectCommands, _e, app
 from mage_ai.cli.messages import close_names, error
 
-secrets_app = typer.Typer(help="List, set and delete a project's secrets.")
+secrets_app = typer.Typer(
+    cls=ProjectCommands, help="List, set and delete a project's secrets.")
 app.add_typer(secrets_app, name='secrets')
 
-PROJECT = typer.Argument(..., help='path of the MageML project.')
+PROJECT = typer.Argument(..., help=PROJECT_HELP)
 NAME = typer.Argument(..., help='the secret\'s name, as blocks ask for it.')
 VALUE = typer.Option(None, '--value', help='the value (it stays in the shell\'s history: '
                      'prefer standard input or the prompt).')

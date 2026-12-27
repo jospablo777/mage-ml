@@ -159,11 +159,23 @@ retry_config:
 - `retries`: number of retry attempts after a block run fails (default `0`, no
   retries).
 - `delay`: seconds to wait before the next retry attempt (default `5`).
-- `max_delay`: maximum accumulated retry delay in seconds; retries stop once the next
-  delay would reach it (default `60`). This cap applies whether or not exponential
-  backoff is enabled.
+- `max_delay`: the longest wait between two attempts, in seconds (default `60`): the
+  doubled delays stop growing there. It doesn't reduce the number of retries, and a `delay`
+  above it is kept.
 - `exponential_backoff`: whether to double the delay between retry attempts
   (default `true`).
+
+**`env`** (object)
+
+Environment variables for the Python, R and Rust blocks of every pipeline. A pipeline's
+`metadata.yaml` takes an `env` map too, whose values replace these. See
+[Variables for your blocks](../variables/environment-variables.md#variables-for-your-blocks).
+
+```yaml
+env:
+  LOG_LEVEL: debug
+  RAYON_NUM_THREADS: 4
+```
 
 **`ldap_config`** (object)
 

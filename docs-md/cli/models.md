@@ -105,7 +105,7 @@ mage release-promote [OPTIONS] PROJECT_PATH MODEL VERSION
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `MODEL` | name of the registered model. (required) |
 | `VERSION` | the version to promote. (required) |
 | `--force, --no-force` | promote even if the release check does not pass. |
@@ -120,7 +120,7 @@ mage release-rollback [OPTIONS] PROJECT_PATH MODEL
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `MODEL` | name of the registered model. (required) |
 
 ## mage release-status
@@ -133,6 +133,6 @@ mage release-status [OPTIONS] PROJECT_PATH MODEL
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `MODEL` | name of the registered model. (required) |
 | `--version` | evaluate this version now. |

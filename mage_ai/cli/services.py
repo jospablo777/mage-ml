@@ -6,7 +6,7 @@ from typing import List, Union
 
 import typer
 
-from mage_ai.cli.app import OrderCommands, app
+from mage_ai.cli.app import PROJECT_OPTION_HELP, OrderCommands, app
 from mage_ai.cli.exports import EXPORT_PLATFORM, EXPORT_PUSH, _echo_image_size
 
 service_app = typer.Typer(
@@ -34,7 +34,7 @@ def _use_project(project: str) -> str:
 
 
 SERVICE_PROJECT = typer.Option('.', '--project', '-p', callback=_use_project,
-                               help='path of the MageML project.')
+                               help=PROJECT_OPTION_HELP)
 
 
 def _service_error(error: Exception) -> None:

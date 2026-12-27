@@ -25,6 +25,41 @@ docker run -it -p 6789:6789 -v $(pwd):/home/src \
     mageml /app/run_app.sh mage start [project_name]
 ```
 
+## Variables for your blocks
+
+The `env` map of a `metadata.yaml` sets environment variables for the blocks: Python, R and
+Rust code reads them as any other, and so do the programs a block starts. A pipeline of Rust
+blocks runs no Python of the project that could set one.
+
+```yaml
+# metadata.yaml of the project, for every pipeline
+env:
+  LOG_LEVEL: debug
+  RAYON_NUM_THREADS: 4
+  API_TOKEN: "{{ mage_secret_var('api_token') }}"
+```
+
+```yaml
+# pipelines/<pipeline>/metadata.yaml, for that pipeline
+env:
+  LOG_LEVEL: info
+```
+
+- The pipeline's value replaces the project's. A variable the MageML process already has
+  (your shell, the container) replaces both, so a deployment can change it without editing
+  the file.
+- Values are texts, numbers or `true`/`false`; `null` leaves a variable out. Write a list or
+  a map as JSON between quotes.
+- Write a secret as `{{ mage_secret_var('...') }}` or `{{ env_var('...') }}`. It is filled in
+  when a block runs, and saving the pipeline keeps the template.
+- The variables are there while the pipeline's blocks run. A library that reads its settings
+  when Python imports it, and that MageML imported before, doesn't see them: set
+  `POLARS_MAX_THREADS` for Python blocks where you start MageML. R and Rust blocks and Python
+  workers are programs of their own and see every variable.
+- An [exported service](/production/pipeline-services) gets them as `ENV` lines of its
+  Dockerfile. Secrets stay out of the image: the export lists the ones to set when the
+  service starts, and refuses a password written as plain text.
+
 ## Setting the prefix for the MageML URL
 
 You may need to add a prefix to the MageML url. You can configure the MageML server to start

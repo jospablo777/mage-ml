@@ -33,7 +33,7 @@ mage r add [OPTIONS] PACKAGES...
 | Argument or option | What it is |
 | --- | --- |
 | `PACKAGES` | R packages: CRAN names such as xgboost, or GitHub repositories such as tidyverse/dplyr@v1.1.4. (required) |
-| `--project` | path of the MageML project. (default `.`) |
+| `--project` | path of the MageML project; also the first argument. (default `.`) |
 | `--environment, -e` | a named environment (`r_environments/<name>` or `rust_environments/<name>`); the project's default environment when left out. |
 | `--snapshot` | CRAN as on this date (Posit Package Manager), such as 2026-10-12: rv pins versions by snapshot. |
 | `--sync, --no-sync` | install them now (rv sync). (default `True`) |
@@ -104,7 +104,7 @@ mage rust add [OPTIONS] CRATES...
 | Argument or option | What it is |
 | --- | --- |
 | `CRATES` | crates: regex, regex@1.11 or polars@0.55\[lazy,sql]; without a version, the newest on crates.io. (required) |
-| `--project` | path of the MageML project. (default `.`) |
+| `--project` | path of the MageML project; also the first argument. (default `.`) |
 | `--environment, -e` | a named environment (`r_environments/<name>` or `rust_environments/<name>`); the project's default environment when left out. |
 | `--toolchain` | also set the Rust version blocks build with. |
 
@@ -170,7 +170,7 @@ mage storage clean [OPTIONS]
 
 | Argument or option | What it is |
 | --- | --- |
-| `--project, -p` | a MageML project, for its engine folders and block outputs too. |
+| `--project, -p` | a MageML project, for its engine folders and block outputs too; also the first argument. The current folder when it is one. |
 | `--older-than` | days without use after which an item can go. (default `14.0`) |
 | `--all` | also the dependencies Rust blocks share (they build again). |
 | `--area` | only these areas (repeat): rust_builds, environments, project_run, project_triggers, ..., block_outputs, run_records. |
@@ -186,7 +186,7 @@ mage storage show [OPTIONS]
 
 | Argument or option | What it is |
 | --- | --- |
-| `--project, -p` | a MageML project, for its engine folders and block outputs too. |
+| `--project, -p` | a MageML project, for its engine folders and block outputs too; also the first argument. The current folder when it is one. |
 | `--older-than` | days without use after which an item can go. (default `14.0`) |
 | `--all` | also the dependencies Rust blocks share (they build again). |
 | `--json` | print JSON. |
@@ -219,7 +219,7 @@ mage workers assign [OPTIONS] WORKER PIPELINE_UUID
 | `PIPELINE_UUID` | the pipeline. (required) |
 | `--blocks` | the blocks, comma separated. |
 | `--chain` | a block: every block of its chain, as compiling plans it. |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage workers list
 
@@ -231,7 +231,7 @@ mage workers list [OPTIONS]
 
 | Argument or option | What it is |
 | --- | --- |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 **The project's Python workers**
 
@@ -254,7 +254,7 @@ mage workers new [OPTIONS] NAME
 | `--template` | what it starts with: empty, feast, mlflow, ml-inference or polars. (default `empty`) |
 | `--label` | the name the editor shows, such as "Feast worker"; the template's by default. |
 | `--prepare, --no-prepare` | lock and prepare it now. (default `True`) |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage workers prepare
 
@@ -267,4 +267,4 @@ mage workers prepare [OPTIONS] [NAMES]...
 | Argument or option | What it is |
 | --- | --- |
 | `NAMES` | the workers; all of them by default. |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |

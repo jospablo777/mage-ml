@@ -117,9 +117,9 @@ DuckDB version of the project can read. A bare `duckdb.connect()` does none of t
 ```python
 from os import path
 
-from mage_ai.data_preparation.repo_manager import get_repo_path
 from mage_ai.io.config import ConfigFileLoader
 from mage_ai.io.duckdb import DuckDB
+from mage_ai.settings.repo import get_repo_path
 
 if 'data_loader' not in globals():
     from mage_ai.data_preparation.decorators import data_loader, test
@@ -214,8 +214,8 @@ into the block (minutes, once; `mageml-rust-environment`).
 
 ## Versions
 
-MageML runs on DuckDB 1.5 and 2. The lock installs 1.5, the version R and Rust blocks build
-with. On DuckDB 2, MageML writes files in the 1.5 format so every block opens them;
+MageML runs on DuckDB 1.5 and 2. The lock installs 1.5, the version of R blocks; Rust blocks
+build in 2. On DuckDB 2, MageML writes files in the 1.5 format so every block opens them;
 `MAGE_DUCKDB_STORAGE_VERSION=latest` writes DuckDB 2's own format once every language of the
 project runs 2. The changes that break block code, and how to upgrade:
 [references/versions.md](references/versions.md).
@@ -229,7 +229,7 @@ project runs 2. The changes that break block code, and how to upgrade:
 | Numbers are exact | SQL blocks set `exact_numbers: true`, and loads use `exact_types=True` or `polars=True` |
 | Tables hold this run's rows | SQL blocks use `replace`, or the table has a key; a second run leaves the count unchanged |
 | Names survived | `day`, `date` and `name` are columns of the table as they are (`DESCRIBE <table>`), not `_day` |
-| Every version opens it | R and Rust blocks (DuckDB 1.5) open a file a Python block wrote |
+| Every version opens it | R blocks (DuckDB 1.5) open a file a Python or Rust block wrote |
 
 ## Gotchas
 

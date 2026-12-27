@@ -53,6 +53,7 @@ pub mod output;
 #[cfg(feature = "postgres")]
 pub mod postgres;
 pub mod profile;
+pub mod progress;
 pub mod protocol;
 #[cfg(feature = "redis")]
 pub mod redis;
@@ -64,6 +65,7 @@ pub mod stream;
 pub use context::{BlockContext, Vars};
 /// The Polars version the SDK uses; add features in the project's Cargo.toml.
 pub use polars;
+pub use progress::progress;
 pub use runtime::{
     ChainBlock, ChainEntries, JOB_DONE, chain_block, main, run_chain, run_job, serve_jobs, test,
 };

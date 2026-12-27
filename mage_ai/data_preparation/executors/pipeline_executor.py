@@ -65,10 +65,15 @@ class PipelineExecutor:
         update_status: bool = False,
         **kwargs,
     ) -> None:
-        from mage_ai.data_preparation.variable_manager import outputs_in_use
+        from contextlib import nullcontext
 
+        from mage_ai.data_preparation.variable_manager import outputs_in_use
+        from mage_ai.shared import stopping
+
+        # A run the scheduler started is stopped by the scheduler, not with Ctrl+C.
+        interrupts = stopping.on_interrupt() if pipeline_run_id is None else nullcontext()
         # The run's outputs stay while it runs: a clean of stored outputs leaves them.
-        with outputs_in_use(self.pipeline.variable_manager, self.pipeline.uuid):
+        with outputs_in_use(self.pipeline.variable_manager, self.pipeline.uuid), interrupts:
             await self.__execute_async(
                 allow_blocks_to_fail=allow_blocks_to_fail,
                 analyze_outputs=analyze_outputs,

@@ -180,6 +180,28 @@ and converts the data from one language to the other.
 | Work the database can do | SQL | Runs where the data is |
 | Existing pandas code, small tables | pandas | Nothing to rewrite |
 
+Moving a pipeline that is mostly Polars from Python to Rust doesn't make each step faster:
+both run the same engine, and the Python package is newer than the Rust crate. On 5 million
+rows, searching a text column took 0.01 s in Python (Polars 2.0) and 0.11 s in Rust (crate
+0.55.2), and reading a CSV 0.05 s and 0.25 s; that second one is SIMD, which
+[Rust blocks can turn on](/guides/blocks/rust-blocks#simd-with-nightly-rust).
+Rust gains where a chain of blocks compiles into one plan and stores nothing in between, and
+in code that isn't Polars, which runs on every core.
+
+### Memory of large Parquet files
+
+- **Return a `LazyFrame`** from a block whose table is large. MageML writes it to storage in
+  batches and gives the next Polars block a scan of the file, so no block holds the table. A
+  block that returns the frame it got, unchanged, writes nothing: its output links to the
+  stored file.
+- **Read-ahead is bounded.** Polars reads Parquet row groups ahead of the query, many of them
+  on machines with many cores, and holds them in memory. MageML sets
+  `POLARS_ROW_GROUP_PREFETCH_SIZE` to twice the threads and at least 16. On 14.4 million rows
+  (483 MB) that took 0.84 s and 1.1 GB, against 1.34 s and 2.4 GB with Polars' own value. Set
+  the variable to change it.
+- **`DuckDB.export()` streams a `LazyFrame`** into the table in batches, in one transaction.
+  Unique constraints need the whole table, so an export with them collects it first.
+
 ### In production
 
 - **Leave fusion on** (the default). Block by block is for debugging; fused production runs

@@ -11,6 +11,7 @@ from typing import Callable, Dict, List, Optional, Union
 
 import pytz
 
+from mage_ai.data_preparation import environment_variables
 from mage_ai.data_preparation.executors.pipeline_executor import PipelineExecutor
 from mage_ai.data_preparation.logging.logger import DictLogger
 from mage_ai.data_preparation.models.block.streaming import streaming_config
@@ -87,6 +88,7 @@ class StreamingPipelineExecutor(PipelineExecutor):
         self.source_block = source_blocks[0]
         self.sink_blocks = sink_blocks
 
+    @environment_variables.with_variables
     def execute(
         self,
         build_block_output_stdout: Callable[..., object] = None,

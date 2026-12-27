@@ -1,5 +1,73 @@
 # Release notes
 
+## MageML 0.9.10 (2026-12-28)
+
+Fixes from building a Polars, Rust and DuckDB pipeline over 35 million rows on 0.9.9: 31
+findings (F-01 to F-31). No schema migration.
+
+### Check before you upgrade
+
+- **A block of a triggered run retries as many times as `retries` says.** `max_delay` was the
+  limit of all the waits together, so `retries: 3` with `delay: 30` made one retry there and
+  three in `mage run`. It is the longest single wait everywhere now, and a `delay` above it is
+  kept, also in exported services (F-29).
+- **Rust blocks use DuckDB 2** (`duckdb` 1.20001 instead of the 1.5 series). They open files of
+  DuckDB 1.x and 2.x and write files DuckDB 1.5 reads; `MAGE_DUCKDB_STORAGE_VERSION` sets
+  another storage version. The first build compiles DuckDB again (F-10).
+- The editor follows the system's light or dark mode until a theme is chosen (F-27).
+- `mage run` prints a line when a block starts and another when it ends (F-18).
+
+### New
+
+- `env` in the `metadata.yaml` of a project or a pipeline: environment variables for its
+  Python, R and Rust blocks. The pipeline's replace the project's, and the process's own win
+  over both. An exported image sets them, without the secrets (F-20).
+- Every command takes the project as its first argument, with `--project`, or from the current
+  folder. There were three ways, by command, and `mage storage show .` failed (F-31).
+- `mage init .` completes a folder that has files, leaves them as they are and prints the lines
+  its `.gitignore` lacks (F-02).
+- `mage pipelines validate <project>` checks every pipeline, a line for each (F-09).
+- `mage doctor` names pipelines with a `variables_dir`, which MageML ignores, and `--fix`
+  removes it (F-04).
+- `mage::progress(label, done, total)` draws a progress bar from a Rust block (F-23).
+- Rust tests that take a `&LazyFrame` leave their chain compiled as one query, and don't hold
+  the table in memory (F-08).
+
+### Performance
+
+- Storing a LazyFrame of 14.4 million rows (483 MB of Parquet) peaks at 1.1 GB instead of 2.4
+  and takes 0.84 s instead of 1.34: Polars reads fewer row groups ahead
+  (`POLARS_ROW_GROUP_PREFETCH_SIZE`, twice the threads and at least 16) (F-19).
+- `DuckDB.export()` streams a LazyFrame into the table, in one transaction, unless it has unique
+  constraints: 3.8 GB at the peak instead of 7.4 with DuckDB limited to 1 GB. A table in memory
+  goes in batches: 6 million rows took 4.5 s on DuckDB 1.5 and take 0.55 s (F-03).
+- A Rust block that returns a `DataFrame` writes it on every core: 5 million rows took 0.17 s
+  and take 0.024 s. `DuckDb::write` does too.
+- The table of a Rust block goes to storage as its file, not through Python's memory (F-24). A
+  block that returns its LazyFrame unchanged links the stored file (F-05).
+
+### Fixes
+
+- Ctrl+C stops `mage run`, with the programs of the block, and exits with 130. The run went on,
+  and a second Ctrl+C made it retry the block (F-17).
+- The blocks of a compiled chain keep their `retry_config` (F-13), and each has its own time in
+  the summary (F-22). A failed run doesn't end in "all passed" (F-14).
+- Code that does not parse or compile is not retried (F-15).
+- Output to a file or a pipe is written line by line (F-16).
+- Removing a crate from `rust/Cargo.toml` broke every Rust build, since the generated crates
+  still asked for it (F-11). The first run of a project with several Rust blocks failed when
+  they copied the SDK at once (F-25).
+- `mage init` on a project suggested `mage start ..`, the folder above (F-01).
+- With sign-in on, a pipeline with `partitions` answered 403 to everyone but owners.
+- An error in a command's input links that command's help again. The installed Typer has its
+  own copy of click, so the launcher didn't recognize the commands of a group.
+- Light theme: the name of a block, other gray links and the "Run now" button have enough
+  contrast (F-26, F-30). The window that runs a trigger once shows long values, and the compile
+  panel lists a chain's blocks one per line (F-28).
+- The skills and docs import `get_repo_path` from `mage_ai.settings.repo` only (F-06), say what
+  an exporter's return value is for (F-07) and how to use a crate named like a module of the
+  Polars prelude (F-12).
+
 ## MageML 0.9.9 (2026-12-26)
 
 Fixes for streams: building a streaming service on 0.9.8.1 turned up 21 problems. 19 are fixed,

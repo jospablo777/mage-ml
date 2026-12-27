@@ -1,5 +1,9 @@
 import os
 
+from mage_ai.shared.polars_env import limit_read_ahead
+
+limit_read_ahead()
+
 
 def run(
     pipeline_uuid: str,

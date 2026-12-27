@@ -135,10 +135,10 @@ def project_database(database: str, repo_path: str = None) -> str:
 
 _warned = set()
 
-# The storage format DuckDB 2 writes project files in. Rust blocks (the duckdb crate) and R
-# blocks (rv's duckdb) run DuckDB 1.5, which can't open a file in DuckDB 2's own format
-# ("version number 69, but we can only read versions between 64 and 68"), so a file a Python
-# block wrote with DuckDB 2 broke every Rust and R block that read it. MAGE_DUCKDB_STORAGE_VERSION
+# The storage format DuckDB 2 writes project files in. R blocks (rv's duckdb) run DuckDB 1.5,
+# which can't open a file in DuckDB 2's own format ("version number 69, but we can only read
+# versions between 64 and 68"), so a file a Python block wrote with DuckDB 2 broke every R
+# block that read it. Rust blocks write this format too. MAGE_DUCKDB_STORAGE_VERSION
 # overrides it: latest once every language runs DuckDB 2.
 STORAGE_VERSION_ENV = 'MAGE_DUCKDB_STORAGE_VERSION'
 SHARED_STORAGE_VERSION = 'v1.5.0'
@@ -500,8 +500,15 @@ class DuckDB(BaseSQL):
             frame = DataFrame([frame])
         elif isinstance(frame, list):
             frame = DataFrame(frame)
-        elif isinstance(frame, pl.LazyFrame):
-            frame = frame.collect()
+        lazy = None
+        if isinstance(frame, pl.LazyFrame):
+            if unique_constraints:
+                # Checked for repeated and NULL keys in memory.
+                frame = frame.collect()
+            else:
+                # Inserted as it is computed: collected first, the whole table was in
+                # memory (8.7 GB for 10.7 million rows) before the first row went in (F-03).
+                lazy, frame = frame, pl.DataFrame(schema=frame.collect_schema())
         if isinstance(frame, DataFrame) and index:
             frame = frame.reset_index()
         table, column_types = duckdb_arrow(frame)
@@ -595,7 +602,7 @@ class DuckDB(BaseSQL):
                     )
                     null_keys = renamed.filter(pc.invert(complete))
                     renamed = renamed.filter(complete)
-                self.conn.register(view, renamed)
+                self.conn.register(view, _in_row_groups(renamed))
                 try:
                     select = ', '.join(
                         f'{expressions[n].format(_quote(n))} AS {_quote(n)}'
@@ -628,6 +635,9 @@ class DuckDB(BaseSQL):
                             command += f' DO UPDATE SET {updates}' if updates else ' DO NOTHING'
                         else:
                             command += ' DO NOTHING'
+                    if lazy is not None:
+                        self.conn.unregister(view)
+                        self.conn.register(view, _lazy_reader(lazy, renamed.schema))
                     self.conn.execute(command)
                     if null_keys is not None and null_keys.num_rows:
                         self.conn.unregister(view)
@@ -839,6 +849,29 @@ def _is_json_value(value: Any) -> bool:
     return isinstance(value, dict) or (
         isinstance(value, (list, tuple)) and any(isinstance(v, (dict, list, tuple)) for v in value)
     )
+
+
+# The rows of a DuckDB row group. DuckDB 1.5 reads an Arrow table with one thread for each
+# batch, and a Polars frame is one batch: 6 million rows took 4.5 s, and 0.55 s in batches of
+# this size (F-03). DuckDB 2 splits them itself.
+ROW_GROUP_ROWS = 122_880
+
+
+def _in_row_groups(table: pa.Table) -> pa.Table:
+    batches = table.to_batches(max_chunksize=ROW_GROUP_ROWS)
+    return pa.Table.from_batches(batches, table.schema) if batches else table
+
+
+def _lazy_reader(frame: pl.LazyFrame, schema: pa.Schema) -> pa.RecordBatchReader:
+    """The query's rows in order, computed as DuckDB reads them; its columns by position."""
+    def batches():
+        for part in frame.collect_batches(chunk_size=ROW_GROUP_ROWS, maintain_order=True):
+            table = duckdb_arrow(part)[0].rename_columns(schema.names)
+            if table.schema != schema:
+                table = table.cast(schema)
+            yield from table.to_batches(max_chunksize=ROW_GROUP_ROWS)
+
+    return pa.RecordBatchReader.from_batches(schema, batches())
 
 
 def duckdb_arrow(frame: Any) -> Tuple[pa.Table, Dict[str, str]]:

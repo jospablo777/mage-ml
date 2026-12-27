@@ -1,5 +1,6 @@
 import json
 import os
+import shlex
 import sys
 from typing import List, Union
 
@@ -77,7 +78,8 @@ START_PROJECT_UUID_DEFAULT = typer.Option(
 
 
 RUN_PROJECT_PATH_DEFAULT = typer.Argument(
-    ..., help='path of the MageML project that contains the pipeline.'
+    ..., help='path of the MageML project that contains the pipeline; the current folder '
+         'when it is left out.'
 )
 
 
@@ -187,24 +189,52 @@ def init(
     project_uuid: str = INIT_PROJECT_UUID_DEFAULT,
 ):
     """
-    Initialize MageML project.
+    Initialize MageML project. In a folder that exists, such as the current one (mage init .),
+    it creates the files a project needs and leaves the folder's own as they are.
     """
     from mage_ai.data_preparation.repo_manager import init_repo
 
-    repo_path = os.path.join(os.getcwd(), project_path)
+    repo_path = os.path.normpath(os.path.join(os.getcwd(), os.path.expanduser(project_path)))
+    existed = os.path.isdir(repo_path) and bool(os.listdir(repo_path))
     try:
-        init_repo(
+        kept = init_repo(
             repo_path,
             project_type=project_type,
             cluster_type=cluster_type,
             project_uuid=project_uuid,
+            into_existing=True,
         )
     except FileExistsError:
-        # It printed a traceback; mage start or mage run open an existing project.
-        print(f'[red]{_e(repo_path)} already exists. Choose another name, or open it with '
-              f'mage start {_e(project_path)}.[/red]')
+        # The command is alone on its line: "mage start ." and the sentence's period read as
+        # "mage start ..", the parent folder (F-01).
+        why = 'has a metadata.yaml: it is a project already' if os.path.isdir(repo_path) \
+            else 'is a file'
+        print(f'[red]{_e(repo_path)} {why}. Choose another name'
+              + (', or open it:[/red]' if os.path.isdir(repo_path) else '.[/red]'))
+        if os.path.isdir(repo_path):
+            print(f'  mage start {_e(shlex.quote(repo_path))}')
         raise typer.Exit(code=2)
     print(f'Initialized MageML project at {_e(repo_path)}')
+    if existed and kept:
+        print(f'Left as they were: {_e(", ".join(kept))}')
+    if '.gitignore' in (kept or []):
+        missing = _missing_ignores(repo_path)
+        if missing:
+            print('Add these lines to .gitignore: MageML writes data, logs and secrets there.')
+            print(_e('\n'.join(f'  {line}' for line in missing)))
+
+
+def _missing_ignores(repo_path: str) -> list:
+    """The lines of a new project's .gitignore that the folder's own file lacks."""
+    from mage_ai.data_preparation import templates
+
+    def lines(path):
+        with open(path, encoding='utf-8', errors='replace') as file:
+            return [line.strip() for line in file if line.strip() and line[0] != '#']
+
+    has = {line.strip('/') for line in lines(os.path.join(repo_path, '.gitignore'))}
+    template = os.path.join(os.path.dirname(templates.__file__), 'repo', '.gitignore')
+    return [line for line in lines(template) if line.strip('/') not in has]
 
 
 @app.command()
@@ -267,7 +297,9 @@ def run(
     retry: bool = RUN_RETRY_DEFAULT,
 ):
     """
-    Run pipeline.
+    Run a pipeline here, without the server: each block as it starts and ends, then the
+    seconds and tests of each. Exits with 1 when a block or a test fails. Ctrl+C stops the
+    block that runs, with the programs it started, and exits with 130.
     """
     from mage_ai.settings.repo import set_repo_path
 
@@ -296,6 +328,7 @@ def run(
         SENTRY_SERVER_NAME,
         SENTRY_TRACES_SAMPLE_RATE,
     )
+    from mage_ai.shared import stopping
     from mage_ai.shared.hash import merge_dict
     from mage_ai.streaming.trigger_run import MissingVariables
 
@@ -470,6 +503,9 @@ def run(
             print(f'[red]{_e(error)}[/red]')
             print('[red]Pipeline run failed.[/red]')
             raise typer.Exit(code=1)
+        except stopping.RunStopped:
+            print('Pipeline run stopped with Ctrl+C before its last block.')
+            raise typer.Exit(code=stopping.EXIT_CODE)
         except Exception as error:
             # The whole traceback, in plain text: the block's file and line are in it, and
             # the notes at its end name the block and what to do.

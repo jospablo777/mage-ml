@@ -6,6 +6,7 @@ from typing import List, Optional
 import typer
 
 from mage_ai.cli.app import OrderCommands, app
+from mage_ai.cli.project_argument import is_project
 
 storage_app = typer.Typer(
     cls=OrderCommands,
@@ -16,13 +17,20 @@ storage_app = typer.Typer(
 app.add_typer(storage_app, name='storage')
 
 PROJECT = typer.Option(None, '--project', '-p',
-                       help='a MageML project, for its engine folders and block outputs too.')
+                       help='a MageML project, for its engine folders and block outputs too; '
+                            'also the first argument. The current folder when it is one.')
 OLDER_THAN = typer.Option(14.0, '--older-than', help='days without use after which an item can go.')
 EVERYTHING = typer.Option(False, '--all',
                           help='also the dependencies Rust blocks share (they build again).')
 AREAS = typer.Option(None, '--area', help='only these areas (repeat): rust_builds, '
                      'environments, project_run, project_triggers, ..., block_outputs, '
                      'run_records.')
+
+
+def _project(given: Optional[str]) -> Optional[str]:
+    """The project given, or the current folder when it is one: its block outputs are what
+    takes the most room, and they were left out without a word (F-31)."""
+    return given or ('.' if is_project('.') else None)
 
 
 def _scan(project: Optional[str], older_than: float, everything: bool):
@@ -46,6 +54,7 @@ def storage_show(
     """How much room each area takes, and how much of it can go."""
     from mage_ai.system.storage.usage import format_bytes
 
+    given, project = project, _project(project)
     areas = _scan(project, older_than, everything)
     if as_json:
         typer.echo(json.dumps([a.to_dict() for a in areas], indent=2))
@@ -61,9 +70,12 @@ def storage_show(
                            f'({item.reason})')
     total = sum(a.removable_bytes for a in areas)
     typer.echo(f'\n{format_bytes(total)} can go: mage storage clean'
-               + (f' --project {project}' if project else '')
+               + (f' {given}' if given else '')
                + (f' --older-than {older_than:g}' if older_than != 14 else '')
                + (' --all' if everything else ''))
+    if project is None:
+        typer.echo('The outputs of a project\'s blocks are not counted: mage storage show '
+                   '<project> adds them.')
 
 
 @storage_app.command('clean')
@@ -77,6 +89,7 @@ def storage_clean(
     """Removes what can go: what a running build, run or worker holds is left."""
     from mage_ai.system.storage import usage
 
+    project = _project(project)
     areas = _scan(project, older_than, everything)
     known = {a.key for a in areas}
     unknown = sorted(set(area or []) - known)

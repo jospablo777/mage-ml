@@ -1,7 +1,7 @@
 import os
 import shutil
 import traceback
-from typing import Callable, Iterable, Optional, Union
+from typing import Callable, Iterable, List, Optional, Union
 
 import aiofiles
 
@@ -55,6 +55,26 @@ def copy_tree_as_new(
         for name in files:
             if name not in skip:
                 shutil.copyfile(os.path.join(folder, name), os.path.join(target, name))
+
+
+def copy_missing_files(
+    source: Union[str, os.PathLike],
+    destination: Union[str, os.PathLike],
+) -> List[str]:
+    """copy_tree_as_new into a folder that exists: its files stay. Returns their paths."""
+    kept = []
+    for folder, folders, files in os.walk(source):
+        folders[:] = sorted(name for name in folders if name != '__pycache__')
+        relative = os.path.relpath(folder, source)
+        os.makedirs(os.path.join(destination, relative), exist_ok=True)
+        for name in sorted(files):
+            path = os.path.normpath(os.path.join(relative, name))
+            target = os.path.join(destination, path)
+            if os.path.lexists(target):
+                kept.append(path)
+            else:
+                shutil.copyfile(os.path.join(folder, name), target)
+    return kept
 
 
 # safe_write's file in progress: ".<name>.<random>.writing" beside the target.

@@ -37,7 +37,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"], 
 mongodb = { version = "3.9", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver", "sync"], optional = true }
 # DuckDB for blocks (mage::duckdb), behind the duckdb feature: DuckDB built into the block's
 # program, with its Parquet extension, which carries frames in and out.
-duckdb = { version = "=1.10506.1", features = ["bundled", "parquet"], optional = true }
+duckdb = { version = "=1.20001.0", features = ["bundled", "parquet"], optional = true }
 # Redis for blocks (mage::redis), behind the redis feature: the sync client, TLS by rustls.
 redis = { version = "=1.7.1", default-features = false, features = ["tls-rustls", "tls-rustls-webpki-roots"], optional = true }
 # Feast's feature server REST API for blocks (mage::feast), behind the feast feature.

@@ -183,8 +183,37 @@ A variable of the wrong type fails with a message that shows its value.
 | `Option<T>` | No output when `None` |
 | `Result<T>` | Any of the above; an `Err` fails the block with its message |
 
-Tables cross between Mage and the block as Arrow IPC files, so no data is encoded or copied
-row by row.
+The block's program writes its table as a Parquet file, and MageML stores that file as it is:
+the table doesn't pass through Python's memory. Tables enter a block from the stored Parquet
+file, or as an Arrow IPC file when they come from memory.
+
+## Tests
+
+A function named `test_...` receives the block's output and fails the block by returning an
+error. Its parameter decides what it costs:
+
+| Parameter | What the test gets | Cost |
+| --- | --- | --- |
+| `&LazyFrame` | The output's query or stored file; the test collects what it checks | The columns it reads |
+| `&DataFrame` | The whole table in memory | The whole table, and the block leaves its [compiled chain](#pipelines-and-services) |
+| `&Value` | A dict, list or scalar output | |
+
+```rust
+fn test_every_order_has_an_id(output: &LazyFrame) -> Result<()> {
+    let missing = output
+        .clone()
+        .filter(col("order_id").is_null())
+        .select([len()])
+        .collect()?;
+    let missing = missing.column("len")?.u32()?.get(0).unwrap_or(0);
+    ensure!(missing == 0, "{missing} orders have no id");
+    Ok(())
+}
+```
+
+In the middle of a compiled chain, each test on a `&LazyFrame` runs the query up to its block
+again, with only the columns it checks. Put several checks of one table in one `select`, and
+use `&DataFrame` when the table is small and the query is expensive.
 
 ## Crates
 
@@ -209,6 +238,9 @@ New projects come with `anyhow`, `serde`, `serde_json`, `rayon` and `ureq` (HTTP
 rustls). Polars comes with the `mage` crate; to enable more Polars features, add `polars`
 with the same version and the features you need.
 
+A crate with the name of a module of the Polars prelude, such as `zip`, needs a leading `::`:
+`use ::zip::ZipArchive;`. Without it the compiler says the name is ambiguous (E0659).
+
 A block that uses a module of the `mage` crate that needs a feature (`mage::mysql`,
 `mage::storage`, `mage::duckdb` and the others below) turns that feature on itself, so a
 block made from a template builds as it is. The first build of a block with a new
@@ -219,6 +251,33 @@ them once for every block, list the features in `MAGE_RUST_FEATURES`, such as
 `MAGE_RUST_FEATURES=postgres,storage,duckdb`: they are on for every block, as if listed in
 the project's `Cargo.toml`. A CI job that caches the build directory gets one build that
 serves every project.
+
+### SIMD with nightly Rust
+
+Polars has parts written with SIMD instructions that only nightly Rust compiles. The Python
+package has them; the crate, on stable Rust, doesn't. A project can turn them on for its
+blocks, with a nightly of the days of that Polars release:
+
+```toml
+# rust/rust-toolchain.toml
+[toolchain]
+channel = "nightly-2026-08-01"
+```
+
+```toml
+# rust/Cargo.toml
+[workspace.dependencies]
+polars = { version = "=0.55.2", features = ["nightly"] }
+```
+
+On 5 million rows (230 MB of CSV) on a laptop, reading the CSV took 0.04 s instead of 0.25 s.
+Searching text, a group-by and writing Parquet took the same time with both, so it pays in
+blocks that read large CSV files.
+
+Nightly Rust has no stability promise. The versions in a new project's `Cargo.lock` compile
+with that nightly; an updated crate that follows newer nightlies may not. `hashbrown` 0.17.2
+doesn't, and `cargo update -p hashbrown@0.17.2 --precise 0.17.1` in `rust/` goes back. Commit
+`Cargo.lock`, and use the same toolchain where services are exported.
 
 ## PostgreSQL
 
@@ -492,9 +551,11 @@ fn export_data(totals: DataFrame) -> Result<()> {
 - **Connection.** `DuckDb::connect()` uses the profile's `DUCKDB_DATABASE` (a file,
   relative to the project, `:memory:`, or `md:name` for MotherDuck with
   `MOTHERDUCK_TOKEN`) and `DUCKDB_SCHEMA` for tables named without a schema (`main` by
-  default). The block builds in DuckDB 1.5, the version MageML's lock installs for Python,
-  so Python and Rust blocks open the same files; on DuckDB 2, Python writes files 1.5 reads
+  default). The block builds in DuckDB 2, which opens the files of 1.5 and 2, and writes
+  new files in the 1.5 format, so Python and R blocks on either version open them
   ([DuckDB versions](/integrations/databases/DuckDB#duckdb-versions)).
+- **Writing a query.** `write_lazy(plan, table, policy)` streams a `LazyFrame` into the
+  table without collecting it; `write` takes a `DataFrame`.
 - **One writer.** DuckDB allows one writing process per file. A block waits for another
   to close the file, up to `MAGE_DUCKDB_LOCK_TIMEOUT` seconds (300), as Python blocks do.
 - **Reading.** Integers, floats, decimals, text, dates, times, timestamps with their time
@@ -635,7 +696,17 @@ language's templates by family.
 Everything the block prints with `println!` or `eprintln!` shows in the block's output as it
 runs. A failed test, an `Err` or a panic fails the block with the message and the line in
 your code. After a build, the block's output starts with how long it took, followed by
-the compiler's warnings.
+the compiler's warnings. A block that doesn't compile isn't retried.
+
+A long step can report its progress. In a terminal `mage run` draws a bar; a log gets a line
+for every 10 %:
+
+```rust
+for (index, url) in urls.iter().enumerate() {
+    download(url)?;
+    mage::progress("Downloading", index as u64 + 1, urls.len() as u64);
+}
+```
 
 ## Pipelines and services
 
@@ -646,8 +717,10 @@ example.
 In production runs, consecutive Rust blocks compile into one program, and Polars optimizes
 their lazy queries as one plan. Return a `LazyFrame` from a transformer and take
 `LazyFrame` inputs to get the most from it: the chain collects once, in the block whose
-output is needed. A block with tests, an exporter, or the last block of the chain computes
-its own output. See [compiled chains](/design/data-pipeline-management#compiled-chains-of-rust-and-r-blocks).
+output is needed. An exporter, the last block of the chain, or a block with a test on a
+`&DataFrame` computes its own output; [tests on a `&LazyFrame`](#tests) leave the chain whole.
+When a block of the chain fails, the chain runs again as that block's own `retry_config` says.
+See [compiled chains](/design/data-pipeline-management#compiled-chains-of-rust-and-r-blocks).
 
 
 <Frame>
@@ -727,6 +800,10 @@ JSON.
 | `MAGE_RUST_TARGET_DIR` | `~/.cache/mage/rust/target` | Where compiled code goes; shared by every project on the machine |
 | `MAGE_RUST_PROJECT_DIR` | `<project>/rust` | Another location for the workspace |
 | `MAGE_RUST_TIMINGS` | off | `1` prints build and run times |
+
+Other variables your blocks or their crates read go in the `env` map of the project's or the
+pipeline's `metadata.yaml`: see
+[Variables for your blocks](/development/variables/environment-variables#variables-for-your-blocks).
 
 ## Troubleshooting
 

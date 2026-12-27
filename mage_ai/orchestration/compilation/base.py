@@ -87,10 +87,11 @@ def _code(block) -> str:
 
 
 def _rust_tests(block) -> bool:
+    """Whether the block has tests that need its whole table."""
     from mage_ai.data_preparation.models.block.rust import source as block_source
 
     try:
-        return bool(block_source.analyze(_code(block), block.type).tests)
+        return bool(block_source.analyze(_code(block), block.type).table_tests)
     except Exception:
         return False
 

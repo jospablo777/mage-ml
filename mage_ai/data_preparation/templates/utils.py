@@ -1,9 +1,9 @@
 import jinja2
 import os
 
-from typing import Dict
+from typing import Dict, List
 
-from mage_ai.shared.io import copy_tree_as_new
+from mage_ai.shared.io import copy_missing_files, copy_tree_as_new
 
 
 template_env = jinja2.Environment(
@@ -11,6 +11,16 @@ template_env = jinja2.Environment(
     lstrip_blocks=True,
     trim_blocks=True,
 )
+
+
+def add_template_directory(template_path: str, dest_path: str) -> List[str]:
+    """copy_template_directory into a folder that may exist: writes the files it does not
+    have, and returns the ones it has, which stay as they are."""
+    if not os.path.isdir(dest_path):
+        copy_template_directory(template_path, dest_path)
+        return []
+    source = os.path.join(os.path.dirname(__file__), template_path)
+    return copy_missing_files(source, dest_path)
 
 
 def copy_template_directory(template_path: str, dest_path: str) -> None:

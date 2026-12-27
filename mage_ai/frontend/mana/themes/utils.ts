@@ -6,6 +6,7 @@ import ThemeType, { ThemeSettingsType } from './interfaces';
 import buildTheme from './build';
 import { ModeEnum } from './modes';
 import { SHARED_OPTS } from '@api/utils/token';
+import { ThemeModeEnum, browserThemeMode } from '@oracle/styles/themes/mode';
 
 const KEY: 'theme_settings' = 'theme_settings';
 
@@ -36,15 +37,21 @@ function getThemeSettingsCache(ctx?: any): ThemeSettingsType {
   return (themeSettings || {}) as ThemeSettingsType;
 }
 
+// Until a mode is saved here: the mode of the other pages.
+function defaultMode(): ModeEnum {
+  return browserThemeMode() === ThemeModeEnum.LIGHT ? ModeEnum.LIGHT : ModeEnum.DARK;
+}
+
 export function getTheme(opts?: { theme?: ThemeSettingsType; ctx?: any }): ThemeType {
-  return buildTheme(opts?.theme || getThemeSettingsCache(opts?.ctx));
+  const settings = opts?.theme || getThemeSettingsCache(opts?.ctx);
+  return buildTheme({ ...settings, mode: settings.mode || defaultMode() });
 }
 
 export function getThemeSettings(ctx?: any): ThemeSettingsType {
   const settings = getThemeSettingsCache(ctx);
   return {
     ...settings,
-    mode: settings.mode || ModeEnum.DARK,
+    mode: settings.mode || defaultMode(),
     theme: getTheme({
       ctx,
       theme: settings,

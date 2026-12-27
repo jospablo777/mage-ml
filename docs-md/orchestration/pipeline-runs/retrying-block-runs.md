@@ -36,11 +36,18 @@ retry_config:
   # Initial delay (in seconds) before retry. If exponential_backoff is true,
   # the delay time is multiplied by 2 for the next retry
   delay: 5
-  # Maximum accumulated retry delay before scheduling the next attempt
+  # Longest wait between two attempts (in seconds); it doesn't reduce the number of retries
   max_delay: 60
   # Whether to use exponential backoff retry
   exponential_backoff: true
 ```
+
+An error that another attempt can't fix isn't retried: Python or R code that doesn't parse, and
+Rust code that doesn't compile (a build that failed to download a crate is).
+
+In a [compiled chain](../../design/data-pipeline-management.md#compiled-chains-of-rust-and-r-blocks) of
+Rust or R blocks, the retries are those of the block that failed: the chain runs again as many
+times as that block's `retry_config` says.
 
 ### 2. Block level retry config
 Add `retry_config` to the block config in pipeline's `metadata.yaml`. The block level `retry_config` will

@@ -16,6 +16,7 @@ listed keeps its default when left out.
 | `retry_config` | Retries of failed blocks for the whole pipeline (shape below). |
 | `concurrency_config` | Limits on parallel block runs and pipeline runs (shape below). |
 | `executor_type`, `executor_config` | Where blocks run: `local_python` (default), `k8s`, `ecs`, `gcp_cloud_run`, `azure_container_instance`, `pyspark`. |
+| `env` | Environment variables for the pipeline's Python, R and Rust blocks: `env: {LOG_LEVEL: debug}`. Replaces the project's `env`; the shell's or container's own variables win over both. Secrets as `"{{ mage_secret_var('name') }}"`. |
 | `environment` | A Python environment of the pipeline's own (see `mageml-python-environments`). |
 | `block_fusion` | `'off'` runs production runs block by block instead of fused chains (see `mageml-optimize-pipeline`). |
 | `keep_block_outputs` | `true` stores every block's output in a compiled chain, not only the chain's end. |
@@ -45,12 +46,14 @@ listed keeps its default when left out.
 retry_config:
   retries: 3              # 0 turns off retries inherited from the project
   delay: 5                # seconds before the first retry
-  max_delay: 60
+  max_delay: 60           # longest single wait; it does not reduce the retries
   exponential_backoff: true
 ```
 
 On a block, it overrides the pipeline's; on the pipeline, it overrides the project's
-(`retry_config` in the project's `metadata.yaml`).
+(`retry_config` in the project's `metadata.yaml`). In a compiled chain of Rust or R blocks, the
+chain runs again as the block that failed says. Code that doesn't parse or compile isn't
+retried.
 
 ## Concurrency
 

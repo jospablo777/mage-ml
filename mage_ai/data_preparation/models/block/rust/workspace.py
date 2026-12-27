@@ -15,11 +15,14 @@ import hashlib
 import os
 import re
 import shutil
+import tempfile
+import threading
 import time
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from mage_ai.shared.io import copy_tree_as_new
 
@@ -181,10 +184,35 @@ def _write_if_changed(path: Path, text: str) -> bool:
     except FileNotFoundError:
         pass
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
+    temporary = path.with_name(f'.{path.name}.{os.getpid()}.{threading.get_ident()}.tmp')
     temporary.write_text(text, encoding='utf-8')
     os.replace(temporary, path)
     return True
+
+
+@contextmanager
+def _locked(workspace: Workspace) -> Iterator[None]:
+    """
+    One thread at a time, of any process, sets up the workspace. Two Rust blocks that
+    started together in a new project both copied the SDK into the same temporary folder,
+    and one failed with FileNotFoundError (F-25). A folder that takes no lock (read-only, or
+    a file system without locks) is used without one.
+    """
+    handle = None
+    try:
+        import fcntl
+
+        workspace.generated.mkdir(parents=True, exist_ok=True)
+        handle = open(workspace.generated / '.lock', 'a', encoding='utf-8')
+        # Each open file has its own lock, so this also holds between threads.
+        fcntl.flock(handle, fcntl.LOCK_EX)
+    except (ImportError, OSError):
+        pass
+    try:
+        yield
+    finally:
+        if handle is not None:
+            handle.close()
 
 
 def init(repo_path: str, environment: Optional[str] = None) -> Workspace:
@@ -192,19 +220,20 @@ def init(repo_path: str, environment: Optional[str] = None) -> Workspace:
     files are kept."""
     workspace = of_environment(repo_path, environment)
     workspace.root.mkdir(parents=True, exist_ok=True)
-    for path, text in (
-        (workspace.cargo_toml, CARGO_TOML),
-        (workspace.toolchain_toml, TOOLCHAIN_TOML),
-        (workspace.root / '.gitignore', GITIGNORE),
-    ):
-        if not path.exists():
-            path.write_text(text, encoding='utf-8')
-    ensure_patches(workspace.cargo_toml)
-    if not workspace.cargo_lock.exists() and (SDK_SOURCE / 'Cargo.lock').exists():
-        # The versions the SDK is tested with, which the Docker image compiles in
-        # advance: a new project then reuses those compiled crates.
-        shutil.copyfile(SDK_SOURCE / 'Cargo.lock', workspace.cargo_lock)
-    sync_sdk(workspace)
+    with _locked(workspace):
+        for path, text in (
+            (workspace.cargo_toml, CARGO_TOML),
+            (workspace.toolchain_toml, TOOLCHAIN_TOML),
+            (workspace.root / '.gitignore', GITIGNORE),
+        ):
+            if not path.exists():
+                path.write_text(text, encoding='utf-8')
+        ensure_patches(workspace.cargo_toml)
+        if not workspace.cargo_lock.exists() and (SDK_SOURCE / 'Cargo.lock').exists():
+            # The versions the SDK is tested with, which the Docker image compiles in
+            # advance: a new project then reuses those compiled crates.
+            shutil.copyfile(SDK_SOURCE / 'Cargo.lock', workspace.cargo_lock)
+        _copy_sdk(workspace, sdk_digest())
     return workspace
 
 
@@ -254,11 +283,26 @@ def sdk_digest() -> str:
 def sync_sdk(workspace: Workspace) -> str:
     """Copies Mage's block runtime into the workspace when it changed; returns its digest."""
     digest = sdk_digest()
-    marker = workspace.sdk / '.digest'
-    if marker.exists() and marker.read_text(encoding='utf-8').strip() == digest:
-        return digest
-    staging = workspace.generated / f'.sdk.{os.getpid()}.tmp'
-    shutil.rmtree(staging, ignore_errors=True)
+    if not _has_sdk(workspace, digest):
+        with _locked(workspace):
+            _copy_sdk(workspace, digest)
+    return digest
+
+
+def _has_sdk(workspace: Workspace, digest: str) -> bool:
+    try:
+        return (workspace.sdk / '.digest').read_text(encoding='utf-8').strip() == digest
+    except OSError:
+        return False
+
+
+def _copy_sdk(workspace: Workspace, digest: str) -> None:
+    """Under the lock: another thread may have copied it while this one waited."""
+    if _has_sdk(workspace, digest):
+        return
+    workspace.generated.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix='.sdk.', suffix='.tmp', dir=workspace.generated))
+    shutil.rmtree(staging)
     # New files with today's times: Cargo rebuilds the SDK only for a source newer than its
     # last build, and an SDK installed with older times (uv links files from its cache; an
     # image keeps its build's times) left blocks built on the old one.
@@ -266,12 +310,11 @@ def sync_sdk(workspace: Workspace) -> str:
         SDK_SOURCE, staging, skip=(*_SKIP, 'Cargo.lock', 'rust-toolchain.toml', '.gitignore'),
     )
     (staging / '.digest').write_text(digest, encoding='utf-8')
-    previous = workspace.generated / f'.sdk.{os.getpid()}.old'
+    previous = staging.with_suffix('.old')
     if workspace.sdk.exists():
         os.replace(workspace.sdk, previous)
     os.replace(staging, workspace.sdk)
     shutil.rmtree(previous, ignore_errors=True)
-    return digest
 
 
 def dependencies(workspace: Workspace) -> List[str]:
@@ -376,10 +419,59 @@ def write_block_crate(
     manifest = block_manifest(
         crate, crates or dependencies(workspace), sdk_features(files.values()),
     )
+    if not directory.exists():
+        # Whole at once: cargo reads every folder of blocks/, so a build that ran while
+        # another block's crate had no Cargo.toml yet failed.
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix='.crate.', dir=workspace.generated))
+        (staging / 'src').mkdir()
+        (staging / 'Cargo.toml').write_text(manifest, encoding='utf-8')
+        for name, text in files.items():
+            (staging / 'src' / name).write_text(text, encoding='utf-8')
+        staging.chmod(0o755)
+        try:
+            os.rename(staging, directory)
+        except OSError:
+            # Another thread wrote it meanwhile.
+            shutil.rmtree(staging, ignore_errors=True)
     _write_if_changed(directory / 'Cargo.toml', manifest)
     for name, text in files.items():
         _write_if_changed(directory / 'src' / name, text)
+    try:
+        os.utime(directory)
+    except OSError:
+        pass
     return directory
+
+
+# A generated crate no build asked for in this long is of a block that is gone or renamed.
+UNUSED_CRATE_DAYS = 30
+
+
+def remove_stale_crates(workspace: Workspace) -> List[str]:
+    """
+    Removes the generated crates that name a dependency the project's Cargo.toml no longer
+    lists, and those unused for UNUSED_CRATE_DAYS; returns their names. cargo reads every
+    crate of the workspace, so after a crate was removed from Cargo.toml, the folder of a
+    block that ran before stopped every other block from building (F-11). A block that still
+    exists writes its crate again when it runs.
+    """
+    listed = set(dependencies(workspace))
+    oldest = time.time() - UNUSED_CRATE_DAYS * 86400
+    removed = []
+    for directory in (workspace.generated / 'blocks').glob('*'):
+        if not directory.is_dir():
+            continue
+        try:
+            manifest = tomllib.loads((directory / 'Cargo.toml').read_text(encoding='utf-8'))
+            stale = not listed.issuperset(manifest.get('dependencies') or {}) \
+                or directory.stat().st_mtime < oldest
+        except (OSError, tomllib.TOMLDecodeError):
+            stale = True
+        if stale:
+            shutil.rmtree(directory, ignore_errors=True)
+            removed.append(directory.name)
+    return removed
 
 
 def digest_files(paths: List[Path], extra: Dict[str, str]) -> str:

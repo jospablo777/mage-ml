@@ -6,7 +6,7 @@ from typing import Optional
 import typer
 from rich import print
 
-from mage_ai.cli.app import OrderCommands, _e, app
+from mage_ai.cli.app import PROJECT_HELP, OrderCommands, _e, app
 from mage_ai.cli.quality import _pipeline_run, _run_records_setup
 
 golden_app = typer.Typer(
@@ -37,7 +37,7 @@ def _golden_run(pipeline, run_id: Optional[int]):
 
 @golden_app.command('record')
 def golden_record(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the pipeline.'),
     run_id: Optional[int] = GOLDEN_RUN,
 ):
@@ -62,7 +62,7 @@ def golden_record(
 
 @golden_app.command('compare')
 def golden_compare(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the pipeline.'),
     run_id: Optional[int] = GOLDEN_RUN,
     ordered: bool = typer.Option(False, help='count a different row order as different.'),

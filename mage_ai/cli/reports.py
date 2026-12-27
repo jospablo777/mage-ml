@@ -5,7 +5,7 @@ from typing import Union
 import typer
 from rich import print
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, _e, app
 from mage_ai.cli.promotions import _project
 
 
@@ -17,7 +17,7 @@ def _render_line(record) -> str:
 
 @app.command('reports')
 def reports_command(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     name: Union[str, None] = typer.Argument(None, help='a report, to show its renders.'),
     render: bool = typer.Option(False, help='render the report now and wait for it.'),
 ):

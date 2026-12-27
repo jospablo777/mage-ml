@@ -5,7 +5,7 @@ from typing import List, Optional
 import typer
 from rich import print
 
-from mage_ai.cli.app import OrderCommands, _e, app
+from mage_ai.cli.app import PROJECT_OPTION_HELP, OrderCommands, _e, app
 
 r_app = typer.Typer(
     cls=OrderCommands,
@@ -151,7 +151,7 @@ RUST_ADD_CRATES = typer.Argument(..., help=f'crates: {CRATES_HELP}')
 @r_app.command('add')
 def r_add(
     packages: List[str] = R_ADD_PACKAGES,
-    project_path: str = typer.Option('.', '--project', help='path of the MageML project.'),
+    project_path: str = typer.Option('.', '--project', help=PROJECT_OPTION_HELP),
     environment: Optional[str] = ENVIRONMENT_DEFAULT,
     snapshot: Optional[str] = typer.Option(
         None, '--snapshot', metavar='DATE',
@@ -276,7 +276,7 @@ def rust_init(
 @rust_app.command('add')
 def rust_add(
     crates: List[str] = RUST_ADD_CRATES,
-    project_path: str = typer.Option('.', '--project', help='path of the MageML project.'),
+    project_path: str = typer.Option('.', '--project', help=PROJECT_OPTION_HELP),
     environment: Optional[str] = ENVIRONMENT_DEFAULT,
     toolchain: Optional[str] = typer.Option(
         None, '--toolchain', help='also set the Rust version blocks build with.'),

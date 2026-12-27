@@ -56,7 +56,7 @@ stateDiagram-v2
 | [`mage golden compare`](#mage-golden-compare) | Compare a run with `golden/<pipeline>.yaml:` each block equal or different (rows, columns, values), and each effect count. Exits with 1 when anything differs. |
 | [`mage golden record`](#mage-golden-record) | Write `golden/<pipeline>.yaml` from a completed run: a fingerprint of each block's outputs and the counts of the effect probes the file declares. |
 | [`mage health`](#mage-health) | Show how a pipeline is doing: its runs over 30 days (a strip of statuses, success rates, p50 and p95 durations), the blocks that failed with their last error, and its triggers; a dashboard that refreshes itself. Exits with 3 when the pipeline is failing or degraded (--once, --json), for cron and CI. |
-| [`mage init`](#mage-init) | Initialize MageML project. |
+| [`mage init`](#mage-init) | Initialize MageML project. In a folder that exists, such as the current one (mage init .), it creates the files a project needs and leaves the folder's own as they are. |
 | [`mage logs`](#mage-logs) | Print a run's logs, its blocks' and the scheduler's, in time order, every line in full; with filters by block, level and text, and -f to follow a run that is going on. |
 | [`mage openapi`](#mage-openapi) | Print an OpenAPI 3.1 description of a pipeline's API triggers and typed variables. |
 | [`mage outputs list`](#mage-outputs-list) | List each block's stored outputs for a run: type, rows and columns. Run with no outputs stored (an exporter that returns nothing) are left out. |
@@ -65,11 +65,11 @@ stateDiagram-v2
 | [`mage pipelines graph`](#mage-pipelines-graph) | Draw a pipeline's blocks in layers, each with the blocks it waits for, colored by type or, with --status, by how they ended in the last run. |
 | [`mage pipelines list`](#mage-pipelines-list) | List a project's pipelines: type, blocks, triggers (active of all) and the last run. |
 | [`mage pipelines show`](#mage-pipelines-show) | Show a pipeline: its blocks with what each waits for, the settings its runs use (retries, concurrency, executor, each block's own) with where each is set, its global variables, its triggers, its last runs and the editor's address for it. |
-| [`mage pipelines validate`](#mage-pipelines-validate) | Check a pipeline: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one. |
+| [`mage pipelines validate`](#mage-pipelines-validate) | Check a pipeline, or every pipeline of the project, a line for each: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one. |
 | [`mage preview`](#mage-preview) | Preview what the pipeline's current code does to its data: the blocks that changed since a completed run, and those after them, run again on that run's stored inputs, and their outputs are compared with the run's (rows added, removed and changed by key). Exporters and sensors never run; SQL blocks on PostgreSQL or DuckDB write to a preview schema, never their own tables; so nothing reaches a destination. |
 | [`mage reproduce`](#mage-reproduce) | Run a pipeline run again with the code it ran with (restored from its run record), its variables and its execution date, then compare every block's outputs with the original run's. The pipeline runs in full, so exporters write again. |
 | [`mage reproduce-run`](#mage-reproduce-run) | The second half of `mage reproduce`, run in the restored copy of the project. |
-| [`mage run`](#mage-run) | Run pipeline. |
+| [`mage run`](#mage-run) | Run a pipeline here, without the server: each block as it starts and ends, then the seconds and tests of each. Exits with 1 when a block or a test fails. Ctrl+C stops the block that runs, with the programs it started, and exits with 130. |
 | [`mage run-diff`](#mage-run-diff) | Compare what two runs of a pipeline ran with: code (with a diff of each changed file), Python, MageML and package versions, variables, and which blocks' outputs differ. |
 | [`mage run-timeline`](#mage-run-timeline) | Show how long each block of a run waited, sat in the queue and ran. |
 | [`mage runs cancel`](#mage-runs-cancel) | Cancel a run that has not finished, as the UI's Cancel does: its jobs stop. |
@@ -158,7 +158,7 @@ mage approvals [OPTIONS] PROJECT_PATH
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `--pipeline` | only this pipeline's runs. |
 
 **Block runs waiting for an approval**
@@ -178,7 +178,7 @@ mage approve [OPTIONS] PROJECT_PATH BLOCK_RUN_ID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `BLOCK_RUN_ID` | the block run that waits (mage approvals). (required) |
 | `--reject, --no-reject` | reject it instead: the block fails. |
 | `--comment` | why, kept with the decision. |
@@ -193,7 +193,7 @@ mage backfills cancel [OPTIONS] PROJECT_PATH BACKFILL
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `BACKFILL` | the backfill, by id or by name. (required) |
 
 **Cancel it (runs not finished are cancelled; finished ones stay)**
@@ -213,7 +213,7 @@ mage backfills create [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | the pipeline to run for each date. (required) |
 | `--name` | the backfill's name. (required) |
 | `--start` | the first execution date, "2026-01-01" or "2026-01-01 06:00" (UTC). (required) |
@@ -240,7 +240,7 @@ mage backfills list [OPTIONS] PROJECT_PATH
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `--pipeline` | only this pipeline's backfills. |
 | `--json` | print JSON (documented keys) instead of a table. |
 
@@ -262,7 +262,7 @@ mage backfills run [OPTIONS] PROJECT_PATH BACKFILL
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `BACKFILL` | the backfill, by id or by name. (required) |
 
 ## mage golden compare
@@ -275,7 +275,7 @@ mage golden compare [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the pipeline. (required) |
 | `--run` | id of the pipeline run; the latest completed one by default. |
 | `--ordered, --no-ordered` | count a different row order as different. |
@@ -302,7 +302,7 @@ mage golden record [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the pipeline. (required) |
 | `--run` | id of the pipeline run; the latest completed one by default. |
 
@@ -323,7 +323,7 @@ mage health [OPTIONS] PROJECT_PATH PIPELINE
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE` | the pipeline. (required) |
 | `--once` | print the dashboard as text, once. |
 | `--json` | print it as JSON (documented keys). |
@@ -351,7 +351,7 @@ Triggers:
 
 ## mage init
 
-Initialize MageML project.
+Initialize MageML project. In a folder that exists, such as the current one (mage init .), it creates the files a project needs and leaves the folder's own as they are.
 
 ```text
 mage init [OPTIONS] PROJECT_PATH
@@ -368,8 +368,13 @@ mage init [OPTIONS] PROJECT_PATH
 
 ```bash
 $ mage init demo
-Initialized MageML project at
-/home/me/projects/demo
+Initialized MageML project at /home/me/projects/demo
+```
+
+**Make a project of the current folder; its own files stay as they are**
+
+```bash
+$ mage init .
 ```
 
 ## mage logs
@@ -382,7 +387,7 @@ mage logs [OPTIONS] PROJECT_PATH RUN_ID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `RUN_ID` | the pipeline run id (mage runs list). (required) |
 | `--block` | only this block's lines. |
 | `--level` | only lines at this level or above: debug, info, warning, error or critical. |
@@ -415,7 +420,7 @@ mage openapi [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | the pipeline whose API triggers it describes. (required) |
 | `--output` | write it to this file, not stdout. |
 | `--server-url` | the server's base URL in the document. (default `/`) |
@@ -476,7 +481,7 @@ mage outputs list [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | the pipeline's UUID. (required) |
 | `--run` | id of the pipeline run; the latest completed one by default, else the editor's outputs. |
 | `--json` | print as JSON. |
@@ -491,7 +496,7 @@ mage outputs show [OPTIONS] PROJECT_PATH PIPELINE_UUID BLOCK_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | the pipeline's UUID. (required) |
 | `BLOCK_UUID` | the block's UUID. (required) |
 | `--run` | id of the pipeline run; the latest completed one by default, else the editor's outputs. |
@@ -509,7 +514,7 @@ mage partitions [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the partitioned pipeline. (required) |
 | `--state` | only partitions in this state: missing, queued, running, failed, stale, done. |
 | `--run` | queue runs of the missing, stale or failed partitions, or of a list (comma-separated). |
@@ -603,22 +608,31 @@ Last runs
 
 ## mage pipelines validate
 
-Check a pipeline: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one.
+Check a pipeline, or every pipeline of the project, a line for each: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one.
 
 ```text
-mage pipelines validate [OPTIONS] [PROJECT_PATH] PIPELINE
+mage pipelines validate [OPTIONS] [PROJECT_PATH] [PIPELINE]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
 | `PROJECT_PATH` | path of the MageML project (the current folder by default). |
-| `PIPELINE` | the pipeline. (required) |
+| `PIPELINE` | the pipeline; every pipeline of the project when it is left out. |
 
 **Check a pipeline before a run or a deploy (exit 1 when it has a problem)**
 
 ```bash
 $ mage pipelines validate demo example_pipeline
 ✔ example_pipeline is valid: 3 blocks, every upstream block found, no cycle, every file there, every Python file parses.
+```
+
+**Check every pipeline of the project, in CI**
+
+```bash
+$ mage pipelines validate demo
+✔ example_pipeline  3 blocks
+
+1 pipeline, valid.
 ```
 
 ## mage preview
@@ -631,7 +645,7 @@ mage preview [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the pipeline. (required) |
 | `--run` | the completed run to compare with; the latest by default. |
 | `--key` | a block's key columns, as block=column,column; repeatable. (default `[]`) |
@@ -647,7 +661,7 @@ mage reproduce [OPTIONS] PROJECT_PATH PIPELINE_UUID RUN_ID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the pipeline. (required) |
 | `RUN_ID` | id of the pipeline run to reproduce. (required) |
 | `--yes, -y` | run without asking first. |
@@ -673,7 +687,7 @@ mage reproduce-run [OPTIONS] PROJECT_PATH PIPELINE_UUID RUN_ID
 
 ## mage run
 
-Run pipeline.
+Run a pipeline here, without the server: each block as it starts and ends, then the seconds and tests of each. Exits with 1 when a block or a test fails. Ctrl+C stops the block that runs, with the programs it started, and exits with 130.
 
 ```text
 mage run [OPTIONS] PROJECT_PATH PIPELINE_UUID
@@ -681,7 +695,7 @@ mage run [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project that contains the pipeline. (required) |
+| `PROJECT_PATH` | path of the MageML project that contains the pipeline; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the pipeline to be run. (required) |
 | `--test, --no-test` | run each block's tests, as triggered runs do; --no-test skips them. (default `True`) |
 | `--block-uuid` | uuid of the block to be run. |
@@ -703,31 +717,43 @@ mage run [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 ```bash
 $ mage run demo example_pipeline
+[1/3] load_titanic
 --------------------------------------------------------------
-1/1 tests passed.
+load_titanic: 1/1 tests passed.
+[1/3] load_titanic done in 1.4 s, 1/1 tests passed
+[2/3] fill_in_missing_values
 --------------------------------------------------------------
-1/1 tests passed.
-Block                    Seconds  Tests
-load_titanic                1.20  1/1 passed
-fill_in_missing_values      0.01  1/1 passed
-export_titanic_clean        0.00  -
+fill_in_missing_values: 1/1 tests passed.
+[2/3] fill_in_missing_values done in 0.01 s, 1/1 tests passed
+[3/3] export_titanic_clean
+[3/3] export_titanic_clean done in 0.00 s
+Block                      Seconds  Tests
+load_titanic                  1.43  1/1 passed
+fill_in_missing_values        0.01  1/1 passed
+export_titanic_clean          0.00  -
 2 tests in 3 blocks, all passed.
 Recorded as pipeline run 1 (mage run-diff, mage reproduce).
 Pipeline run completed.
 ```
 
-**Run it again**
+**Run it again, inside the project's folder**
 
 ```bash
-$ mage run demo example_pipeline
+$ cd demo && mage run example_pipeline
+[1/3] load_titanic
 --------------------------------------------------------------
-1/1 tests passed.
+load_titanic: 1/1 tests passed.
+[1/3] load_titanic done in 0.96 s, 1/1 tests passed
+[2/3] fill_in_missing_values
 --------------------------------------------------------------
-1/1 tests passed.
-Block                    Seconds  Tests
-load_titanic                0.66  1/1 passed
-fill_in_missing_values      0.01  1/1 passed
-export_titanic_clean        0.00  -
+fill_in_missing_values: 1/1 tests passed.
+[2/3] fill_in_missing_values done in 0.01 s, 1/1 tests passed
+[3/3] export_titanic_clean
+[3/3] export_titanic_clean done in 0.00 s
+Block                      Seconds  Tests
+load_titanic                  0.96  1/1 passed
+fill_in_missing_values        0.01  1/1 passed
+export_titanic_clean          0.00  -
 2 tests in 3 blocks, all passed.
 Recorded as pipeline run 2 (mage run-diff, mage reproduce).
 Pipeline run completed.
@@ -743,7 +769,7 @@ mage run-diff [OPTIONS] PROJECT_PATH PIPELINE_UUID FIRST_RUN_ID SECOND_RUN_ID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the pipeline. (required) |
 | `FIRST_RUN_ID` | id of the earlier pipeline run. (required) |
 | `SECOND_RUN_ID` | id of the later pipeline run. (required) |
@@ -772,7 +798,7 @@ mage run-timeline [OPTIONS] PROJECT_PATH PIPELINE_RUN_ID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_RUN_ID` | the pipeline run. (required) |
 | `--json` | print the timeline as JSON. |
 
@@ -797,7 +823,7 @@ mage runs cancel [OPTIONS] PROJECT_PATH RUN_ID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `RUN_ID` | the pipeline run id (mage runs list). (required) |
 
 **Cancel a run that has not finished**
@@ -817,7 +843,7 @@ mage runs list [OPTIONS] PROJECT_PATH
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `--pipeline` | only this pipeline's runs. |
 | `--status` | only runs in this status: initial, running, completed, failed or cancelled. |
 | `--trigger` | only this trigger's runs (its id). |
@@ -852,7 +878,7 @@ mage runs retry [OPTIONS] PROJECT_PATH RUN_ID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `RUN_ID` | the pipeline run id (mage runs list). (required) |
 | `--from-block` | run this block and every block after it again; by default the blocks that did not complete. |
 
@@ -873,7 +899,7 @@ mage runs show [OPTIONS] PROJECT_PATH RUN_ID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `RUN_ID` | the pipeline run id (mage runs list). (required) |
 | `--json` | print JSON (documented keys) instead of text. |
 
@@ -906,7 +932,7 @@ mage runs wait [OPTIONS] PROJECT_PATH RUN_ID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `RUN_ID` | the pipeline run id (mage runs list). (required) |
 | `--timeout` | give up after this many seconds, with exit code 124. |
 
@@ -927,7 +953,7 @@ mage secrets delete [OPTIONS] PROJECT_PATH NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `NAME` | the secret's name, as blocks ask for it. (required) |
 | `--yes` | delete without asking. |
 
@@ -948,7 +974,7 @@ mage secrets list [OPTIONS] PROJECT_PATH
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `--json` | print JSON (names and times) instead of a table. |
 
 **The project's secrets by name; values are never shown**
@@ -969,7 +995,7 @@ mage secrets set [OPTIONS] PROJECT_PATH NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `NAME` | the secret's name, as blocks ask for it. (required) |
 | `--value` | the value (it stays in the shell's history: prefer standard input or the prompt). |
 
@@ -1018,7 +1044,7 @@ mage triggers create [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | the pipeline the trigger runs. (required) |
 | `--name` | the trigger's name, unique in its pipeline. |
 | `--schedule` | how often: @once, @hourly, @daily, @weekly, @monthly, @always_on, or a cron of five fields ("0 6 * * *"). |
@@ -1056,7 +1082,7 @@ mage triggers edit [OPTIONS] PROJECT_PATH TRIGGER
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `TRIGGER` | the trigger, by id or by name. (required) |
 | `--pipeline` | only this pipeline's triggers. |
 | `--name` | a new name. |
@@ -1084,7 +1110,7 @@ mage triggers list [OPTIONS] PROJECT_PATH
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `--pipeline` | only this pipeline's triggers. |
 | `--status` | only active or inactive triggers. |
 | `--type` | only triggers of this type: time, api, event or after_run. |
@@ -1108,7 +1134,7 @@ mage triggers off [OPTIONS] PROJECT_PATH TRIGGERS...
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `TRIGGERS` | triggers by id, or by name (with --pipeline when two pipelines share it). (required) |
 | `--pipeline` | only this pipeline's triggers. |
 | `--yes` | change several triggers without asking. |
@@ -1130,7 +1156,7 @@ mage triggers on [OPTIONS] PROJECT_PATH TRIGGERS...
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `TRIGGERS` | triggers by id, or by name (with --pipeline when two pipelines share it). (required) |
 | `--pipeline` | only this pipeline's triggers. |
 | `--yes` | change several triggers without asking. |
@@ -1152,7 +1178,7 @@ mage triggers run [OPTIONS] PROJECT_PATH TRIGGER
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `TRIGGER` | the trigger, by id or by name. (required) |
 | `--pipeline` | only this pipeline's triggers. |
 | `--var` | a run variable, key=value (repeatable). |
@@ -1174,7 +1200,7 @@ mage triggers show [OPTIONS] PROJECT_PATH TRIGGER
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `TRIGGER` | the trigger, by id or by name. (required) |
 | `--pipeline` | only this pipeline's triggers. |
 | `--json` | print JSON (documented keys) instead of a table. |
@@ -1218,7 +1244,7 @@ mage variables list [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | the pipeline's UUID. (required) |
 | `--json` | print the variables as JSON. |
 
@@ -1241,7 +1267,7 @@ mage variables set [OPTIONS] PROJECT_PATH PIPELINE_UUID NAME VALUE
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | the pipeline's UUID. (required) |
 | `NAME` | the variable's name, as blocks read it from kwargs. (required) |
 | `VALUE` | the value: JSON when it reads as JSON (42, true, null, [1, 2], \{"a": 1\}), text otherwise; quote it ("\"042\"") to keep a number as text. (required) |
@@ -1270,7 +1296,7 @@ mage variables unset [OPTIONS] PROJECT_PATH PIPELINE_UUID NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | the pipeline's UUID. (required) |
 | `NAME` | the variable's name, as blocks read it from kwargs. (required) |
 
@@ -1291,7 +1317,7 @@ mage verify-fusion [OPTIONS] PROJECT_PATH PIPELINE_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the pipeline. (required) |
 | `--runtime-vars` | specify runtime variables. These will overwrite the pipeline global variables. |
 | `--yes, -y` | run without asking first. |

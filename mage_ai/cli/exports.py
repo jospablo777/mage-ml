@@ -6,7 +6,7 @@ from typing import List, Union
 import typer
 from rich import print
 
-from mage_ai.cli.app import OrderCommands, _e, app
+from mage_ai.cli.app import PROJECT_HELP, OrderCommands, _e, app
 from mage_ai.cli.quality import _run_records_setup
 
 export_app = typer.Typer(
@@ -19,7 +19,7 @@ export_app = typer.Typer(
 app.add_typer(export_app, name='export')
 
 
-EXPORT_PROJECT_PATH = typer.Argument(..., help='path of the MageML project.')
+EXPORT_PROJECT_PATH = typer.Argument(..., help=PROJECT_HELP)
 
 
 EXPORT_PIPELINES = typer.Argument(
@@ -86,7 +86,7 @@ def export_compare(
 
 @export_app.command('spark-stream')
 def export_spark_stream(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the streaming pipeline.'),
     output: str = typer.Argument(..., help='the folder to write.'),
 ):

@@ -80,6 +80,8 @@ class Capture:
     # values go to the engine's environment (local_env), never into the manifest.
     local: bool = False
     local_env: Dict[str, str] = field(default_factory=dict)
+    # The `env` maps of the project and its pipelines, for the image (or local_env).
+    variables: Dict[str, str] = field(default_factory=dict)
     # Per model: {sample, challengers: [{name, uri}]}, scored in the shadow (item 79).
     challengers: Dict[str, Dict] = field(default_factory=dict)
     # Per model: its audit settings (item 80).

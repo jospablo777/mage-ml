@@ -19,6 +19,7 @@ from mage_ai.cache.mem_lru import file_cache, read_yaml_file, read_yaml_file_asy
 from mage_ai.cache.pipeline import PipelineCache
 from mage_ai.data.constants import InputDataType
 from mage_ai.data.tabular.models import BatchSettings
+from mage_ai.data_preparation import environment_variables
 from mage_ai.data_preparation.models import pipeline_changes
 from mage_ai.data_preparation.models.block import Block, run_blocks, run_blocks_sync
 from mage_ai.data_preparation.models.block.block_factory import BlockFactory
@@ -160,6 +161,8 @@ class Pipeline:
         self.keep_block_outputs = False
         # Its own Python packages for the Python blocks; see data_preparation/environments.py.
         self.environment = None
+        # The environment variables of its blocks; see data_preparation/environment_variables.py.
+        self.env = None
         # Can only be set True when run_pipeline_in_one_process is True
         self.cache_block_output_in_memory = False
         self.concurrency_config = dict()
@@ -1049,6 +1052,7 @@ class Pipeline:
             config.get('keep_block_outputs'), False,
             f'Pipeline {self.uuid} (metadata.yaml): keep_block_outputs')
         self.environment = config.get('environment')
+        self.env = config.get('env')
         self.cache_block_output_in_memory = config.get('cache_block_output_in_memory', False)
         self.callback_configs = config.get('callbacks') or []
         self.concurrency_config = config.get('concurrency_config') or dict()
@@ -1253,6 +1257,8 @@ class Pipeline:
             base['keep_block_outputs'] = True
         if self.environment:
             base['environment'] = self.environment
+        if self.env:
+            base['env'] = self.env
         if self.partitions:
             base['partitions'] = self.partitions
         if self.variable_types:
@@ -1574,6 +1580,10 @@ class Pipeline:
         if 'environment' in data:
             data = {**data, 'environment': normalized_environment(data.get('environment'))}
 
+        if 'env' in data:
+            environment_variables.parse(data.get('env'), f'pipeline {self.uuid}')
+            data = {**data, 'env': data.get('env') or None}
+
         if 'worker_merge' in data:
             # Only false is kept: on is the default.
             data = {**data, 'worker_merge': False if data.get('worker_merge') is False else None}
@@ -1582,6 +1592,7 @@ class Pipeline:
             'block_fusion',
             'worker_merge',
             'cache_block_output_in_memory',
+            'env',
             'environment',
             'keep_block_outputs',
             'concurrency_config',

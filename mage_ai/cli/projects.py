@@ -7,14 +7,14 @@ from typing import Union
 import typer
 from rich import print
 
-from mage_ai.cli.app import RUN_RUNTIME_VARS_DEFAULT, _e, app
+from mage_ai.cli.app import PROJECT_HELP, RUN_RUNTIME_VARS_DEFAULT, _e, app
 from mage_ai.cli.utils import parse_runtime_variables
 from mage_ai.settings.repo import add_project_to_sys_path
 
 
 @app.command('verify-fusion')
 def verify_fusion(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the pipeline.'),
     runtime_vars: Union[str, None] = RUN_RUNTIME_VARS_DEFAULT,
     yes: bool = typer.Option(False, '--yes', '-y', help='run without asking first.'),
@@ -74,7 +74,7 @@ def verify_fusion(
 
 @app.command('project-export')
 def project_export(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     output: str = typer.Argument(..., help='the zip to write.'),
     pipelines: str = typer.Option('', help='pipelines to export, comma separated; all if empty.'),
 ):
@@ -101,7 +101,7 @@ def project_export(
 
 @app.command('project-import')
 def project_import(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     archive: str = typer.Argument(..., help='a zip made by mage project-export.'),
     mode: str = typer.Option(
         'skip', help='skip: leave pipelines the project has; replace: overwrite them.'),

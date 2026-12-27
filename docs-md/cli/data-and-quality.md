@@ -30,7 +30,7 @@ mage contract-check [OPTIONS] PROJECT_PATH PIPELINE_UUID BLOCK_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the pipeline. (required) |
 | `BLOCK_UUID` | uuid of the block with a contract. (required) |
 | `--partition` | a pipeline run's execution partition; the notebook output by default. |
@@ -45,7 +45,7 @@ mage contract-compat [OPTIONS] PROJECT_PATH NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `NAME` | name of the contract (`contracts/<name>.yaml`). (required) |
 | `--base` | the git revision to compare with, such as origin/main in CI. (default `HEAD`) |
 
@@ -59,7 +59,7 @@ mage contract-draft [OPTIONS] PROJECT_PATH PIPELINE_UUID BLOCK_UUID
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `PIPELINE_UUID` | uuid of the pipeline. (required) |
 | `BLOCK_UUID` | uuid of the block whose output to describe. (required) |
 | `--name` | contract name; the block uuid by default. |
@@ -119,7 +119,7 @@ mage data sample [OPTIONS] NAME
 | Argument or option | What it is |
 | --- | --- |
 | `NAME` | the sample, `data_samples/<name>.yaml`. (required) |
-| `--project, -p` | path of the MageML project. (default `.`) |
+| `--project, -p` | path of the MageML project; also the first argument. (default `.`) |
 
 ## mage examples amplitude-kafka
 
@@ -263,7 +263,7 @@ mage monitor-silence [OPTIONS] PROJECT_PATH MONITOR
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `MONITOR` | name of the monitor (`monitors/<name>.yaml`). (required) |
 | `--hours` | how long its notifications stop, at most 720 hours. |
 | `--reason` | why, shown with the silence. |
@@ -279,6 +279,6 @@ mage monitor-status [OPTIONS] PROJECT_PATH MONITOR
 
 | Argument or option | What it is |
 | --- | --- |
-| `PROJECT_PATH` | path of the MageML project. (required) |
+| `PROJECT_PATH` | path of the MageML project; the current folder when it is left out. (required) |
 | `MONITOR` | name of the monitor (`monitors/<name>.yaml`). (required) |
 | `--runs` | how many of the latest runs to show. (default `10`) |

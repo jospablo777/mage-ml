@@ -53,6 +53,9 @@ class InputErrorsTest(unittest.TestCase):
                 self.assertFalse(any(marker in output for marker in TRACEBACK), output)
                 self.assertIn(expected, output)
                 self.assertIn('DEBUG=1', output)
+                # It links the help of the command, which needs the command to be found.
+                command = ' '.join(args[:2] if args[0] == 'feature-store' else args[:1])
+                self.assertIn(f'mage help {command}', output)
 
     def test_debug_shows_the_traceback(self):
         done = self.mage(['project-import', 'proj', 'missing.zip'], DEBUG='1')

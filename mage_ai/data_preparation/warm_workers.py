@@ -31,6 +31,7 @@ import uuid
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from mage_ai.data_preparation import environment_variables
 from mage_ai.shared.processes import (
     HAS_PROCESS_GROUPS,
     stop_process_group,
@@ -266,7 +267,7 @@ class WarmWorker:
 
 
 _lock = threading.Lock()
-_idle: Dict[Tuple[str, str], List[WarmWorker]] = {}
+_idle: Dict[Tuple, List[WarmWorker]] = {}
 _owner = os.getpid()
 _reaper: Optional[threading.Thread] = None
 
@@ -302,7 +303,8 @@ def call(python: str, repo_path: str, script: str, request: Dict,
          memory_limit: Optional[int] = None) -> Dict:
     """Runs the request in a warm process of the environment whose interpreter is python."""
     global _reaper
-    key = (str(python), str(repo_path))
+    # Another pipeline's `env` map needs its own process: libraries read variables once.
+    key = (str(python), str(repo_path), environment_variables.active())
     with _lock:
         _reset_after_fork()
         warm = None

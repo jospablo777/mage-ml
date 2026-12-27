@@ -157,7 +157,7 @@ const COMMANDS: &[Native] = &[
     Native {
         path: "doctor",
         valued: &[],
-        flags: JSON,
+        flags: &["--json", "--fix"],
         run: system::doctor,
     },
     Native {
@@ -213,12 +213,22 @@ const COMMANDS: &[Native] = &[
 /// A native command: its words after the command's path.
 fn native(path: &str, rest: &[String]) -> Option<Result<String, Outcome>> {
     let command = COMMANDS.iter().find(|command| command.path == path)?;
-    Some(
-        args::Args::parse(rest, command.valued, command.flags).map_or_else(
-            || Err(Outcome::Python("an option".into())),
-            |a| (command.run)(&a),
-        ),
-    )
+    let arguments = reference().find(path).map(reference::Command::arguments);
+    // The commands that take a project take it first.
+    let others = arguments
+        .filter(|a| a.first().is_some_and(|p| p.name == "project_path"))
+        .map(|a| (a[1..].iter().filter(|p| p.required).count(), a.len() - 1));
+    let (words, project) = match others {
+        Some(_) => args::take_project(rest),
+        None => (rest.to_vec(), None),
+    };
+    let Some(mut parsed) = args::Args::parse(&words, command.valued, command.flags) else {
+        return Some(Err(Outcome::Python("an option".into())));
+    };
+    if let Some((required, total)) = others {
+        parsed.place_project(project, required, total);
+    }
+    Some((command.run)(&parsed))
 }
 
 /// Writes to stdout. A closed pipe (`mage help | head`) is not an error of the command.

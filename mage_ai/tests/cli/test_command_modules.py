@@ -7,7 +7,8 @@ import typer
 
 CLI = Path(__file__).resolve().parents[2] / 'cli'
 # launch and python_cli start the CLI; they register no commands.
-NOT_COMMANDS = {'__init__', 'app', 'main', 'utils', 'reference', 'launch', 'python_cli', 'messages'}
+NOT_COMMANDS = {'__init__', 'app', 'main', 'utils', 'reference', 'launch', 'python_cli', 'messages',
+                'project_argument'}
 
 
 class CommandModulesTest(unittest.TestCase):

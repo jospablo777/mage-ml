@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from mage_ai.cli import reference
+from mage_ai.cli.project_argument import NAMES
 
 ROOT = Path(__file__).resolve().parents[3]
 SKILLS = ROOT / '.agents' / 'skills'
@@ -49,6 +50,20 @@ def command_lines(text: str):
                 lines.append(line)
     lines.extend(INLINE.findall(text))
     return lines
+
+
+class ImportPathTest(unittest.TestCase):
+    def test_get_repo_path_has_one_import_path(self):
+        # Two in the skills left a reader to guess which is public (F-06);
+        # repo_manager.get_repo_path is deprecated.
+        other = re.compile(r'data_preparation\.repo_manager import [^\n]*\bget_repo_path\b')
+        folders = [(SKILLS, '*.md'), (ROOT / 'docs', '*.md*'),
+                   (ROOT / 'mage_ai' / 'data_preparation' / 'templates', '*')]
+        found = [str(path.relative_to(ROOT)) for folder, pattern in folders
+                 for path in folder.rglob(pattern)
+                 if path.is_file() and path.suffix != '.pyc'
+                 and other.search(path.read_text(encoding='utf-8', errors='ignore'))]
+        self.assertEqual(found, [])
 
 
 class SkillFormatTest(unittest.TestCase):
@@ -291,6 +306,9 @@ class SkillCommandsTest(unittest.TestCase):
                         for param in self.commands[found].params
                         for name in re.findall(r'--?[\w-]+', param.name)
                     } | {'--help'}
+                    if any(p.name in NAMES for p in self.commands[found].params):
+                        # Every command with a project takes it so (cli/project_argument.py).
+                        options.add('--project')
                     for word in rest:
                         option = word.split('=', 1)[0]
                         if option.startswith('-'):

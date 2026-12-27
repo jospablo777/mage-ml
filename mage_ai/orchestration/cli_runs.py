@@ -45,10 +45,12 @@ def record(
     started_at: datetime,
     failed: bool,
     execution_partition: Optional[str] = None,
+    stopped: bool = False,
 ):
     """
     Records a finished command line run: its pipeline run and block runs with their
-    statuses, times and output digests, and its run record. Returns the pipeline run.
+    statuses, times and output digests, and its run record. Returns the pipeline run. A run
+    stopped with Ctrl+C is CANCELLED, and so are its blocks that did not finish.
     """
     from mage_ai.orchestration import run_records
     from mage_ai.orchestration.db.models.schedules import BlockRun, PipelineRun
@@ -65,7 +67,8 @@ def record(
         if isinstance((variables or {}).get('execution_date'), datetime) else started_at,
         started_at=started_at,
         completed_at=completed_at,
-        status=PipelineRun.PipelineRunStatus.FAILED if failed
+        status=PipelineRun.PipelineRunStatus.CANCELLED if stopped
+        else PipelineRun.PipelineRunStatus.FAILED if failed
         else PipelineRun.PipelineRunStatus.COMPLETED,
         variables=_stored_variables(variables),
         metrics=dict(
@@ -80,13 +83,16 @@ def record(
         row = rows.get(block.uuid)
         metrics = {}
         if row is None:
-            status = BlockRun.BlockRunStatus.UPSTREAM_FAILED if failed \
+            status = BlockRun.BlockRunStatus.UPSTREAM_FAILED if failed and not stopped \
                 else BlockRun.BlockRunStatus.CANCELLED
         elif row.get('status'):
             # Skipped, or not run after a failed upstream block.
             status = BlockRun.BlockRunStatus(row['status'])
         elif row.get('failed'):
-            status = BlockRun.BlockRunStatus.FAILED
+            # A row is marked failed until its block ends: one that ran when the process was
+            # stopped has no error.
+            status = BlockRun.BlockRunStatus.CANCELLED if stopped and not row.get('error') \
+                else BlockRun.BlockRunStatus.FAILED
             if row.get('error'):
                 metrics['error'] = row['error']
         else:

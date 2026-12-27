@@ -39,7 +39,7 @@ default:
 4. You will get the below code snippet:
 
 ```python
-from mage_ai.data_preparation.repo_manager import get_repo_path
+from mage_ai.settings.repo import get_repo_path
 from mage_ai.io.config import ConfigFileLoader
 from mage_ai.io.pinot import Pinot
 from os import path

@@ -40,6 +40,7 @@ from mage_ai.cache.block import BlockCache
 from mage_ai.data.constants import InputDataType
 from mage_ai.data.tabular.models import BatchSettings
 from mage_ai.data_integrations.sources.constants import SQL_SOURCES_MAPPING
+from mage_ai.data_preparation import environment_variables
 from mage_ai.data_preparation.logging.logger import BlockPrintLogger, DictLogger
 from mage_ai.data_preparation.logging.logger_manager_factory import LoggerManagerFactory
 from mage_ai.data_preparation.models.block.content import hydrate_block_outputs
@@ -143,6 +144,7 @@ from mage_ai.services.spark.spark import SPARK_ENABLED, get_spark_session
 from mage_ai.settings.platform.constants import project_platform_activated
 from mage_ai.settings.repo import base_repo_path_directory_name, get_repo_path
 from mage_ai.settings.server import VARIABLE_DATA_OUTPUT_META_CACHE
+from mage_ai.shared import stopping
 from mage_ai.shared.array import is_iterable, unique_by
 from mage_ai.shared.constants import ENV_DEV, ENV_TEST
 from mage_ai.shared.custom_logger import DX_PRINTER
@@ -192,6 +194,8 @@ async def run_blocks(
 
     def create_block_task(block: 'Block') -> asyncio.Task:
         async def execute_and_run_tests() -> None:
+            # A Ctrl+C in mage run: no other block starts.
+            stopping.check()
             with BlockFunctionExec(
                 block.uuid,
                 f'Executing {block.type} block...',
@@ -377,6 +381,9 @@ class Block(
     GlobalDataProductsMixin,
     VariablesMixin,
 ):
+    # Whether the test functions take the block's outputs, which run_tests then reads back.
+    tests_read_outputs = True
+
     def __init__(
         self,
         name: str,
@@ -1458,6 +1465,7 @@ class Block(
 
         return output
 
+    @environment_variables.with_variables
     def execute_sync(
         self,
         analyze_outputs: bool = False,
@@ -3510,6 +3518,7 @@ class Block(
             print(('WARNING: ' if warning else '') + text)
         return failure
 
+    @environment_variables.with_variables
     def run_tests(
         self,
         build_block_output_stdout: Callable[..., object] = None,
@@ -3572,8 +3581,9 @@ class Block(
             ran=len(test_functions), passed=0,
         )
 
-        # Reading the outputs back loads the whole data; only test functions use them.
-        if outputs is None and test_functions:
+        # Reading the outputs back loads the whole data; only test functions use them, and
+        # those of Rust and R blocks already ran.
+        if outputs is None and test_functions and self.tests_read_outputs:
             outputs = self.get_raw_outputs(
                 dynamic_block_uuid or self.uuid,
                 execution_partition=execution_partition,
@@ -3614,9 +3624,9 @@ class Block(
                             p.kind == p.VAR_KEYWORD for p in sig.parameters.values()
                         ])
                         if has_kwargs and global_vars is not None and len(global_vars) != 0:
-                            test_function(*outputs, **global_vars)
+                            test_function(*(outputs or []), **global_vars)
                         else:
-                            test_function(*outputs)
+                            test_function(*(outputs or []))
                         tests_passed += 1
                     except AssertionError as err:
                         error_message = f'FAIL: {test_function.__name__} (block: {self.uuid})'
@@ -3649,7 +3659,8 @@ class Block(
                         print(f'[__internal_test__]{success_json}')
                 else:
                     print('--------------------------------------------------------------')
-                    print(message)
+                    # Blocks run at once: a line without its block's name says little.
+                    print(f'{self.uuid}: {message}')
 
                 if tests_passed != len(test_functions):
                     from mage_ai.data_preparation.models.errors import BlockTestsFailed
@@ -4662,6 +4673,7 @@ class AddonBlock(Block):
 
 
 class ConditionalBlock(AddonBlock):
+    @environment_variables.with_variables
     def execute_conditional(
         self,
         parent_block: Block,
@@ -4723,6 +4735,7 @@ class CallbackBlock(AddonBlock):
             language=BlockLanguage.PYTHON,
         )
 
+    @environment_variables.with_variables
     def execute_callback(
         self,
         callback: str,

@@ -37,7 +37,9 @@ runs in Rust: measure before moving a block (`mageml-optimize-pipeline`).
 | Conditional | `fn condition`, returning `bool` |
 
 Functions named `test_...` are the block's tests: they receive the output and fail the block
-by returning an error. Every block starts with `use mage::prelude::*;` (Polars, `anyhow`'s
+by returning an error. A test on `&LazyFrame` collects only what it checks and leaves the block
+in its compiled chain; one on `&DataFrame` gets the whole table in memory and ends the chain
+there. Every block starts with `use mage::prelude::*;` (Polars, `anyhow`'s
 `Result`, `bail!`, `ensure!`, `.context()`, `serde_json`'s `Value` and `json!`, `Vars`,
 `BlockContext`).
 
@@ -52,19 +54,23 @@ fn transform(orders: LazyFrame, vars: Vars) -> Result<LazyFrame> {
         .with_columns([(col("quantity") * col("unit_price") * lit(rate)).alias("total_eur")]))
 }
 
-fn test_order_ids_are_unique(output: &DataFrame) -> Result<()> {
-    let repeated = output.height() - output.column("order_id")?.n_unique()?;
+fn test_order_ids_are_unique(output: &LazyFrame) -> Result<()> {
+    let counts = output
+        .clone()
+        .select([(len() - col("order_id").n_unique()).alias("repeated")])
+        .collect()?;
+    let repeated = counts.column("repeated")?.u32()?.get(0).unwrap_or(0);
     ensure!(repeated == 0, "{repeated} orders appear more than once");
     Ok(())
 }
 
-fn test_totals_are_not_negative(output: &DataFrame) -> Result<()> {
+fn test_totals_are_not_negative(output: &LazyFrame) -> Result<()> {
     let negative = output
-        .column("total_eur")?
-        .as_materialized_series()
-        .lt(0.0)?
-        .sum()
-        .unwrap_or(0);
+        .clone()
+        .filter(col("total_eur").lt(lit(0.0)))
+        .select([len()])
+        .collect()?;
+    let negative = negative.column("len")?.u32()?.get(0).unwrap_or(0);
     ensure!(negative == 0, "{negative} orders have a negative total");
     Ok(())
 }
@@ -85,14 +91,18 @@ Parameters fill in order; each table parameter takes the next upstream output:
 
 Return a `LazyFrame` or `DataFrame` (one table), a `Value`, `()`, a tuple or `Vec` of tables
 (several outputs), `Option<T>` or `Result<T>`. An `Err` or a panic fails the block with its
-message and line. Tables cross as Arrow IPC files; an upstream Parquet output is scanned
+message and line. The program writes its table as Parquet and MageML stores that file, so a
+table larger than Python's memory can leave a block; an upstream Parquet output is scanned
 directly, reading only the columns and rows the block uses.
+
+`mage::progress("Downloading", done, total)` reports a long step: a bar in the terminal of
+`mage run`, a line for every 10 % in a log.
 
 ## Write idiomatic, fast Rust
 
 - **Stay lazy.** Take and return `LazyFrame`; consecutive Rust blocks compile into one
   program and Polars optimizes their queries as one plan, collecting once. Collect only in
-  an exporter or when a test needs the data.
+  an exporter; give tests a `&LazyFrame`.
 - **Express the step in Polars expressions** before reaching for loops; for row logic they
   can't express, iterate over columns, or use Rayon (`rayon` is in the workspace) across
   rows.
@@ -118,7 +128,8 @@ its feature on:
 | `mage::postgres` | `Postgres::connect()?.query(sql)?`, `.write(&frame, "schema.table", WritePolicy::Replace)?`, `.write_after(&[delete], &frame, table)?` (one transaction) |
 | `mage::mysql` | MySQL and MariaDB |
 | `mage::mssql` | SQL Server |
-| `mage::mongodb`, `mage::clickhouse`, `mage::duckdb`, `mage::redis` | Those databases |
+| `mage::mongodb`, `mage::clickhouse`, `mage::redis` | Those databases |
+| `mage::duckdb` | DuckDB files; `.write_lazy(plan, table, policy)` streams a `LazyFrame` into a table |
 | `mage::storage` | S3, GCS, Azure Blob through Polars' cloud readers |
 
 Each database's options and TLS: its skill (`mageml-postgres`, `mageml-mysql`, ...).

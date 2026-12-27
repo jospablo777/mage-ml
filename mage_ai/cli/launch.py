@@ -50,15 +50,16 @@ _INPUT_ERRNOS = {errno.ENOENT, errno.EACCES, errno.EEXIST, errno.ENOTDIR, errno.
 
 def _command_words(app, args) -> str:
     """The command a run of the CLI named, such as `feature-store compare`."""
-    import click
     import typer
 
     words, command = [], typer.main.get_command(app)
     for word in args:
-        if not isinstance(command, click.Group) or word not in command.commands:
+        # Not isinstance(command, click.Group): Typer's groups come from its own copy of click.
+        commands = getattr(command, 'commands', {})
+        if word not in commands:
             break
         words.append(word)
-        command = command.commands[word]
+        command = commands[word]
     return ' '.join(words)
 
 
@@ -75,7 +76,22 @@ def _input_error(error: BaseException) -> str:
     return ''
 
 
+def write_lines_as_printed() -> None:
+    """
+    Into a file or a pipe, Python keeps output until some kilobytes have gathered: the log
+    of a run under cron, CI or nohup stayed empty while a block waited for its retry, and the
+    run looked frozen (F-16). Each line is written when it ends, as in a terminal.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(line_buffering=True)
+        except (AttributeError, ValueError):
+            # Not a text file of the interpreter's own, or closed.
+            pass
+
+
 def python_main() -> None:
+    write_lines_as_printed()
     from mage_ai.cli.main import app
 
     try:

@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import typer
 
-from mage_ai.cli.app import app
+from mage_ai.cli.app import ProjectCommands, app
 from mage_ai.cli.messages import error
 
 PROJECT = typer.Argument('.', help='path of the MageML project (the current folder by '
@@ -86,11 +86,16 @@ def status(
 
 
 @app.command('doctor')
-def doctor(project_path: str = PROJECT, as_json: bool = JSON_OUTPUT):
+def doctor(
+    project_path: str = PROJECT,
+    as_json: bool = JSON_OUTPUT,
+    fix: bool = typer.Option(False, '--fix', help='remove the variables_dir lines pipelines keep '
+                             'from mage-ai, which MageML ignores.'),
+):
     """
     Check what MageML needs (the project, its database, disk space, Python and MageML, the
     CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem.
-    Exits with 1 when something must be fixed.
+    Exits with 1 when something must be fixed. --fix corrects what is safe to correct.
     """
     _needs_rust('doctor')
 
@@ -106,7 +111,8 @@ def completions(shell: str = typer.Argument(..., help='bash, zsh or fish.')):
     _needs_rust('completions')
 
 
-pipelines_app = typer.Typer(help='List, show, draw and validate pipelines.')
+pipelines_app = typer.Typer(
+    cls=ProjectCommands, help='List, show, draw and validate pipelines.')
 app.add_typer(pipelines_app, name='pipelines')
 PIPELINE = typer.Argument(..., help='the pipeline.')
 
@@ -149,12 +155,16 @@ def pipelines_show(
 
 
 @pipelines_app.command('validate')
-def pipelines_validate(project_path: str = PROJECT, pipeline: str = PIPELINE):
+def pipelines_validate(
+    project_path: str = PROJECT,
+    pipeline: Optional[str] = typer.Argument(
+        None, help='the pipeline; every pipeline of the project when it is left out.'),
+):
     """
-    Check a pipeline: every upstream block exists, no cycle, every block's type and language
-    is one MageML runs, every block's file is there, Python files parse, and each Python or R
-    block marks its function for its type (@data_loader, ...); each problem with its fix.
-    Exits with 1 when there is one.
+    Check a pipeline, or every pipeline of the project, a line for each: every upstream block
+    exists, no cycle, every block's type and language is one MageML runs, every block's file is
+    there, Python files parse, and each Python or R block marks its function for its type
+    (@data_loader, ...); each problem with its fix. Exits with 1 when there is one.
     """
     _needs_rust('pipelines validate')
 

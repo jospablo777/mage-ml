@@ -20,7 +20,7 @@ export default defineConfig({
   workers: 1,
   // A failure keeps the page as it was: the traces held only the API calls when the
   // kernel recovery spec failed in CI (G1).
-  use: { baseURL, screenshot: 'only-on-failure', trace: 'retain-on-failure' },
+  use: { baseURL, colorScheme: 'dark', screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   webServer: externalBaseURL ? undefined : {
     command: `python mage_ai/cli/main.py start test_project --host 127.0.0.1 --port ${port}`,
     cwd: '../../',

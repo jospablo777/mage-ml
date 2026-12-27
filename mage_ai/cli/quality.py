@@ -11,7 +11,7 @@ from typing import List, Union
 import typer
 from rich import print
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, _e, app
 from mage_ai.settings.repo import add_project_to_sys_path
 
 
@@ -33,7 +33,7 @@ def _contract_block(project_path: str, pipeline_uuid: str, block_uuid: str):
 
 @app.command('contract-draft')
 def contract_draft(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the pipeline.'),
     block_uuid: str = typer.Argument(..., help='uuid of the block whose output to describe.'),
     name: Union[str, None] = typer.Option(None, help='contract name; the block uuid by default.'),
@@ -69,7 +69,7 @@ def contract_draft(
 
 @app.command('contract-check')
 def contract_check(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the pipeline.'),
     block_uuid: str = typer.Argument(..., help='uuid of the block with a contract.'),
     partition: Union[str, None] = typer.Option(
@@ -100,7 +100,7 @@ def contract_check(
 
 @app.command('contract-compat')
 def contract_compat(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     name: str = typer.Argument(..., help='name of the contract (contracts/<name>.yaml).'),
     base: str = typer.Option(
         'HEAD', help='the git revision to compare with, such as origin/main in CI.',
@@ -170,7 +170,7 @@ def _pipeline_run(pipeline, run_id: int):
 
 @app.command('run-diff')
 def run_diff(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the pipeline.'),
     first_run_id: int = typer.Argument(..., help='id of the earlier pipeline run.'),
     second_run_id: int = typer.Argument(..., help='id of the later pipeline run.'),
@@ -198,7 +198,7 @@ def run_diff(
 
 @app.command('reproduce')
 def reproduce(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the pipeline.'),
     run_id: int = typer.Argument(..., help='id of the pipeline run to reproduce.'),
     yes: bool = typer.Option(False, '--yes', '-y', help='run without asking first.'),
@@ -269,7 +269,7 @@ def _releases_setup(project_path: str):
 
 @app.command('release-status')
 def release_status(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     model: str = typer.Argument(..., help='name of the registered model.'),
     version: Union[str, None] = typer.Option(None, help='evaluate this version now.'),
 ):
@@ -304,7 +304,7 @@ def release_status(
 
 @app.command('release-promote')
 def release_promote(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     model: str = typer.Argument(..., help='name of the registered model.'),
     version: str = typer.Argument(..., help='the version to promote.'),
     force: bool = typer.Option(False, help='promote even if the release check does not pass.'),
@@ -339,7 +339,7 @@ def release_promote(
 
 @app.command('release-rollback')
 def release_rollback(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     model: str = typer.Argument(..., help='name of the registered model.'),
 ):
     """Give the model's alias back to the version that held it before the last promotion."""
@@ -358,7 +358,7 @@ def release_rollback(
 
 @app.command('monitor-status')
 def monitor_status(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     monitor: str = typer.Argument(..., help='name of the monitor (monitors/<name>.yaml).'),
     runs: int = typer.Option(10, help='how many of the latest runs to show.'),
 ):
@@ -382,7 +382,7 @@ def monitor_status(
 
 @app.command('monitor-silence')
 def monitor_silence(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     monitor: str = typer.Argument(..., help='name of the monitor (monitors/<name>.yaml).'),
     hours: Union[float, None] = typer.Option(
         None, help='how long its notifications stop, at most 720 hours.',
@@ -415,7 +415,7 @@ def monitor_silence(
 
 @app.command('partitions')
 def partitions_command(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the partitioned pipeline.'),
     state: Union[str, None] = typer.Option(
         None, help='only partitions in this state: missing, queued, running, failed, stale, '
@@ -485,7 +485,7 @@ PREVIEW_KEYS_DEFAULT = typer.Option(
 
 @app.command('preview')
 def preview_change(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='uuid of the pipeline.'),
     run_id: Union[int, None] = typer.Option(
         None, '--run', help='the completed run to compare with; the latest by default.',
@@ -551,7 +551,7 @@ def _approvals_setup(project_path: str):
 
 @app.command('approvals')
 def approvals_list(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline: Union[str, None] = typer.Option(None, help='only this pipeline\'s runs.'),
 ):
     """List the block runs that wait for an approval."""
@@ -573,7 +573,7 @@ def approvals_list(
 
 @app.command('approve')
 def approve(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     block_run_id: int = typer.Argument(..., help='the block run that waits (mage approvals).'),
     reject: bool = typer.Option(False, help='reject it instead: the block fails.'),
     comment: str = typer.Option('', help='why, kept with the decision.'),
@@ -604,7 +604,7 @@ def approve(
 
 @app.command('openapi')
 def openapi_document(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_uuid: str = typer.Argument(..., help='the pipeline whose API triggers it describes.'),
     output: Union[str, None] = typer.Option(None, help='write it to this file, not stdout.'),
     server_url: str = typer.Option('/', help="the server's base URL in the document."),
@@ -643,7 +643,7 @@ def openapi_document(
 
 @app.command('run-timeline')
 def run_timeline_command(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     pipeline_run_id: int = typer.Argument(..., help='the pipeline run.'),
     json_output: bool = typer.Option(False, '--json', help='print the timeline as JSON.'),
 ):

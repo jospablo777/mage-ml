@@ -18,18 +18,19 @@ from typing import Dict, List, Optional
 
 import typer
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, ProjectCommands, _e, app
 from mage_ai.cli.messages import error
 from mage_ai.cli.triggers import _iso, _setup
 
-runs_app = typer.Typer(help='List and show pipeline runs; cancel and retry them.')
+runs_app = typer.Typer(
+    cls=ProjectCommands, help='List and show pipeline runs; cancel and retry them.')
 app.add_typer(runs_app, name='runs')
 
 RUN_STATUSES = ('initial', 'running', 'completed', 'failed', 'cancelled')
 FINISHED = ('completed', 'failed', 'cancelled')
 LEVELS = ('debug', 'info', 'warning', 'error', 'critical')
 
-PROJECT = typer.Argument(..., help='path of the MageML project.')
+PROJECT = typer.Argument(..., help=PROJECT_HELP)
 RUN = typer.Argument(..., help='the pipeline run id (mage runs list).')
 JSON_OUTPUT = typer.Option(False, '--json', help='print JSON (documented keys) instead of '
                            'text.')

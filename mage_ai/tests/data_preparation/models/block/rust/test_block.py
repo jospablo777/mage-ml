@@ -9,11 +9,16 @@ import shutil
 import tempfile
 import time
 import unittest
+from datetime import date, datetime
+from datetime import time as time_of_day
+from datetime import timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 import pandas as pd
 import polars as pl
 import psutil
+from polars.testing import assert_frame_equal
 
 from mage_ai.api.operations.base import BaseOperation
 from mage_ai.api.operations.constants import OperationType
@@ -27,6 +32,7 @@ from mage_ai.data_preparation.models.block.rust import build as rust_build
 from mage_ai.data_preparation.models.block.rust import execute_rust_code
 from mage_ai.data_preparation.models.constants import BlockLanguage, BlockType
 from mage_ai.data_preparation.models.pipeline import Pipeline
+from mage_ai.data_preparation.models.variables import table_files
 from mage_ai.data_preparation.models.variables.constants import VariableType
 from mage_ai.data_preparation.templates.template import template_env
 from mage_ai.tests.base_test import AsyncDBTestCase, DBTestCase
@@ -91,6 +97,46 @@ fn transform(rows: DataFrame) -> Result<DataFrame> {
 '''
         run = self.run_code(code, inputs=[pl.DataFrame({'x': [1, 2]})], uuid='feast_probe')
         self.assertEqual(run.outputs[0].to_dicts(), [{'rows': 2, 'feast_up': False}])
+
+    def test_a_table_returned_as_its_file_has_the_types_and_values_of_the_other_way(self):
+        """A run stores the program's Parquet file as it is (F-24)."""
+        moment = datetime(2024, 2, 29, 23, 59, 59, 999999)
+        frame = pl.DataFrame({
+            'text': ['a', None], 'whole': [2 ** 63 - 1, None], 'small': [1, None],
+            'real': [float('nan'), None], 'flag': [True, None], 'day': [date(1900, 1, 1), None],
+            'at': [moment, None], 'zoned': [moment, None], 'time': [time_of_day(1, 2, 3, 4), None],
+            'span': [timedelta(days=-1, microseconds=1), None],
+            'price': [Decimal('12345678901234567890.123456'), None],
+            'kind': ['x', None], 'level': ['low', None], 'bytes': [b'\x00\xff', None],
+            'list': [[1, None], None], 'nested': [{'a': [{'b': 'c'}]}, None],
+            'nothing': [None, None],
+        }, schema_overrides={
+            'small': pl.Int8, 'at': pl.Datetime('ns'), 'zoned': pl.Datetime('ms', 'America/Lima'),
+            'price': pl.Decimal(38, 6), 'kind': pl.Categorical, 'level': pl.Enum(['low', 'high']),
+        })
+        code = '''use mage::prelude::*;
+
+fn transform(rows: DataFrame) -> Result<DataFrame> {
+    Ok(rows)
+}
+'''
+        for name, rows in dict(full=frame, empty=frame.head(0)).items():
+            with self.subTest(name):
+                tables = []
+                for as_files in (False, True):
+                    run = execute_rust_code(
+                        BlockType.TRANSFORMER, code, block_uuid='types', input_vars=[rows],
+                        global_vars={}, repo_path=self.rust_repo, tables_as_files=as_files)
+                    # Both as storage gives them to the next block.
+                    path = os.path.join(self.rust_repo, f'{name}_{as_files}.parquet')
+                    if as_files:
+                        shutil.copyfile(table_files.file_of(run.outputs[0]).path, path)
+                    else:
+                        run.outputs[0].write_parquet(path)
+                    tables.append(pl.read_parquet(path))
+                self.assertEqual(tables[0].schema, tables[1].schema)
+                assert_frame_equal(tables[0], tables[1])
+                assert_frame_equal(tables[1], rows, check_dtypes=False)
 
     def test_every_template_compiles_and_runs(self):
         frame = pl.DataFrame({

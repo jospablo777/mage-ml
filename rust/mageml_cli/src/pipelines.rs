@@ -682,7 +682,76 @@ pub fn graph(args: &Args) -> Result<String, Outcome> {
     Ok(graph_text(&pipeline, statuses.as_ref()))
 }
 
+/// Every pipeline of the project, a line for each, for CI: exit 1 when one has a problem.
+fn validate_all(project: &Project) -> Outcome {
+    let names = uuids(&project.path);
+    if names.is_empty() {
+        crate::print("The project has no pipelines.\n");
+        return Outcome::Exit(0);
+    }
+    let width = names.iter().map(|n| n.chars().count()).max().unwrap_or(0);
+    let mut out = String::new();
+    let mut invalid = 0;
+    for uuid in &names {
+        let (blocks, found) = match read(&project.path, uuid) {
+            Ok(pipeline) => {
+                let mut found = problems(&project.path, &pipeline);
+                found.extend(python_syntax_errors(&project.path, &pipeline).unwrap_or_default());
+                (pipeline.blocks.len(), found)
+            }
+            Err(error) => (
+                0,
+                vec![(error, format!("Fix pipelines/{uuid}/metadata.yaml."))],
+            ),
+        };
+        let (mark, state) = if found.is_empty() {
+            ("✔", "completed")
+        } else {
+            invalid += 1;
+            ("✖", "failed")
+        };
+        let summary = match found.len() {
+            0 if blocks == 1 => "1 block".to_string(),
+            0 => format!("{blocks} blocks"),
+            1 => "1 problem".to_string(),
+            n => format!("{n} problems"),
+        };
+        let _ = writeln!(
+            out,
+            "{} {uuid:<width$}  {summary}",
+            style::status_as(mark, state)
+        );
+        for (problem, fix) in &found {
+            let _ = write!(
+                out,
+                "  • {problem}\n    {}\n",
+                style::dim(&format!("→ {fix}"))
+            );
+        }
+    }
+    let total = names.len();
+    let _ = if invalid == 0 {
+        let valid = if total == 1 {
+            "1 pipeline, valid.".to_string()
+        } else {
+            format!("{total} pipelines, all valid.")
+        };
+        writeln!(out, "\n{valid}")
+    } else {
+        writeln!(out, "\nPipelines with problems: {invalid} of {total}.")
+    };
+    crate::print(&out);
+    Outcome::Exit(i32::from(invalid > 0))
+}
+
 pub fn validate(args: &Args) -> Result<String, Outcome> {
+    if args.positional_count() < 2 {
+        let given = match args.positional(0) {
+            "" => ".",
+            given => given,
+        };
+        return Err(validate_all(&crate::open_project(given)?));
+    }
     let (project, pipeline) = open_pipeline(args, "pipelines validate")?;
     let mut found = problems(&project.path, &pipeline);
     let parsed = python_syntax_errors(&project.path, &pipeline);

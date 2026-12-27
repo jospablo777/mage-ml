@@ -1,5 +1,6 @@
-// The color theme the user chose: dark (the default) or light, kept in a cookie so every
-// page, including the first one a static export serves, can read it before rendering.
+// The color theme, dark or light: the one the user chose, kept in a cookie so every page,
+// including the first one a static export serves, can read it before rendering; until they
+// choose, the system's. The server and the build render dark.
 export const THEME_COOKIE: 'current_theme' = 'current_theme';
 export const THEME_DARK = 0;
 export const THEME_LIGHT = 1;
@@ -9,7 +10,18 @@ export enum ThemeModeEnum {
   LIGHT = 'light',
 }
 
+const PREFERS_LIGHT = '(prefers-color-scheme: light)';
+
+function systemThemeMode(): ThemeModeEnum {
+  return typeof window !== 'undefined' && window.matchMedia?.(PREFERS_LIGHT)?.matches
+    ? ThemeModeEnum.LIGHT
+    : ThemeModeEnum.DARK;
+}
+
 export function themeModeFromCookie(value?: string | number | null): ThemeModeEnum {
+  if (value === undefined || value === null || value === '') {
+    return systemThemeMode();
+  }
   return Number(value) === THEME_LIGHT ? ThemeModeEnum.LIGHT : ThemeModeEnum.DARK;
 }
 
@@ -39,7 +51,8 @@ export function isLightTheme(): boolean {
 export const THEME_BOOT_SCRIPT = `
 (function() {
   try {
-    if (!/(?:^|; )${THEME_COOKIE}=${THEME_LIGHT}(?:;|$)/.test(document.cookie)) return;
+    var chosen = document.cookie.match(/(?:^|; )${THEME_COOKIE}=([^;]+)/);
+    if (chosen ? chosen[1] !== '${THEME_LIGHT}' : !matchMedia('${PREFERS_LIGHT}').matches) return;
     var root = document.documentElement;
     root.setAttribute('data-theme', 'light');
     var style = document.createElement('style');

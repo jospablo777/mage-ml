@@ -3976,18 +3976,7 @@
         },
         "raddr": {
          "items": {},
-         "properties": {
-          "ip": {
-           "type": "string"
-          },
-          "port": {
-           "type": "integer"
-          }
-         },
-         "type": [
-          "array",
-          "object"
-         ]
+         "type": "array"
         },
         "status": {
          "type": "string"
@@ -4053,17 +4042,7 @@
       "type": "integer"
      },
      "open_files": {
-      "items": {
-       "properties": {
-        "fd": {
-         "type": "integer"
-        },
-        "path": {
-         "type": "string"
-        }
-       },
-       "type": "object"
-      },
+      "items": {},
       "type": "array"
      },
      "pid": {
@@ -4467,6 +4446,7 @@
      "description": {
       "type": "null"
      },
+     "env": {},
      "environment": {},
      "executor_config": {
       "properties": {},
@@ -4513,6 +4493,7 @@
       "properties": {},
       "type": "object"
      },
+     "partitions": {},
      "remote_variables_dir": {
       "type": "null"
      },
@@ -4613,6 +4594,7 @@
      "created_at": {},
      "data_integration": {},
      "description": {},
+     "env": {},
      "environment": {},
      "execution_framework": {},
      "executor_config": {},
@@ -4621,6 +4603,7 @@
      "keep_block_outputs": {},
      "name": {},
      "notification_config": {},
+     "partitions": {},
      "remote_variables_dir": {},
      "retry_config": {},
      "run_pipeline_in_one_process": {},
@@ -4934,7 +4917,7 @@
       "type": "string"
      },
      "platform": {
-      "type": "null"
+      "type": "string"
      },
      "problems": {
       "type": "null"
@@ -4943,7 +4926,7 @@
       "type": "null"
      },
      "reason": {
-      "type": "string"
+      "type": "null"
      },
      "started_at": {
       "type": "null"

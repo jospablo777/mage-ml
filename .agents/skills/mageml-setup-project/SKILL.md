@@ -52,6 +52,8 @@ uv run mage start shop
 
 `mage init` creates the project folder with its block folders, `metadata.yaml`,
 `io_config.yaml` and an example pipeline (`mageml-project-layout` explains each file).
+In a folder with files, such as a repository you cloned, run `mage init .`: it adds what a
+project needs, leaves your files as they are and prints the lines your `.gitignore` lacks.
 `mage start` serves the UI at http://localhost:6789 (the next free port if that one is taken)
 and runs the scheduler. Set `DISABLE_AUTO_BROWSER_OPEN=1` when starting it from a script, so
 it does not open a browser. Check the setup, with fixes for what is wrong:

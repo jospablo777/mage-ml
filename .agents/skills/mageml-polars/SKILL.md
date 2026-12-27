@@ -68,7 +68,12 @@ def test_top_share_is_a_share(output, *args) -> None:
 - **Sort when order matters.** Group-bys, joins and `unpivot` don't keep row order. End
   with `.sort(...)`, or pass `maintain_order` (`join(..., maintain_order='left')`,
   `group_by(..., maintain_order=True)`, `unique(..., maintain_order=True)`).
-- A block may also return the `LazyFrame` itself; MageML collects it to store the output.
+- Return the `LazyFrame` itself when the table is large: MageML writes it to storage in
+  batches, and the next block scans the file. `DuckDB.export()` streams one too, unless it has
+  unique constraints.
+- MageML bounds how many Parquet row groups Polars reads ahead
+  (`POLARS_ROW_GROUP_PREFETCH_SIZE`, twice the threads and at least 16). Lower it when a scan
+  of large row groups still takes too much memory.
 - `.explain()` prints the plan: check that filters and column choices reach the scan.
   `.collect_schema()` gives the result's columns and types without running the query.
 - Two results from one plan: `pl.collect_all([a, b])` runs the shared part once. Two
@@ -89,6 +94,9 @@ def test_top_share_is_a_share(output, *args) -> None:
 | `read_csv(dtypes=...)` | Raises | `schema_overrides=...` |
 | `rolling_sum(n, min_periods=1)` | Raises | `min_samples=1` |
 | `replace(mapping, default=...)` | Raises | `replace_strict(mapping, default=...)` |
+| `.then('Vodka')`, `.otherwise('none')` | A text is the name of a column | `.then(pl.lit('Vodka'))` |
+| `column.dtype is pl.Float64` | Always false: a dtype is an instance | `column.dtype == pl.Float64` |
+| `dt.weekday()`, `dt.quarter()` as `UInt32` | `Int8` | Cast where a table or a contract expects another type |
 | `str.concat('-')` | Raises | `str.join('-')`; its default delimiter is empty |
 | `pivot(columns=...)` | Raises | `pivot(on=...)`; on a `LazyFrame`, also `on_columns=[...]`, the values that become columns |
 | `lf.fetch(n)`, `lf.profile()` | Raise | `lf.head(n).collect()`; time the block with `mage run-timeline` |

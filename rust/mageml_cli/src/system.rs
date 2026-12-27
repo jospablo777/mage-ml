@@ -576,6 +576,7 @@ pub fn doctor(args: &Args) -> Result<String, Outcome> {
     let mut checks = Vec::new();
     if let Some(project) = open_checked(given, &mut checks) {
         metadata_check(&project, given, &mut checks);
+        stale_folders_check(&project, given, args.flag("--fix"), &mut checks);
         database_check(&project, given, &mut checks);
         moved_rows_check(&project, given, &mut checks);
         disk_check(&project, &mut checks);
@@ -648,6 +649,63 @@ fn metadata_check(project: &Project, given: &str, checks: &mut Vec<Check>) {
             }
         }
     }
+}
+
+/// `variables_dir: <path>` lines a pipeline's metadata.yaml keeps from mage-ai: `MageML`
+/// reads the project's, and drops the line the next time the pipeline is saved. The path is
+/// often of another machine, and read as if it were in use (F-04).
+fn stale_folders_check(project: &Project, given: &str, fix: bool, checks: &mut Vec<Check>) {
+    let mut stale = Vec::new();
+    for uuid in crate::pipelines::uuids(&project.path) {
+        let path = project
+            .path
+            .join("pipelines")
+            .join(&uuid)
+            .join("metadata.yaml");
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Some(kept) = without_variables_dir(&text) else {
+            continue;
+        };
+        if fix && std::fs::write(&path, kept).is_ok() {
+            checks.push(check(
+                "Pipeline",
+                "ok",
+                format!("removed the unused variables_dir of {uuid}"),
+                None,
+            ));
+        } else {
+            stale.push(uuid);
+        }
+    }
+    if !stale.is_empty() {
+        checks.push(check(
+            "Pipeline",
+            "warning",
+            format!(
+                "{} set variables_dir, which MageML ignores there (it uses the project's)",
+                stale.join(", ")
+            ),
+            Some(format!("Remove the line: mage doctor {given} --fix")),
+        ));
+    }
+}
+
+/// The text without its top-level `variables_dir`; None when it has none. Only a value on
+/// the key's own line is removed: anything else is left to a person.
+fn without_variables_dir(text: &str) -> Option<String> {
+    let stale = |line: &str| {
+        line.strip_prefix("variables_dir:").is_some_and(|value| {
+            let value = value.trim();
+            !value.starts_with(['|', '>', '&', '{', '['])
+        })
+    };
+    text.lines().any(stale).then(|| {
+        text.split_inclusive('\n')
+            .filter(|line| !stale(line))
+            .collect()
+    })
 }
 
 /// The database opens and its tables are there (`mage start` makes them).
@@ -903,6 +961,18 @@ mod tests {
             masked(&Database::Sqlite(PathBuf::from("/x/mage-ai.db"))),
             "sqlite:////x/mage-ai.db"
         );
+    }
+
+    #[test]
+    fn a_stale_variables_dir_is_removed_and_nothing_else() {
+        let text = "blocks: []\n# from the old server\nvariables_dir: /home/a/.mage_data/x\n\
+                    name: sales\nvariables:\n  variables_dir: kept\n";
+        assert_eq!(
+            without_variables_dir(text).unwrap(),
+            "blocks: []\n# from the old server\nname: sales\nvariables:\n  variables_dir: kept\n"
+        );
+        assert!(without_variables_dir("name: sales\n").is_none());
+        assert!(without_variables_dir("variables_dir: |\n  /home\n").is_none());
     }
 
     #[test]

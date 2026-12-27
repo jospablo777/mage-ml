@@ -229,7 +229,8 @@ export default {
   monotone: {
     black: BLACK,
     blackTransparent: 'rgba(0, 0, 0, 0.6)',
-    gray: GRAY,
+    // GRAY has a contrast of 2 to 1 on white; this one has 6 to 1.
+    gray: '#5B6472',
     grey100: GREY100,
     grey200: GREY200,
     grey300: GREY300,

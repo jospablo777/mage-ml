@@ -57,6 +57,7 @@ from mage_ai.data_preparation.models.utils import (  # dask_from_pandas,
     should_serialize_pandas,
     stores_category_codes,
 )
+from mage_ai.data_preparation.models.variables import table_files
 from mage_ai.data_preparation.models.variables.constants import (
     DATAFRAME_COLUMN_TYPES_FILE,
     DATAFRAME_CSV_FILE,
@@ -1500,6 +1501,9 @@ class Variable:
             # The output was a LazyFrame: scanning lets the next block's query read only
             # the columns and rows it needs, from local files and from S3.
             uri, storage_options = location
+            if storage_options is None and isinstance(self.storage, LocalStorage):
+                # Known to be this file: a block that returns it unchanged links it.
+                return table_files.scan(uri)
             return pl.scan_parquet(uri, storage_options=storage_options)
 
         read_sample_success = False
@@ -1813,13 +1817,18 @@ class Variable:
         file_path = os.path.join(self.variable_path, DATAFRAME_PARQUET_FILE)
         lazy = isinstance(data, pl.LazyFrame)
         if lazy:
+            source = table_files.file_of(data)
+            eager = table_files.is_eager(data)
             # A LazyFrame used to be pickled as its query plan, so the next block ran the
             # plan again against whatever the sources held then. It is computed once and
             # streamed to Parquet; the next block scans that file.
             location = self.storage.polars_location(file_path)
             if location is not None:
                 uri, storage_options = location
-                data.sink_parquet(uri, storage_options=storage_options)
+                if source is not None and isinstance(self.storage, LocalStorage):
+                    table_files.link(source.path, uri)
+                else:
+                    data.sink_parquet(uri, storage_options=storage_options)
                 # The sample comes from the file: running the plan again would read the
                 # sources twice, and plans without a fixed row order give other rows.
                 written = pl.scan_parquet(uri, storage_options=storage_options)
@@ -1831,10 +1840,11 @@ class Variable:
                 self.storage.write_polars_dataframe(data, file_path)
                 sample = data.head(DATAFRAME_SAMPLE_COUNT)
                 schema, rows = data.schema, data.height
-            self.storage.write_json_file(
-                os.path.join(self.variable_path, DATAFRAME_POLARS_LAZY_FILE),
-                dict(lazy=True),
-            )
+            if not eager:
+                self.storage.write_json_file(
+                    os.path.join(self.variable_path, DATAFRAME_POLARS_LAZY_FILE),
+                    dict(lazy=True),
+                )
             try:
                 self.__write_dataframe_analysis(
                     dict(

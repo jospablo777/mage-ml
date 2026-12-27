@@ -1,6 +1,7 @@
 //! The generated `main` of a block binary calls [`main`]: it runs the block function on
 //! the job, writes its outputs, runs its tests and reports errors and panics to Mage.
 
+use std::cell::OnceCell;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -9,7 +10,7 @@ use crate::prelude::*;
 
 use crate::context::{BlockContext, Vars};
 use crate::extract::{FromInput, Inputs, Item};
-use crate::output::{IntoOutputs, Output, read_frame, write_output};
+use crate::output::{IntoOutputs, Output, scan_frame, write_output};
 use crate::protocol::{
     API_VERSION, ChainBlockRecord, ChainResult, ERROR_FILE, ErrorRecord, Job, OutputRecord,
     RESULT_FILE, RunResult, TestRecord, write_json_atomic,
@@ -58,11 +59,35 @@ block_fn!(A1, A2, A3, A4, A5, A6, A7, A8, A9, A10);
 block_fn!(A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11);
 block_fn!(A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12);
 
-/// What a test function receives: the block's first table, JSON value or decision.
+/// What a test function receives: the block's first table, JSON value or decision. The
+/// table is a plan; the first test that takes a `&DataFrame` computes it, and none does when
+/// every test takes a `&LazyFrame`.
+#[derive(Default)]
 pub struct TestSubject {
-    frame: Option<DataFrame>,
+    table: Option<LazyFrame>,
+    frame: OnceCell<DataFrame>,
     json: Option<Value>,
     decision: Option<bool>,
+}
+
+impl TestSubject {
+    fn frame(&self) -> Result<&DataFrame, String> {
+        if let Some(frame) = self.frame.get() {
+            return Ok(frame);
+        }
+        let frame = self
+            .table()?
+            .clone()
+            .collect()
+            .map_err(|error| format!("Computing the table for the test: {error}"))?;
+        Ok(self.frame.get_or_init(|| frame))
+    }
+
+    fn table(&self) -> Result<&LazyFrame, String> {
+        self.table
+            .as_ref()
+            .ok_or_else(|| "The test takes a table and the block returned none".into())
+    }
 }
 
 pub trait TestOutcome {
@@ -91,14 +116,18 @@ impl<E: Into<anyhow::Error>> TestOutcome for Result<(), E> {
     }
 }
 
-/// A test function: `fn(&DataFrame)`, `fn(&Value)` or `fn(bool)` returning `()`, `bool`
-/// or `Result<()>`.
+/// A test function: `fn(&LazyFrame)`, `fn(&DataFrame)`, `fn(&Value)` or `fn(bool)`
+/// returning `()`, `bool` or `Result<()>`. A `&DataFrame` is the whole table in memory; a
+/// `&LazyFrame` reads the columns its query names.
 #[diagnostic::on_unimplemented(
     message = "this function cannot be a Mage block test",
     label = "check its parameter and return type",
-    note = "a test takes &DataFrame (the first table output), &serde_json::Value or bool (a decision) and returns (), bool or Result<()>"
+    note = "a test takes &LazyFrame or &DataFrame (the first table output), &serde_json::Value or bool (a decision) and returns (), bool or Result<()>"
 )]
 pub trait TestFn<Subject> {
+    /// Whether the test reads the table through a plan, so nothing has to compute it first.
+    const LAZY: bool = false;
+
     fn check(&self, subject: &TestSubject) -> Result<(), String>;
 }
 
@@ -108,10 +137,19 @@ where
     R: TestOutcome,
 {
     fn check(&self, subject: &TestSubject) -> Result<(), String> {
-        match &subject.frame {
-            Some(frame) => self(frame).into_outcome(),
-            None => Err("The test takes a table and the block returned none".into()),
-        }
+        self(subject.frame()?).into_outcome()
+    }
+}
+
+impl<F, R> TestFn<LazyFrame> for F
+where
+    F: Fn(&LazyFrame) -> R,
+    R: TestOutcome,
+{
+    const LAZY: bool = true;
+
+    fn check(&self, subject: &TestSubject) -> Result<(), String> {
+        self(subject.table()?).into_outcome()
     }
 }
 
@@ -145,6 +183,7 @@ type Check = Box<dyn Fn(&TestSubject) -> Result<(), String>>;
 
 pub struct Test {
     name: &'static str,
+    lazy: bool,
     check: Check,
 }
 
@@ -152,6 +191,7 @@ pub struct Test {
 pub fn test<S, F: TestFn<S> + 'static>(name: &'static str, function: F) -> Test {
     Test {
         name,
+        lazy: F::LAZY,
         check: Box::new(move |subject| function.check(subject)),
     }
 }
@@ -267,7 +307,13 @@ pub fn run_job<Args, F: BlockFn<Args>>(
 
     let mut records = Vec::with_capacity(outputs.len());
     for (index, output) in outputs.into_iter().enumerate() {
-        records.push(write_output(&output_dir, job_dir, index, output)?);
+        records.push(write_output(
+            &output_dir,
+            job_dir,
+            index,
+            output,
+            job.output_format,
+        )?);
     }
 
     timings.mark("outputs");
@@ -354,15 +400,11 @@ pub(crate) fn take_panic_message() -> String {
 }
 
 fn test_subject(job_dir: &Path, records: &[OutputRecord]) -> anyhow::Result<TestSubject> {
-    let mut subject = TestSubject {
-        frame: None,
-        json: None,
-        decision: None,
-    };
+    let mut subject = TestSubject::default();
     for record in records {
         match record {
-            OutputRecord::Frame { path, .. } if subject.frame.is_none() => {
-                subject.frame = Some(read_frame(&job_dir.join(path))?);
+            OutputRecord::Frame { path, format, .. } if subject.table.is_none() => {
+                subject.table = Some(scan_frame(&job_dir.join(path), *format)?);
             }
             OutputRecord::Json { path } if subject.json.is_none() => {
                 subject.json = Some(serde_json::from_slice(&std::fs::read(job_dir.join(path))?)?);
@@ -595,19 +637,22 @@ fn run_chain_job(entries: &ChainEntries, job_dir: &Path) -> anyhow::Result<()> {
         let mut planned = false;
         if position + 1 == steps.len() {
             for (index, output) in outputs.into_iter().enumerate() {
-                final_outputs.push(write_output(&output_dir, job_dir, index, output)?);
+                final_outputs.push(write_output(
+                    &output_dir,
+                    job_dir,
+                    index,
+                    output,
+                    job.output_format,
+                )?);
             }
             if !block.tests.is_empty() {
                 let subject = test_subject(job_dir, &final_outputs)?;
                 tests.extend(run_tests(&step.block_uuid, &block.tests, &subject)?);
             }
         } else {
-            let materialize = step.keep_output || !block.tests.is_empty();
-            let mut subject = TestSubject {
-                frame: None,
-                json: None,
-                decision: None,
-            };
+            // Tests that take the plan leave the chain one query.
+            let materialize = step.keep_output || block.tests.iter().any(|test| !test.lazy);
+            let mut subject = TestSubject::default();
             let block_dir = output_dir.join("chain").join(position.to_string());
             for (index, output) in outputs.into_iter().enumerate() {
                 let item = match output {
@@ -619,6 +664,9 @@ fn run_chain_job(entries: &ChainEntries, job_dir: &Path) -> anyhow::Result<()> {
                             format!("Planning the query of block {}", step.block_uuid)
                         })?;
                         planned = true;
+                        if subject.table.is_none() {
+                            subject.table = Some((*frame).clone());
+                        }
                         Item::Lazy(frame)
                     }
                     Output::Lazy(frame) => {
@@ -645,7 +693,13 @@ fn run_chain_job(entries: &ChainEntries, job_dir: &Path) -> anyhow::Result<()> {
                         Item::Json(value) => Output::Json(value.clone()),
                         Item::File(_) => unreachable!("chain outputs are in memory"),
                     };
-                    kept.push(write_output(&block_dir, job_dir, index, output)?);
+                    kept.push(write_output(
+                        &block_dir,
+                        job_dir,
+                        index,
+                        output,
+                        job.output_format,
+                    )?);
                 }
                 items.push(item);
             }
@@ -780,8 +834,141 @@ pub fn serve_jobs(entries: ChainEntries) -> ! {
 
 /// A computed table: the next block takes it as a plan over the data in memory.
 fn materialized(frame: DataFrame, subject: &mut TestSubject) -> Item {
-    if subject.frame.is_none() {
-        subject.frame = Some(frame.clone());
+    if subject.table.is_none() {
+        subject.table = Some(frame.clone().lazy());
+        subject.frame = OnceCell::from(frame.clone());
     }
     Item::Lazy(Box::new(frame.lazy()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::FrameFormat;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn source() -> Result<DataFrame> {
+        Ok(df!("id" => [1i64, 2, 3], "amount" => [1.0f64, 2.0, 3.0])?)
+    }
+
+    fn positive(output: &LazyFrame) -> Result<()> {
+        let negative = output
+            .clone()
+            .filter(col("amount").lt(lit(0.0)))
+            .collect()?
+            .height();
+        ensure!(negative == 0, "{negative} negative amounts");
+        Ok(())
+    }
+
+    fn strict(output: &LazyFrame) -> Result<()> {
+        ensure!(output.clone().collect()?.height() > 100, "too few rows");
+        Ok(())
+    }
+
+    fn whole(output: &DataFrame) -> bool {
+        output.height() == 3
+    }
+
+    fn job(dir: &Path, format: &str) {
+        let step =
+            |uuid: &str| json!({"block_uuid": uuid, "block_type": "transformer", "entry": uuid});
+        let job = json!({
+            "api_version": 1,
+            "block_uuid": "load",
+            "block_type": "data_loader",
+            "inputs": [],
+            "output_dir": "out",
+            "output_format": format,
+            "chain": [step("load"), step("last")],
+        });
+        std::fs::write(dir.join("job.json"), job.to_string()).unwrap();
+    }
+
+    fn doubled(input: LazyFrame) -> LazyFrame {
+        input.with_column(col("amount") * lit(2.0))
+    }
+
+    #[test]
+    fn a_test_that_takes_the_plan_leaves_the_chain_one_query() {
+        // Any test computed the whole table and split the chain (F-08).
+        fn load() -> Result<LazyFrame> {
+            Ok(source()?.lazy())
+        }
+        let lazy: ChainEntries = vec![
+            ("load", || {
+                chain_block(load, vec![test("positive", positive)])
+            }),
+            ("last", || chain_block(doubled, vec![test("whole", whole)])),
+        ];
+        let eager: ChainEntries = vec![
+            ("load", || {
+                chain_block(load, vec![test("positive", positive), test("whole", whole)])
+            }),
+            ("last", || chain_block(doubled, vec![])),
+        ];
+        for (entries, planned) in [(lazy, true), (eager, false)] {
+            let dir = tempfile::tempdir().unwrap();
+            job(dir.path(), "parquet");
+            run_chain_job(&entries, dir.path()).unwrap();
+            let result: Value =
+                serde_json::from_slice(&std::fs::read(dir.path().join(RESULT_FILE)).unwrap())
+                    .unwrap();
+            assert_eq!(result["blocks"][0]["planned"], planned);
+            assert_eq!(result["tests"].as_array().unwrap().len(), 2);
+            assert_eq!(result["outputs"][0]["path"], "out/output_0.parquet");
+            let written = scan_frame(
+                &dir.path().join("out/output_0.parquet"),
+                FrameFormat::Parquet,
+            )
+            .unwrap()
+            .collect()
+            .unwrap();
+            assert_eq!(
+                written.column("amount").unwrap().f64().unwrap().get(2),
+                Some(6.0)
+            );
+        }
+    }
+
+    #[test]
+    fn a_test_on_the_plan_that_fails_names_its_block() {
+        fn load() -> Result<LazyFrame> {
+            Ok(source()?.lazy())
+        }
+        let entries: ChainEntries = vec![
+            ("load", || chain_block(load, vec![test("strict", strict)])),
+            ("last", || chain_block(doubled, vec![])),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        job(dir.path(), "ipc");
+        let error = run_chain_job(&entries, dir.path()).unwrap_err();
+        assert!(
+            error.to_string().contains("load: strict (too few rows)"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_table_is_computed_once_for_tests_that_take_it_whole() {
+        static COMPUTED: AtomicUsize = AtomicUsize::new(0);
+        let plan = source().unwrap().lazy().map(
+            |frame| {
+                COMPUTED.fetch_add(1, Ordering::Relaxed);
+                Ok(frame)
+            },
+            AllowedOptimizations::default(),
+            None,
+            None,
+        );
+        let subject = TestSubject {
+            table: Some(plan),
+            ..TestSubject::default()
+        };
+        assert_eq!(COMPUTED.load(Ordering::Relaxed), 0);
+        for _ in 0..2 {
+            assert!((test("whole", whole).check)(&subject).is_ok());
+        }
+        assert_eq!(COMPUTED.load(Ordering::Relaxed), 1);
+    }
 }

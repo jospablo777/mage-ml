@@ -5,6 +5,7 @@ from click import Context
 from rich.markup import escape
 from typer.core import TyperGroup
 
+from mage_ai.cli.project_argument import place_project
 from mage_ai.data_preparation.repo_manager import ProjectType
 
 
@@ -37,7 +38,23 @@ def require_project(project_path: str) -> str:
     return path
 
 
-class OrderCommands(TyperGroup):
+PROJECT_HELP = 'path of the MageML project; the current folder when it is left out.'
+PROJECT_OPTION_HELP = 'path of the MageML project; also the first argument.'
+
+
+class ProjectCommands(TyperGroup):
+    """A group whose commands take the project in any of the ways project_argument.py says."""
+
+    def resolve_command(self, ctx: Context, args):
+        name, command, rest = super().resolve_command(ctx, args)
+        # mage init makes a project: the current one is not it when none is named.
+        makes_one = name == 'init' and ctx.parent is None
+        if command is not None and not isinstance(command, TyperGroup) and not makes_one:
+            rest = place_project(command, list(rest))
+        return name, command, rest
+
+
+class OrderCommands(ProjectCommands):
     def list_commands(self, ctx: Context):
         """Return list of commands in the order they appear."""
         return list(self.commands)

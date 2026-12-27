@@ -28,12 +28,19 @@ is MageML's measurement on a laptop unless it says otherwise.
   the query optimizer pushes filters and column choices into the scan.
 - A `pl.DataFrame` stream transformer takes each batch as one table, no Python object per
   message (694,000 messages a second against 487,000 for dicts).
+- Large tables: return a `LazyFrame`. It goes to storage in batches and the next block scans
+  the file; a block that returns its input unchanged writes nothing.
 - Polars and pandas share a process: switching between them costs nothing in a fused stage.
 
 ## Rust
 
 - Give Rust whole chains of heavy steps: consecutive Rust blocks compile into one program
   with one Polars plan; only the last block's output is computed.
+- Moving Polars steps from Python to Rust doesn't make them faster: same engine, and the
+  Python package is newer and has SIMD. The gain is in chains (one plan, nothing stored in
+  between) and in code that isn't Polars. Measure one block before moving a pipeline.
+- A `select` that mixes `is_in(list)` with aggregations can hold whole columns in memory in
+  the streaming engine; a chain of `eq` or `neq` runs in batches.
 - Read databases with the `mage` crate's clients (PostgreSQL binary COPY) and files with lazy
   scans; write with the clients' bulk paths (`mageml-rust-blocks`).
 - Build once for every block: `MAGE_RUST_FEATURES` or the workspace's features

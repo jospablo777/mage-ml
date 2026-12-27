@@ -6,13 +6,13 @@ from typing import Union
 import typer
 from rich import print
 
-from mage_ai.cli.app import _e, app
+from mage_ai.cli.app import PROJECT_HELP, _e, app
 from mage_ai.cli.promotions import _project
 
 
 @app.command('shares')
 def shares_command(
-    project_path: str = typer.Argument(..., help='path of the MageML project.'),
+    project_path: str = typer.Argument(..., help=PROJECT_HELP),
     action: Union[str, None] = typer.Argument(None, help='token or revoke.'),
     share: Union[str, None] = typer.Argument(None, help='the share, as in shares.yaml.'),
     recipient: Union[str, None] = typer.Argument(None, help='a recipient of the share.'),

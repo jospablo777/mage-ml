@@ -168,7 +168,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -201,7 +201,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -242,7 +242,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -282,7 +282,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -315,7 +315,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -390,7 +390,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -430,7 +430,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -584,7 +584,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -625,7 +625,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -659,7 +659,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -747,7 +747,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -844,9 +844,9 @@
    "path": "doctor",
    "page": "maintenance",
    "hidden": false,
-   "purpose": "Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed.",
+   "purpose": "Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed. --fix corrects what is safe to correct.",
    "paragraphs": [
-    "Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed."
+    "Check what MageML needs (the project, its database, disk space, Python and MageML, the CLI's version, uv, Rust, R, Docker, the server's port) and say how to fix each problem. Exits with 1 when something must be fixed. --fix corrects what is safe to correct."
    ],
    "usage": "mage doctor [OPTIONS] [PROJECT_PATH]",
    "params": [
@@ -861,6 +861,13 @@
      "name": "--json",
      "kind": "option",
      "help": "print JSON (documented keys).",
+     "default": null,
+     "required": false
+    },
+    {
+     "name": "--fix",
+     "kind": "option",
+     "help": "remove the variables_dir lines pipelines keep from mage-ai, which MageML ignores.",
      "default": null,
      "required": false
     }
@@ -1218,7 +1225,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -1322,7 +1329,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -1596,7 +1603,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -1650,7 +1657,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -1690,7 +1697,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -1761,9 +1768,9 @@
    "path": "init",
    "page": "projects-and-runs",
    "hidden": false,
-   "purpose": "Initialize MageML project.",
+   "purpose": "Initialize MageML project. In a folder that exists, such as the current one (mage init .), it creates the files a project needs and leaves the folder's own as they are.",
    "paragraphs": [
-    "Initialize MageML project."
+    "Initialize MageML project. In a folder that exists, such as the current one (mage init .), it creates the files a project needs and leaves the folder's own as they are."
    ],
    "usage": "mage init [OPTIONS] PROJECT_PATH",
    "params": [
@@ -1800,7 +1807,12 @@
     {
      "title": "Create a project",
      "run": "mage init demo",
-     "output": "Initialized MageML project at\n/home/me/projects/demo\n"
+     "output": "Initialized MageML project at /home/me/projects/demo\n"
+    },
+    {
+     "title": "Make a project of the current folder; its own files stay as they are",
+     "run": "mage init .",
+     "output": ""
     }
    ]
   },
@@ -1817,7 +1829,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -1897,7 +1909,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -1945,7 +1957,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -1979,7 +1991,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2026,7 +2038,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2067,7 +2079,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2129,7 +2141,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2295,11 +2307,11 @@
    "path": "pipelines validate",
    "page": "projects-and-runs",
    "hidden": false,
-   "purpose": "Check a pipeline: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one.",
+   "purpose": "Check a pipeline, or every pipeline of the project, a line for each: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one.",
    "paragraphs": [
-    "Check a pipeline: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one."
+    "Check a pipeline, or every pipeline of the project, a line for each: every upstream block exists, no cycle, every block's type and language is one MageML runs, every block's file is there, Python files parse, and each Python or R block marks its function for its type (@data_loader, ...); each problem with its fix. Exits with 1 when there is one."
    ],
-   "usage": "mage pipelines validate [OPTIONS] [PROJECT_PATH] PIPELINE",
+   "usage": "mage pipelines validate [OPTIONS] [PROJECT_PATH] [PIPELINE]",
    "params": [
     {
      "name": "project_path",
@@ -2311,9 +2323,9 @@
     {
      "name": "pipeline",
      "kind": "argument",
-     "help": "the pipeline.",
+     "help": "the pipeline; every pipeline of the project when it is left out.",
      "default": null,
-     "required": true
+     "required": false
     }
    ],
    "examples": [
@@ -2321,6 +2333,11 @@
      "title": "Check a pipeline before a run or a deploy (exit 1 when it has a problem)",
      "run": "mage pipelines validate demo example_pipeline",
      "output": "✔ example_pipeline is valid: 3 blocks, every upstream block found, no cycle, every file there, every Python file parses.\n"
+    },
+    {
+     "title": "Check every pipeline of the project, in CI",
+     "run": "mage pipelines validate demo",
+     "output": "✔ example_pipeline  3 blocks\n\n1 pipeline, valid.\n"
     }
    ]
   },
@@ -2337,7 +2354,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2385,7 +2402,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2425,7 +2442,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2583,7 +2600,7 @@
     {
      "name": "--project",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -2753,7 +2770,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2794,7 +2811,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2821,7 +2838,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2855,7 +2872,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2895,7 +2912,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -2982,16 +2999,16 @@
    "path": "run",
    "page": "projects-and-runs",
    "hidden": false,
-   "purpose": "Run pipeline.",
+   "purpose": "Run a pipeline here, without the server: each block as it starts and ends, then the seconds and tests of each. Exits with 1 when a block or a test fails. Ctrl+C stops the block that runs, with the programs it started, and exits with 130.",
    "paragraphs": [
-    "Run pipeline."
+    "Run a pipeline here, without the server: each block as it starts and ends, then the seconds and tests of each. Exits with 1 when a block or a test fails. Ctrl+C stops the block that runs, with the programs it started, and exits with 130."
    ],
    "usage": "mage run [OPTIONS] PROJECT_PATH PIPELINE_UUID",
    "params": [
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project that contains the pipeline.",
+     "help": "path of the MageML project that contains the pipeline; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3112,12 +3129,12 @@
     {
      "title": "Run a pipeline, with its blocks' tests",
      "run": "mage run demo example_pipeline",
-     "output": "--------------------------------------------------------------\n1/1 tests passed.\n--------------------------------------------------------------\n1/1 tests passed.\nBlock                    Seconds  Tests\nload_titanic                1.20  1/1 passed\nfill_in_missing_values      0.01  1/1 passed\nexport_titanic_clean        0.00  -\n2 tests in 3 blocks, all passed.\nRecorded as pipeline run 1 (mage run-diff, mage reproduce).\nPipeline run completed.\n"
+     "output": "[1/3] load_titanic\n--------------------------------------------------------------\nload_titanic: 1/1 tests passed.\n[1/3] load_titanic done in 1.4 s, 1/1 tests passed\n[2/3] fill_in_missing_values\n--------------------------------------------------------------\nfill_in_missing_values: 1/1 tests passed.\n[2/3] fill_in_missing_values done in 0.01 s, 1/1 tests passed\n[3/3] export_titanic_clean\n[3/3] export_titanic_clean done in 0.00 s\nBlock                      Seconds  Tests\nload_titanic                  1.43  1/1 passed\nfill_in_missing_values        0.01  1/1 passed\nexport_titanic_clean          0.00  -\n2 tests in 3 blocks, all passed.\nRecorded as pipeline run 1 (mage run-diff, mage reproduce).\nPipeline run completed.\n"
     },
     {
-     "title": "Run it again",
-     "run": "mage run demo example_pipeline",
-     "output": "--------------------------------------------------------------\n1/1 tests passed.\n--------------------------------------------------------------\n1/1 tests passed.\nBlock                    Seconds  Tests\nload_titanic                0.66  1/1 passed\nfill_in_missing_values      0.01  1/1 passed\nexport_titanic_clean        0.00  -\n2 tests in 3 blocks, all passed.\nRecorded as pipeline run 2 (mage run-diff, mage reproduce).\nPipeline run completed.\n"
+     "title": "Run it again, inside the project's folder",
+     "run": "cd demo && mage run example_pipeline",
+     "output": "[1/3] load_titanic\n--------------------------------------------------------------\nload_titanic: 1/1 tests passed.\n[1/3] load_titanic done in 0.96 s, 1/1 tests passed\n[2/3] fill_in_missing_values\n--------------------------------------------------------------\nfill_in_missing_values: 1/1 tests passed.\n[2/3] fill_in_missing_values done in 0.01 s, 1/1 tests passed\n[3/3] export_titanic_clean\n[3/3] export_titanic_clean done in 0.00 s\nBlock                      Seconds  Tests\nload_titanic                  0.96  1/1 passed\nfill_in_missing_values        0.01  1/1 passed\nexport_titanic_clean          0.00  -\n2 tests in 3 blocks, all passed.\nRecorded as pipeline run 2 (mage run-diff, mage reproduce).\nPipeline run completed.\n"
     }
    ]
   },
@@ -3134,7 +3151,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3188,7 +3205,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3228,7 +3245,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3261,7 +3278,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3327,7 +3344,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3367,7 +3384,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3407,7 +3424,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3454,7 +3471,7 @@
     {
      "name": "--project",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -3582,7 +3599,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3622,7 +3639,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3655,7 +3672,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -3707,7 +3724,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -3783,7 +3800,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -3831,7 +3848,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -3879,7 +3896,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -3934,7 +3951,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -4017,7 +4034,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -4058,7 +4075,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -4078,7 +4095,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -4132,7 +4149,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -4187,7 +4204,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -4214,7 +4231,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -4255,7 +4272,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -4324,7 +4341,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -4358,7 +4375,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -4406,7 +4423,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -4433,7 +4450,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -4488,7 +4505,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     },
@@ -4536,7 +4553,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -4563,7 +4580,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -4583,7 +4600,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -4651,7 +4668,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -4829,7 +4846,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "a MageML project, for its engine folders and block outputs too.",
+     "help": "a MageML project, for its engine folders and block outputs too; also the first argument. The current folder when it is one.",
      "default": null,
      "required": false
     },
@@ -4877,7 +4894,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "a MageML project, for its engine folders and block outputs too.",
+     "help": "a MageML project, for its engine folders and block outputs too; also the first argument. The current folder when it is one.",
      "default": null,
      "required": false
     },
@@ -4931,7 +4948,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5032,7 +5049,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5114,7 +5131,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5168,7 +5185,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5215,7 +5232,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5262,7 +5279,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5309,7 +5326,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5409,7 +5426,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5449,7 +5466,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5501,7 +5518,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5541,7 +5558,7 @@
     {
      "name": "project_path",
      "kind": "argument",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; the current folder when it is left out.",
      "default": null,
      "required": true
     },
@@ -5630,7 +5647,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -5650,7 +5667,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -5704,7 +5721,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }
@@ -5731,7 +5748,7 @@
     {
      "name": "--project, -p",
      "kind": "option",
-     "help": "path of the MageML project.",
+     "help": "path of the MageML project; also the first argument.",
      "default": ".",
      "required": false
     }

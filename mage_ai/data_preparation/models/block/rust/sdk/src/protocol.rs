@@ -29,6 +29,10 @@ pub struct Job {
     pub variables: Map<String, Value>,
     /// Where outputs go; relative to the job directory.
     pub output_dir: PathBuf,
+    /// The format of the outputs' tables. A run stores Parquet as it is, so the table never
+    /// passes through Python; a service reads Arrow.
+    #[serde(default = "ipc")]
+    pub output_format: FrameFormat,
     /// The digest of the block's code, which a pipeline service sends for audit records.
     #[serde(default)]
     pub block_sha256: Option<String>,
@@ -79,6 +83,10 @@ pub struct ChainBlockRecord {
     /// The block's output went to the next block as a plan: its work ran in the next
     /// block that computed its output.
     pub planned: bool,
+}
+
+fn ipc() -> FrameFormat {
+    FrameFormat::Ipc
 }
 
 /// One upstream output, in the order of the block's upstream blocks.

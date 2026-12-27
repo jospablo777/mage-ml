@@ -10,7 +10,6 @@ come back from it.
 import json
 import os
 import re
-import shutil
 import sys
 import tempfile
 import time
@@ -19,11 +18,14 @@ from typing import Any, Callable, Dict, List, Optional
 
 from mage_ai.data_preparation import block_environments
 from mage_ai.data_preparation.models.block import Block, ConditionalBlock
+from mage_ai.data_preparation.models.block.progress import ProgressLines
 from mage_ai.data_preparation.models.block.rust import build as rust_build
 from mage_ai.data_preparation.models.block.rust import exchange
 from mage_ai.data_preparation.models.block.rust import inputs as rust_inputs
 from mage_ai.data_preparation.models.block.rust.source import RustSourceError
 from mage_ai.data_preparation.models.constants import BlockType
+from mage_ai.data_preparation.models.variables import table_files
+from mage_ai.shared import stopping
 from mage_ai.shared.error_hints import describe_exit
 from mage_ai.shared.processes import run_printing
 
@@ -37,6 +39,10 @@ JOB_API_VERSION = 1
 
 class RustBlockError(Exception):
     """A Rust block did not compile, failed or panicked; the message says where."""
+
+    def __init__(self, message: str, retryable: bool = True):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 @dataclass
@@ -69,6 +75,8 @@ def _process_env() -> Dict[str, str]:
         env['POLARS_MAX_THREADS'] = str(threads)
         env['RAYON_NUM_THREADS'] = str(threads)
     env.setdefault('RUST_BACKTRACE', '0')
+    # mage::progress marks its lines, which ProgressLines draws.
+    env['MAGE_PROGRESS'] = '1'
     return env
 
 
@@ -81,13 +89,15 @@ def _run_binary(
     extra_env: Optional[Dict[str, str]] = None,
 ) -> int:
     """Runs the block, printing its output as it comes; stops it with its children."""
+    progress = ProgressLines()
     code, timed_out = run_printing(
         [binary, job_dir],
-        lambda line: sys.stdout.write(relabel(line)),
+        lambda line: sys.stdout.write(progress.text(line, relabel)),
         cwd=cwd,
         env={**_process_env(), **(extra_env or {})},
         timeout=timeout,
     )
+    sys.stdout.write(progress.end())
     if timed_out:
         raise RustBlockError(f'The Rust block ran longer than {timeout} seconds and was stopped.')
     return code
@@ -125,11 +135,13 @@ def execute_rust_code(
     label: str = None,
     io_config: Optional[Dict] = None,
     environment: Optional[str] = None,
+    tables_as_files: bool = False,
 ) -> RustRun:
     """
     Builds the code as a block of block_type when it changed, then runs it. io_config is
     the block's rendered io_config profile, which mage::postgres connects with; it goes to
-    the process in its environment, never to a file.
+    the process in its environment, never to a file. With tables_as_files, a table comes
+    back as the Parquet file the program wrote (table_files.py), not as a DataFrame.
     """
     if block_type not in EXECUTABLE_BLOCK_TYPES:
         raise RustBlockError(f'Rust blocks cannot be {block_type} blocks.')
@@ -138,14 +150,15 @@ def execute_rust_code(
                                       environment=environment)
         built = rust_build.build(prepared)
     except (RustSourceError, rust_build.RustBuildError) as error:
-        raise RustBlockError(str(error)) from error
+        raise RustBlockError(str(error), retryable=error.retryable) from error
     timings = os.getenv('MAGE_RUST_TIMINGS') == '1'
     if not built.cached:
         print(f'Compiled {prepared.label} in {built.seconds:.1f} s.', flush=True)
     for warning in built.warnings:
         print(warning.rendered.rstrip(), flush=True)
 
-    job_dir = tempfile.mkdtemp(prefix='mage_rust_')
+    job_dir = stopping.track_folder(tempfile.mkdtemp(prefix='mage_rust_'))
+    outputs: List[Any] = []
     try:
         phase = time.monotonic()
         entries = exchange.write_inputs(input_vars or [], job_dir)
@@ -164,6 +177,7 @@ def execute_rust_code(
                 execution_partition=execution_partition,
                 inputs=entries,
                 output_dir='out',
+                output_format='parquet' if tables_as_files else 'ipc',
                 pipeline_uuid=pipeline_uuid,
                 variables=variables,
             ), file)
@@ -213,7 +227,8 @@ def execute_rust_code(
             tests=tests,
         )
     finally:
-        shutil.rmtree(job_dir, ignore_errors=True)
+        if not table_files.keep_folder(job_dir, outputs):
+            stopping.drop_folder(job_dir)
 
 
 class RustChainError(RustBlockError):
@@ -244,6 +259,7 @@ def execute_rust_chain(
     execution_partition: str = None,
     io_config: Optional[Dict] = None,
     environment: Optional[str] = None,
+    tables_as_files: bool = False,
 ) -> RustChainRun:
     """
     Runs consecutive Rust blocks in one process (mage::run_chain): each block's lazy
@@ -254,7 +270,7 @@ def execute_rust_chain(
         prepared = rust_build.prepare_chain(members, repo_path, environment)
         built = rust_build.build_chain(prepared)
     except (RustSourceError, rust_build.RustBuildError) as error:
-        raise RustBlockError(str(error)) from error
+        raise RustBlockError(str(error), retryable=error.retryable) from error
     names = ', '.join(m.block_uuid for m in members)
     if not built.cached:
         print(f'Compiled the chain {names} in {built.seconds:.1f} s.', flush=True)
@@ -264,7 +280,8 @@ def execute_rust_chain(
             return f'----- block {line[len(BLOCK_MARKER):].strip()} -----\n'
         return rust_build.chain_failure_text(line, prepared)
 
-    job_dir = tempfile.mkdtemp(prefix='mage_rust_chain_')
+    job_dir = stopping.track_folder(tempfile.mkdtemp(prefix='mage_rust_chain_'))
+    outputs: List[Any] = []
     try:
         entries = exchange.write_inputs(input_vars or [], job_dir)
         variables, _ = exchange.variables_for_rust(global_vars)
@@ -277,6 +294,7 @@ def execute_rust_chain(
                 execution_partition=execution_partition,
                 inputs=entries,
                 output_dir='out',
+                output_format='parquet' if tables_as_files else 'ipc',
                 pipeline_uuid=pipeline_uuid,
                 variables=variables,
                 chain=[
@@ -313,7 +331,8 @@ def execute_rust_chain(
             outputs = []
         return RustChainRun(outputs=outputs, tests=tests, blocks=result.get('blocks') or [])
     finally:
-        shutil.rmtree(job_dir, ignore_errors=True)
+        if not table_files.keep_folder(job_dir, outputs):
+            stopping.drop_folder(job_dir)
 
 
 def block_io_config(block) -> Optional[Dict]:
@@ -365,6 +384,9 @@ def _run_plan(plan, block, execution_partition) -> Any:
 
 
 class RustBlock(Block):
+    # They ran in Rust; run_tests reports them.
+    tests_read_outputs = False
+
     def _execute_block(
         self,
         outputs_from_input_vars,
@@ -384,7 +406,7 @@ class RustBlock(Block):
         from mage_ai.data_preparation.models.block.rust import source as block_source
 
         try:
-            tests = block_source.analyze(code or '', self.type).tests
+            tests = block_source.analyze(code or '', self.type).table_tests
         except RustSourceError:
             tests = []
         # The profile's name, never its settings: a plan is stored as JSON.
@@ -432,6 +454,7 @@ class RustBlock(Block):
             environment=block_environments.selection(self, 'rust'),
             repo_path=self.repo_path,
             io_config=block_io_config(self),
+            tables_as_files=table_files.wanted(self),
         )
         # The tests ran in Rust with the output; run_tests reports them as Mage reports
         # the tests of Python blocks, after the output is stored.
