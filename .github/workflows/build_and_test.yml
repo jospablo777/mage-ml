@@ -974,7 +974,11 @@ jobs:
           # settings) changed the key, and every group built Polars cold (77 minutes, past
           # the streaming group's limit) until the pipelines group saved it again.
           key: rust-blocks-${{ matrix.id == 'ml' && 'ml-' || '' }}${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('mage_ai/data_preparation/models/block/rust/sdk/Cargo.toml', 'mage_ai/data_preparation/models/block/rust/sdk/Cargo.lock', 'mage_ai/data_preparation/models/block/rust/workspace.py') }}-${{ steps.rust-features.outputs.key }}
+          # The other group's cache of the same sources comes before an older one of its own:
+          # after an update of the crates, an older cache builds DuckDB again (over 20 min).
           restore-keys: |
+            rust-blocks-${{ matrix.id == 'ml' && 'ml-' || '' }}${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('mage_ai/data_preparation/models/block/rust/sdk/Cargo.toml', 'mage_ai/data_preparation/models/block/rust/sdk/Cargo.lock', 'mage_ai/data_preparation/models/block/rust/workspace.py') }}-
+            rust-blocks-${{ matrix.id != 'ml' && 'ml-' || '' }}${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('mage_ai/data_preparation/models/block/rust/sdk/Cargo.toml', 'mage_ai/data_preparation/models/block/rust/sdk/Cargo.lock', 'mage_ai/data_preparation/models/block/rust/workspace.py') }}-
             rust-blocks-${{ matrix.id == 'ml' && 'ml-' || '' }}${{ runner.os }}-${{ env.RUST_VERSION }}-
             rust-blocks-${{ runner.os }}-${{ env.RUST_VERSION }}-
       - name: Build Polars and the Rust block SDK
