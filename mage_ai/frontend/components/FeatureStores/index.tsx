@@ -43,7 +43,11 @@ type FeatureStoreState = {
       online: boolean;
       ttl_seconds?: number;
     }[];
-    on_demand_feature_views: { name: string }[];
+    on_demand_feature_views: {
+      features: { dtype: string; name: string }[];
+      name: string;
+      sources: string[];
+    }[];
     project: string;
   };
   repo?: string;
@@ -63,7 +67,8 @@ function headline(state: FeatureStoreState): string {
   const changed = state.services.filter(s => s.compared && !s.compared.same);
   const unsaved = state.services.filter(s => !s.compared && !s.error);
   const counts = `${plural(state.services.length, 'feature service')}, `
-    + `${plural(state.registry.feature_views.length, 'view')}`;
+    + `${plural(state.registry.feature_views.length
+      + (state.registry.on_demand_feature_views || []).length, 'view')}`;
   if (changed.length) {
     return `${counts}; ${changed.map(s => s.name).join(', ')} changed since `
       + `${changed.length === 1 ? 'its' : 'their'} saved signature`;
@@ -123,6 +128,10 @@ function FeatureStores() {
   };
 
   const views = useMemo(() => state?.registry?.feature_views || [], [state]);
+  const onDemandViews = useMemo(
+    () => state?.registry?.on_demand_feature_views || [],
+    [state],
+  );
   const result = state?.result;
 
   if (!state) {
@@ -255,6 +264,34 @@ function FeatureStores() {
               ])}
             />
           </Spacing>
+
+          {onDemandViews.length > 0 && (
+            <Spacing mt={3}>
+              <Headline level={5}>On-demand views</Headline>
+              <Spacing mt={1}>
+                <Text muted small>
+                  Feast computes these features when they are asked for, from other views and the
+                  request.
+                </Text>
+              </Spacing>
+              <Spacing mt={1} />
+              <Table
+                columnFlex={[null, null, 1]}
+                columns={[
+                  { uuid: 'View' },
+                  { uuid: 'Computed from' },
+                  { uuid: 'Features' },
+                ]}
+                rows={onDemandViews.map(view => [
+                  <Text key="name" monospace>{view.name}</Text>,
+                  <Text key="sources" monospace small>{(view.sources || []).join(', ')}</Text>,
+                  <Text key="features" monospace small>
+                    {(view.features || []).map(f => `${f.name} ${f.dtype}`).join(', ')}
+                  </Text>,
+                ])}
+              />
+            </Spacing>
+          )}
 
           <Spacing mt={3}>
             <Headline level={5}>Online against offline</Headline>

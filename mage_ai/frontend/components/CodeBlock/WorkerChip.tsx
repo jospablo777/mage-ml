@@ -57,8 +57,10 @@ export const ChipStyle = styled.button<{ builtin?: boolean; warning?: boolean }>
 // Where a Python block runs, in its header, and the place to change it: MageML's Python, the
 // pipeline's default worker or one of the project's workers. A worker that is not
 // prepared, or that the project does not have, shows as a warning: the block fails.
-function WorkerChip({ block, onChange, pipeline }: {
+function WorkerChip({ block, compact, onChange, pipeline }: {
   block: BlockType;
+  // Only the arrow, in a header without room: the name is in the tooltip and the menu.
+  compact?: boolean;
   onChange: (pythonWorker: string | null) => void;
   pipeline: PipelineType;
 }) {
@@ -136,7 +138,7 @@ function WorkerChip({ block, onChange, pipeline }: {
       uuid={`runs-in/${block?.uuid}`}
     >
       <div ref={ref}>
-        <Tooltip appearBefore label={tip} size={null} widthFitContent>
+        <Tooltip appearBefore label={compact ? `${text}. ${tip}` : tip} size={null} widthFitContent>
           <ChipStyle
             aria-expanded={open}
             aria-haspopup="menu"
@@ -148,7 +150,7 @@ function WorkerChip({ block, onChange, pipeline }: {
             }}
             warning={missing || unprepared}
           >
-            {text}
+            {!compact && text}
             <span aria-hidden>▾</span>
           </ChipStyle>
         </Tooltip>

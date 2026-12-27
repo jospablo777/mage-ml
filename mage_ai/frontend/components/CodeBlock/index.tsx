@@ -88,6 +88,8 @@ import {
   BlockDivider,
   BlockDividerInner,
   BlockHeaderStyle,
+  BlockNameStyle,
+  BlockTitleStyle,
   CodeBlockV1WrapperStyle,
   CodeContainerStyle,
   CodeHelperStyle,
@@ -1118,6 +1120,14 @@ function CodeBlock(
   );
 
   const color = getColorsForBlockType(blockType, { blockColor, theme: themeContext }).accent;
+  const blockTypeLabel = isDBT ? BlockTypeEnum.DBT : BLOCK_TYPE_NAME_MAPPING[blockType];
+  // The types whose name opens a menu to change it: it stays in a narrow header.
+  const hasBlockMenu = [BlockTypeEnum.CUSTOM, BlockTypeEnum.SCRATCHPAD].includes(blockType);
+  // Without room for the name and every button, the type is its colored square (with its name
+  // on hover) and the environment choice an arrow.
+  const narrowHeader = mainContainerWidth > 0 && mainContainerWidth < 700;
+  // Both sidebars open on a small screen: the buttons and the start of the name are all that fit.
+  const tinyHeader = narrowHeader && mainContainerWidth < 420;
   const numberOfParentBlocks = blockUpstreamBlocks?.length || 0;
 
   const { dynamic, dynamicUpstreamBlock, reduceOutput, reduceOutputUpstreamBlock } =
@@ -2443,7 +2453,7 @@ df = get_variable('${pipelineUUID}', '${blockUUID}', 'output_0')`;
                 <FlexContainer alignItems="center" justifyContent="space-between">
                   <Spacing pr={1} />
 
-                  <Flex alignItems="center" flex={1}>
+                  <BlockTitleStyle>
                     <FlexContainer alignItems="center">
                       <Badge monospace>
                         {BlockTypeEnum.GLOBAL_DATA_PRODUCT === block?.type
@@ -2453,7 +2463,9 @@ df = get_variable('${pipelineUUID}', '${blockUUID}', 'output_0')`;
 
                       <Spacing mr={1} />
 
-                      <Circle color={color} size={UNIT * 1.5} square />
+                      <span aria-label={blockTypeLabel} role="img" title={blockTypeLabel}>
+                        <Circle color={color} size={UNIT * 1.5} square />
+                      </span>
 
                       <Spacing mr={1} />
 
@@ -2465,40 +2477,41 @@ df = get_variable('${pipelineUUID}', '${blockUUID}', 'output_0')`;
                         parentRef={blockMenuRef}
                         uuid={`${block?.type}/${block?.uuid}/CodeBlock/block_menu`}
                       >
-                        <Text color={color} monospace noWrapping>
-                          {(isDBT
-                            ? BlockTypeEnum.DBT
-                            : BLOCK_TYPE_NAME_MAPPING[blockType]
-                          )?.toUpperCase()}
-                        </Text>
+                        {(!narrowHeader || hasBlockMenu) && (
+                          <Text color={color} monospace noWrapping>
+                            {blockTypeLabel?.toUpperCase()}
+                          </Text>
+                        )}
                       </FlyoutMenuWrapper>
 
-                      {!hideHeaderInteractiveInformation &&
-                        [BlockTypeEnum.CUSTOM, BlockTypeEnum.SCRATCHPAD].includes(blockType) && (
-                          <>
-                            &nbsp;
-                            <Button
-                              basic
-                              iconOnly
-                              noPadding
-                              onClick={() => setBlockMenuVisible(true)}
-                              transparent
-                            >
-                              <ArrowDown muted />
-                            </Button>
-                          </>
-                        )}
+                      {!hideHeaderInteractiveInformation && hasBlockMenu && (
+                        <>
+                          &nbsp;
+                          <Button
+                            basic
+                            iconOnly
+                            noPadding
+                            onClick={() => setBlockMenuVisible(true)}
+                            transparent
+                          >
+                            <ArrowDown muted />
+                          </Button>
+                        </>
+                      )}
                     </FlexContainer>
 
                     {!hideHeaderInteractiveInformation && (
                       <>
-                        <Spacing mr={PADDING_UNITS} />
+                        <Spacing mr={narrowHeader ? 1 : PADDING_UNITS} />
 
-                        <FileFill size={UNIT * 1.5} />
+                        {!narrowHeader && (
+                          <>
+                            <FileFill size={UNIT * 1.5} />
+                            <Spacing mr={1} />
+                          </>
+                        )}
 
-                        <Spacing mr={1} />
-
-                        <FlexContainer alignItems="center">
+                        <BlockNameStyle>
                           {isDBT && BlockLanguageEnum.YAML !== blockLanguage && (
                             <Tooltip
                               block
@@ -2521,16 +2534,18 @@ df = get_variable('${pipelineUUID}', '${blockUUID}', 'output_0')`;
                               onClick={() => showUpdateBlockModal(block, blockName)}
                               preventDefault
                               sameColorAsText
+                              title={blockUUID}
                             >
                               {blockUUID}
                             </Link>
                           )}
 
-                          {canChooseWorker(block) && (
+                          {!tinyHeader && canChooseWorker(block) && (
                             <>
                               <Spacing mr={1} />
                               <WorkerChip
                                 block={block}
+                                compact={narrowHeader}
                                 onChange={pythonWorker => updateBlock({
                                   block: {
                                     configuration: {
@@ -2546,11 +2561,12 @@ df = get_variable('${pipelineUUID}', '${blockUUID}', 'output_0')`;
                             </>
                           )}
 
-                          {hasLanguageEnvironment(block) && (
+                          {!tinyHeader && hasLanguageEnvironment(block) && (
                             <>
                               <Spacing mr={1} />
                               <EnvironmentChip
                                 block={block}
+                                compact={narrowHeader}
                                 onChange={environment => updateBlock({
                                   block: {
                                     configuration: {
@@ -2565,7 +2581,7 @@ df = get_variable('${pipelineUUID}', '${blockUUID}', 'output_0')`;
                               />
                             </>
                           )}
-                        </FlexContainer>
+                        </BlockNameStyle>
 
                         {!BLOCK_TYPES_WITH_NO_PARENTS.includes(blockType) &&
                           mainContainerWidth > 800 && (
@@ -2651,7 +2667,7 @@ df = get_variable('${pipelineUUID}', '${blockUUID}', 'output_0')`;
                         )}
                       </>
                     )}
-                  </Flex>
+                  </BlockTitleStyle>
 
                   {runBlock && (
                     <>

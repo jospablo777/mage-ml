@@ -251,6 +251,41 @@ export const BlockHeaderStyle = styled.div<{
   `}
 `;
 
+// The left of the block's header: when the column is narrow the block's name is cut with an
+// ellipsis, and what is beside it (the environment, the run button) keeps its place.
+export const BlockTitleStyle = styled.div`
+  align-items: center;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+
+  > * {
+    flex-shrink: 0;
+  }
+`;
+
+export const BlockNameStyle = styled.div`
+  align-items: center;
+  display: flex;
+  min-width: 0;
+
+  && {
+    flex-shrink: 1;
+  }
+
+  > * {
+    flex-shrink: 0;
+  }
+
+  > a {
+    display: block;
+    flex-shrink: 1;
+    min-width: 4ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+`;
+
 export const SubheaderStyle = styled.div<{
   darkBorder?: boolean;
   noBackground?: boolean;

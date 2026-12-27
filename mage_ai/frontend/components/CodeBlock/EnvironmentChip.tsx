@@ -17,8 +17,10 @@ import { LanguageEnvironmentType } from '@components/Workers/types';
 // Where an R or Rust block runs, in its header, and the place to change it: the project's
 // default environment, the pipeline's, or a named one (ADR-0040). A name the project does
 // not have shows as a warning: the block fails with the names it has.
-function EnvironmentChip({ block, onChange, pipeline }: {
+function EnvironmentChip({ block, compact, onChange, pipeline }: {
   block: BlockType;
+  // Only the arrow, in a header without room: the name is in the tooltip and the menu.
+  compact?: boolean;
   onChange: (environment: string | null) => void;
   pipeline: PipelineType;
 }) {
@@ -98,7 +100,7 @@ function EnvironmentChip({ block, onChange, pipeline }: {
       uuid={`environment/${block?.uuid}`}
     >
       <div ref={ref}>
-        <Tooltip appearBefore label={tip} size={null} widthFitContent>
+        <Tooltip appearBefore label={compact ? `${text}. ${tip}` : tip} size={null} widthFitContent>
           <ChipStyle
             aria-expanded={open}
             aria-haspopup="menu"
@@ -110,7 +112,7 @@ function EnvironmentChip({ block, onChange, pipeline }: {
             }}
             warning={missing}
           >
-            {text}
+            {!compact && text}
             <span aria-hidden>▾</span>
           </ChipStyle>
         </Tooltip>
