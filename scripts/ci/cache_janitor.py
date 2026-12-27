@@ -43,8 +43,10 @@ class Cache:
 
 
 def family(cache: Cache) -> str:
-    """The key without its hash segments, per branch: caches of other refs never compete."""
-    parts = [part for part in cache.key.split('-') if not HASH_PART.match(part)]
+    """The key without its hash segments, per branch: caches of other refs never compete. A
+    build that stopped halfway (-partial-<run>) is of the family it continues."""
+    parts = [part for part in cache.key.split('-')
+             if part != 'partial' and not HASH_PART.match(part)]
     return f'{cache.ref}:{"-".join(parts)}'
 
 

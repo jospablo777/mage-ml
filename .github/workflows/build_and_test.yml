@@ -979,16 +979,19 @@ jobs:
             rust-blocks-${{ runner.os }}-${{ env.RUST_VERSION }}-
       - name: Build Polars and the Rust block SDK
         if: matrix.warm != ''
+        id: rust-warm
         run: make -C integration_tests warm-rust WARM_TESTS="${{ matrix.warm }}" WARM_PROJECTS="${{ matrix.warm_projects }}"
       # The groups warm the same builds; pipelines saves the shared cache, ml its own. Saved
       # after a warm-up that failed or ran out of time too: a cold all-features build took
       # longer than the warm-up's 30 min (run 46908974460), and the next run continues it.
+      # Such a build has a key of its own: under the full key the next runs took it as
+      # complete, built the rest every time (DuckDB, over 20 min) and never saved it.
       - name: Save the Rust blocks' build directory
         if: (matrix.id == 'pipelines' || matrix.id == 'ml') && !cancelled() && steps.rust-blocks.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v5
         with:
           path: ~/.cache/mage/rust/target
-          key: ${{ steps.rust-blocks.outputs.cache-primary-key }}
+          key: ${{ steps.rust-blocks.outputs.cache-primary-key }}${{ steps.rust-warm.outcome != 'success' && format('-partial-{0}', github.run_id) || '' }}
       # The Kubernetes deploy test deploys to a kind cluster of its own.
       - name: Start a kind cluster
         if: matrix.id == 'ml'

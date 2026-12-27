@@ -659,5 +659,22 @@ class HelmChartTest(unittest.TestCase):
         self.assertIn('/api/status', run)
 
 
+class RustBlocksCacheTest(unittest.TestCase):
+    def test_a_build_that_stopped_halfway_is_not_saved_as_the_complete_one(self):
+        # Under the full key, the runs after it restored it as an exact hit, compiled what
+        # was missing (DuckDB) every time and never saved it.
+        import yaml
+
+        workflow = yaml.safe_load(
+            (REPO_ROOT / '.github/workflows/build_and_test.yml').read_text(encoding='utf-8'))
+        steps = [step for job in workflow['jobs'].values() for step in job.get('steps') or []]
+        save = [s for s in steps if s.get('name') == "Save the Rust blocks' build directory"
+                and 'cache/save' in s.get('uses', '') and '!cancelled()' in str(s.get('if'))]
+        self.assertEqual(len(save), 1)
+        self.assertIn("steps.rust-warm.outcome != 'success' && format('-partial-{0}'",
+                      save[0]['with']['key'])
+        self.assertEqual(len([s for s in steps if s.get('id') == 'rust-warm']), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

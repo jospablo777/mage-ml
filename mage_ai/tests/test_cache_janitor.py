@@ -40,6 +40,12 @@ class CacheJanitorTest(unittest.TestCase):
         self.assertNotEqual(janitor.family(CACHES[2]), janitor.family(CACHES[7]))
         self.assertNotEqual(janitor.family(CACHES[0]), janitor.family(CACHES[2]))
 
+    def test_a_partial_build_is_of_the_family_it_continues(self):
+        # On its own it was the newest of its family, and never deleted.
+        partial = cache(9, CACHES[2].key + '-partial-52151017810', 60)
+        self.assertEqual(janitor.family(partial), janitor.family(CACHES[2]))
+        self.assertIn(partial, janitor.superseded([*CACHES, partial], NOW))
+
     def test_superseded_entries_go_and_the_newest_of_each_family_stays(self):
         gone = janitor.superseded(CACHES, NOW)
         self.assertEqual(sorted(c.id for c in gone), [2, 4, 5])
