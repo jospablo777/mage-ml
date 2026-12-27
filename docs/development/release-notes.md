@@ -1,6 +1,6 @@
 # Release notes
 
-## MageML 0.9.10 (2026-12-28)
+## MageML 0.9.10 (2026-12-27)
 
 Fixes from building a Polars, Rust and DuckDB pipeline over 35 million rows on 0.9.9: 31
 findings (F-01 to F-31). No schema migration.
