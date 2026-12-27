@@ -241,7 +241,7 @@ A crate with the name of a module of the Polars prelude, such as `zip`, needs a 
 A block that uses a module of the `mage` crate that needs a feature (`mage::mysql`,
 `mage::storage`, `mage::duckdb` and the others below) turns that feature on itself, so a
 block made from a template builds as it is. The first build of a block with a new
-feature compiles its client, which takes a few minutes for DuckDB.
+feature compiles its client. DuckDB takes a few minutes on a laptop and over 20 on 4 cores.
 
 Blocks with different features build Polars and the clients again for each set. To build
 them once for every block, list the features in `MAGE_RUST_FEATURES`, such as
@@ -525,7 +525,7 @@ fn export_data(totals: DataFrame) -> Result<()> {
 
 The `mage::duckdb` module builds DuckDB into the block's program and moves frames in and
 out through Parquet, column by column with their types. Turn on the `duckdb` feature of
-the `mage` crate in `rust/Cargo.toml` (the first build compiles DuckDB, a few minutes):
+the `mage` crate in `rust/Cargo.toml` (the first build compiles DuckDB, as above):
 
 ```toml
 mage-block = { path = ".mage/sdk", features = ["postgres", "duckdb"] }
@@ -791,7 +791,7 @@ JSON.
 | --- | --- | --- |
 | `MAGE_RUST_THREADS` | every core | Threads for Polars and Rayon in a block |
 | `MAGE_RUST_TIMEOUT_SECONDS` | none | Stops a block that runs longer |
-| `MAGE_RUST_BUILD_TIMEOUT_SECONDS` | `1800` | Stops a build that takes longer |
+| `MAGE_RUST_BUILD_TIMEOUT_SECONDS` | `7200` | Stops a build that takes longer |
 | `MAGE_RUST_BINARY_CACHE_MB` | `5000` | Size of the cache of compiled blocks |
 | `MAGE_RUST_TARGET_DIR` | `~/.cache/mage/rust/target` | Where compiled code goes; shared by every project on the machine |
 | `MAGE_RUST_PROJECT_DIR` | `<project>/rust` | Another location for the workspace |

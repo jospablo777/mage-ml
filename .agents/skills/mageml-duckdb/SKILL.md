@@ -202,7 +202,7 @@ fn export_data(totals: DataFrame) -> Result<()> {
 ```
 
 `DuckDb::connect()?.load(sql)` returns a Polars frame. The `duckdb` feature compiles DuckDB
-into the block (minutes, once; `mageml-rust-environment`).
+into the block (once: minutes on a laptop, over 20 on 4 cores; `mageml-rust-environment`).
 
 ## Other places DuckDB appears
 

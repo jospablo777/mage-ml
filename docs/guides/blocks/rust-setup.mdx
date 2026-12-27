@@ -183,7 +183,7 @@ project reuses the compiled Polars:
 | --- | --- | --- |
 | `MAGE_RUST_TARGET_DIR` | `~/.cache/mage/rust/target` | Where compiled code goes |
 | `MAGE_RUST_BINARY_CACHE_MB` | `5000` | Size of the cache of compiled blocks |
-| `MAGE_RUST_BUILD_TIMEOUT_SECONDS` | `1800` | Stops a build that takes longer |
+| `MAGE_RUST_BUILD_TIMEOUT_SECONDS` | `7200` | Stops a build that takes longer |
 
 A first build takes about 1.3 GB. The directory grows as crates, Rust versions and projects
 change; check it with `du -sh ~/.cache/mage/rust/target`. Deleting it is safe: the next

@@ -13,7 +13,10 @@ findings (F-01 to F-31). No schema migration.
   kept, also in exported services (F-29).
 - **Rust blocks use DuckDB 2** (`duckdb` 1.20001 instead of the 1.5 series). They open files of
   DuckDB 1.x and 2.x and write files DuckDB 1.5 reads; `MAGE_DUCKDB_STORAGE_VERSION` sets
-  another storage version. The first build compiles DuckDB again (F-10).
+  another storage version. The first build compiles DuckDB again: a few minutes on a laptop,
+  over 20 on 4 cores. The limit of a build, `MAGE_RUST_BUILD_TIMEOUT_SECONDS`, is now two
+  hours instead of 30 minutes, reaching it is a clear error that is not retried, and a build
+  that prints nothing for a minute says what it still compiles (F-10).
 - The editor follows the system's light or dark mode until a theme is chosen (F-27).
 - `mage run` prints a line when a block starts and another when it ends (F-18).
 

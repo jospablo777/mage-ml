@@ -65,7 +65,7 @@ A heavy crate, or a crate at another version, goes in a named environment,
 | `MAGE_RUST_TARGET_DIR` | `~/.cache/mage/rust/target` | Compiled code, shared by every project on the machine |
 | `MAGE_RUST_FEATURES` | none | `mage` features on for every block (`postgres,storage`), so Polars builds once |
 | `MAGE_RUST_BINARY_CACHE_MB` | `5000` | Size of the cache of compiled blocks |
-| `MAGE_RUST_BUILD_TIMEOUT_SECONDS` | `1800` | Stops a longer build |
+| `MAGE_RUST_BUILD_TIMEOUT_SECONDS` | `7200` | Stops a longer build. DuckDB alone takes over 20 minutes on 4 cores |
 | `MAGE_RUST_THREADS` | every core | Threads for Polars and Rayon in a block |
 
 A first build takes about 1.3 GB. Deleting the target folder is safe; the next build

@@ -24,7 +24,10 @@ from mage_ai.data_preparation.models.block.rust import source as block_source
 from mage_ai.data_preparation.models.block.rust import workspace as ws
 from mage_ai.data_preparation.models.constants import BlockType
 
-BUILD_TIMEOUT_SECONDS = int(os.getenv('MAGE_RUST_BUILD_TIMEOUT_SECONDS') or 1800)
+# DuckDB alone takes over 20 minutes on 4 cores, and a build stopped in it starts it again.
+BUILD_TIMEOUT_SECONDS = int(os.getenv('MAGE_RUST_BUILD_TIMEOUT_SECONDS') or 7200)
+# A build that prints nothing for this long says which crates it still compiles.
+QUIET_SECONDS = 60
 # Cached binaries kept per block: the current one and the one before it.
 KEEP_PER_BLOCK = 2
 BINARY_CACHE_MB = int(os.getenv('MAGE_RUST_BINARY_CACHE_MB') or 5000)
@@ -325,6 +328,45 @@ def progress_line(line: str) -> Optional[str]:
     return text if text.startswith(PROGRESS) else None
 
 
+class Compiling:
+    """The crates cargo started and has not finished, oldest first, and since when."""
+
+    def __init__(self):
+        self.started: Dict[str, float] = {}
+
+    def start(self, shown: str) -> None:
+        """Reads a progress line, such as "Compiling libduckdb-sys v1.20001.0"."""
+        words = shown.split()
+        if words[0] == 'Compiling' and len(words) > 1:
+            self.started.setdefault(words[1], time.monotonic())
+
+    def finish(self, message: str) -> None:
+        """Reads one of cargo's JSON messages: a crate is done with its library or program,
+        not with its build script."""
+        if '"compiler-artifact"' not in message:
+            return
+        try:
+            item = json.loads(message)
+            kinds = item['target']['kind']
+            source, _, version = item['package_id'].partition('#')
+        except (ValueError, KeyError, TypeError):
+            return
+        if 'custom-build' in kinds:
+            return
+        # registry+https://...#name@1.2.3, or path+file:///folder/name#1.2.3
+        name = version.split('@')[0] if '@' in version else source.rsplit('/', 1)[-1]
+        self.started.pop(name, None)
+
+    def text(self) -> str:
+        now = time.monotonic()
+        return ', '.join(f'{name} ({duration(now - since)})'
+                         for name, since in list(self.started.items())[:3])
+
+
+def duration(seconds: float) -> str:
+    return f'{seconds / 60:.0f} min' if seconds >= 60 else f'{seconds:.0f} s'
+
+
 # What the linker and rustc say about a build file cut short (a crash, a power cut or a full
 # disk while cargo wrote it). cargo trusts the file's time stamp, so every later build that
 # links it fails the same way.
@@ -399,16 +441,24 @@ def _run_cargo_once(
     # waiting for, and cargo then blocks writing to the other pipe.
     stdout_parts: List[str] = []
     stderr_lines: List[str] = []
+    compiling = Compiling()
+    began = last_shown = time.monotonic()
 
     def read_stdout():
-        stdout_parts.append(process.stdout.read())
+        for line in process.stdout:
+            stdout_parts.append(line)
+            compiling.finish(line)
 
     def read_stderr():
+        nonlocal last_shown
         for line in process.stderr:
             stderr_lines.append(line)
-            shown = progress_line(line) if stream else None
+            shown = progress_line(line)
             if shown:
-                print(shown, flush=True)
+                compiling.start(shown)
+                last_shown = time.monotonic()
+                if stream:
+                    print(shown, flush=True)
 
     readers = [
         threading.Thread(target=read_stdout, daemon=True),
@@ -417,7 +467,27 @@ def _run_cargo_once(
     for reader in readers:
         reader.start()
     try:
-        process.wait(timeout=BUILD_TIMEOUT_SECONDS)
+        while True:
+            now = time.monotonic()
+            left = began + BUILD_TIMEOUT_SECONDS - now
+            if left <= 0:
+                raise RustBuildError(
+                    f'The Rust build was stopped after {duration(now - began)}, its time limit. '
+                    f'Still compiling: {compiling.text() or "nothing"}. The crates that '
+                    'finished are kept, so the next build goes on from there. To give it '
+                    'longer, set MAGE_RUST_BUILD_TIMEOUT_SECONDS.')
+            quiet = last_shown + QUIET_SECONDS - now
+            if quiet <= 0:
+                last_shown = now
+                if stream and compiling.started:
+                    print(f'Still compiling after {duration(now - began)}: {compiling.text()}',
+                          flush=True)
+                continue
+            try:
+                process.wait(timeout=min(left, quiet))
+                break
+            except subprocess.TimeoutExpired:
+                continue
     except BaseException:
         _kill(process)
         raise
