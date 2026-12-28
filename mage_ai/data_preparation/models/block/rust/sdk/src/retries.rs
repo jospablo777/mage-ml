@@ -41,7 +41,9 @@ pub fn stop_retrying(message: impl Into<String>) -> anyhow::Error {
 /// Whether the error, or one it was made from, is a [`StopRetrying`]: `.context("...")` on
 /// it keeps what it says.
 pub(crate) fn stops(error: &anyhow::Error) -> bool {
-    error.chain().any(|cause| cause.is::<StopRetrying>())
+    error
+        .chain()
+        .any(<dyn std::error::Error>::is::<StopRetrying>)
 }
 
 #[cfg(test)]
