@@ -26,6 +26,7 @@ spreads; it never hides a failure as an empty result.
 | Failure | Guard in MageML | Where |
 | --- | --- | --- |
 | A source is down or slow for a while | `retry_config` with backoff; client retries on 429 and 5xx | `mageml-configure-pipeline`, `mageml-apis` |
+| An error that stays (a file not published, a revoked key) | `never_retry` in `retry_config`, or `StopRetrying` in the block, so it fails at once | `mageml-configure-pipeline` |
 | A call never returns | A `timeout` on the block, and `timeout=` on every request | `mageml-configure-pipeline` |
 | A long block dies halfway | Checkpoints: `kwargs['checkpoint'].save(...)` and resume on the next attempt | `mageml-configure-pipeline` |
 | Data arrives empty or partial | A guard block or `@test` that compares volume with recent runs; a monitor | Below; `mageml-data-quality` |

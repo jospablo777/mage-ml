@@ -59,6 +59,7 @@ mage storage clean --area rust_builds --all         # also shared Rust dependenc
 | Setting | Where | Does |
 | --- | --- | --- |
 | `variables_retention_period: 30d` | Project `metadata.yaml` | The age `clean-cached-variables` removes by default |
+| `clean_after_success: true` | A pipeline's `metadata.yaml` | Removes a run's outputs when it completes. Not where other pipelines, reports or datasets read them |
 | `logging_config: {retention_period: 14d}` | Project `metadata.yaml` | What `clean-old-logs` removes |
 | `MAGE_RUST_TARGET_MAX_GB` (30) | Environment | Rust build folder cap, applied after builds (0 for none) |
 | `MAGE_RUST_BINARY_CACHE_MB` (5000) | Environment | Cap on built Rust block programs |

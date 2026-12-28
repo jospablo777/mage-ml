@@ -135,6 +135,12 @@ uuid: etl_demo
   [compiled chains](/design/data-pipeline-management#compiled-chains-of-rust-and-r-blocks).
 </ParamField>
 
+<ParamField path="clean_after_success" type="boolean">
+  If true, a `mage run` or a triggered run of the pipeline removes the block outputs it stored
+  once every block completes. A run that fails keeps them. See
+  [remove outputs after each run](/guides/developer-ux/disk-use#remove-outputs-after-each-run).
+</ParamField>
+
 <ParamField path="environment" type="object">
   The pipeline's own Python environment. See
   [pipeline environments](/guides/pipelines/pipeline-environments).

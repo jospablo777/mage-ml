@@ -148,6 +148,36 @@ pub struct ErrorRecord {
     /// In a chain, the block that failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block_uuid: Option<String>,
+    /// Whether another attempt could end differently (see [`crate::StopRetrying`]).
+    pub retryable: bool,
+}
+
+impl ErrorRecord {
+    /// An Err the block returned.
+    pub fn returned(error: &anyhow::Error, block_uuid: Option<String>) -> ErrorRecord {
+        ErrorRecord {
+            kind: "error",
+            message: crate::runtime::describe(error),
+            location: None,
+            block_uuid,
+            retryable: !crate::retries::stops(error),
+        }
+    }
+
+    /// A panic, with where it happened when the panic hook saw it.
+    pub fn panicked(
+        message: String,
+        location: Option<String>,
+        block_uuid: Option<String>,
+    ) -> ErrorRecord {
+        ErrorRecord {
+            kind: "panic",
+            message,
+            location,
+            block_uuid,
+            retryable: true,
+        }
+    }
 }
 
 impl Job {

@@ -71,6 +71,30 @@ class BlockExecutorTest(BaseApiTestCase):
         self.pipeline1.delete()
         super().tearDown()
 
+    def test_the_attempts_a_block_needed_are_in_its_metrics_and_its_log(self):
+        # A block that completed on its third attempt left no trace of the others (F-50).
+        self.block_executor._execute_conditional = MagicMock(return_value=True)
+        self.block_executor._execute = MagicMock(
+            side_effect=[OSError('busy'), OSError('busy'), {'output': []}])
+        self.block_executor.execute_callback = MagicMock()
+        on_complete = MagicMock()
+        self.block_executor.execute(
+            global_vars={}, on_complete=on_complete, retry_config=dict(retries=2, delay=0))
+        retries = on_complete.call_args.kwargs['metrics']['retries']
+        self.assertEqual(retries['attempts'], 3)
+        self.assertIn(
+            'block_uuid needed 3 attempts: ', self.logger.warning.call_args.args[0])
+
+    def test_an_error_of_never_retry_ends_the_attempts(self):
+        self.block_executor._execute_conditional = MagicMock(return_value=True)
+        self.block_executor._execute = MagicMock(side_effect=FileNotFoundError('no file'))
+        self.block_executor.execute_callback = MagicMock()
+        with self.assertRaises(FileNotFoundError):
+            self.block_executor.execute(
+                global_vars={}, on_failure=MagicMock(),
+                retry_config=dict(retries=2, delay=0, never_retry=['OSError']))
+        self.assertEqual(self.block_executor._execute.call_count, 1)
+
     def test_execute(self):
         analyze_outputs = False
         callback_url = 'http://example.com/callback'

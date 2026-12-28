@@ -116,6 +116,8 @@ export interface PipelineRetryConfigType {
   delay?: number;
   exponential_backoff?: boolean;
   max_delay?: number;
+  // A list; one line of text while a settings page edits it (utils/retries).
+  never_retry?: (number | string)[] | string | null;
   retries?: number;
 }
 
@@ -143,6 +145,7 @@ export default interface PipelineType {
   block_fusion_default?: string;
   // false keeps the pipeline's Python workers apart in its runs (environments/merges.py).
   worker_merge?: boolean | null;
+  clean_after_success?: boolean;
   keep_block_outputs?: boolean;
   // When the pipeline last compiled; null when it has no Python, R or Rust blocks.
   last_compiled?: LastCompiledType;

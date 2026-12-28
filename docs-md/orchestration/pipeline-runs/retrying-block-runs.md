@@ -42,8 +42,9 @@ retry_config:
   exponential_backoff: true
 ```
 
-An error that another attempt can't fix isn't retried: Python or R code that doesn't parse, and
-Rust code that doesn't compile (a build that failed to download a crate is).
+Code that another attempt can't fix isn't retried: Python or R code that doesn't parse, and
+Rust code that doesn't compile (a build that failed to download a crate is). For the errors of
+your own data and sources, see [errors that are not retried](#errors-that-are-not-retried).
 
 In a [compiled chain](../../design/data-pipeline-management.md#compiled-chains-of-rust-and-r-blocks) of
 Rust or R blocks, the retries are those of the block that failed: the chain runs again as many
@@ -86,6 +87,72 @@ retry_config:
   ...
 ```
 The retry logs show in the same block run log page.
+
+### Errors that are not retried
+
+A server that is down for a minute is worth another attempt. A file that does not exist is not:
+with three retries and a delay of 30 seconds the block fails 90 seconds or more later, with the
+same error. There are two ways to say so.
+
+**In `retry_config`**, `never_retry` lists the errors that end the attempts at once:
+
+```yaml
+retry_config:
+  retries: 3
+  delay: 30
+  never_retry:
+  - FileNotFoundError   # the error's type, or a type it derives from
+  - 404                 # a word or a text in the error's message
+```
+
+- An entry is compared with the names of the error's type and of the types it derives from
+  (`OSError` matches a `FileNotFoundError`), and with the error's message, as whole words and
+  without regard to case: `404` matches `404 Client Error: Not Found` and not `row 1404`.
+- It works for Python blocks (also in a Python worker), SQL, R, where a type is a class of the
+  condition, and Rust, where only the message is compared.
+- It merges like the other keys: a block's list replaces the pipeline's, a blank one inherits
+  it, and `never_retry: []` on a block clears it.
+
+**In the block's code**, when only the code can tell:
+
+```python
+from mage_ai.retries import StopRetrying
+
+if response.status_code == 404:
+    raise StopRetrying(f'The file of {year} is not published yet')
+response.raise_for_status()  # any other error is retried
+```
+
+```r
+if (resp_status(response) == 404) {
+  stop_retrying("The file of ", year, " is not published yet")
+}
+```
+
+```rust
+if response.status() == 404 {
+    return Err(stop_retrying(format!("The file of {year} is not published yet")));
+}
+```
+
+An exception class of your own does the same with an attribute `retryable = False`.
+
+MageML does not decide it from the HTTP status, because waiting for a file to be published is a
+common reason to retry a 404.
+
+Both work in `mage run`, triggered runs and [exported services](../../production/pipeline-services.md).
+
+### See what the retries cost
+
+A block that completes after more than one attempt says so. `mage run` prints it with the times
+of the run, and the block's log in a triggered run has the same line:
+
+```
+load_census needed 3 attempts: 12.0 s in failed ones and 90.0 s waiting between them.
+```
+
+`mage runs show <project> <run_id>` shows it for past runs, and with `--json` in the block's
+`retries` (`attempts`, `failed_seconds`, `waited_seconds`).
 
 ## Resume a long block with checkpoints
 

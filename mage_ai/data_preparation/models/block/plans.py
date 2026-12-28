@@ -22,6 +22,7 @@ what the blocks after it read.
 """
 import contextvars
 import os
+import time
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, List, Optional
 
@@ -305,12 +306,21 @@ def run(plan: Plan, block, execution_partition: Optional[str] = None):
     retries of every block but the last one were ignored, and the last one's read the plan
     from storage and ran the chain as two programs with the whole table between them (F-13).
     """
+    from mage_ai.data_preparation.shared.retry import add_retry
     from mage_ai.shared import stopping
-    from mage_ai.shared.retry import retry_wait, retryable
+    from mage_ai.shared.retry import (
+        never_retry_match,
+        not_retried_text,
+        retry_wait,
+        retryable,
+    )
 
     last = plan.steps[-1]['block_uuid']
     failures: Dict[str, int] = {}
+    # What the attempts that failed took, by the block that failed, for the run's summary.
+    block.chain_retries = {}
     while True:
+        started = time.monotonic()
         try:
             run_ = _run_once(plan, block, execution_partition)
             break
@@ -322,12 +332,18 @@ def run(plan: Plan, block, execution_partition: Optional[str] = None):
             failures[uuid] = failures.get(uuid, 0) + 1
             again = failures[uuid] <= config.retries and retryable(error) \
                 and not stopping.requested()
+            matched = never_retry_match(error, config.never_retry) if again else None
+            if matched is not None:
+                print(f'[WARNING] {not_retried_text(matched)}')
+                again = False
             if again:
                 wait = retry_wait(
                     failures[uuid], config.delay, config.max_delay, config.exponential_backoff)
                 print(f'[WARNING] Block {uuid} failed in the compiled chain (attempt '
                       f'{failures[uuid]} of {config.retries + 1}): {error}. Running the chain '
                       f'again in {wait:g} s.')
+                block.chain_retries[uuid] = add_retry(
+                    block.chain_retries.get(uuid), time.monotonic() - started, wait)
                 again = stopping.pause(wait)
             if not again:
                 failure = _reported(error, plan.steps)
@@ -400,7 +416,8 @@ def _run_once(plan: Plan, block, execution_partition: Optional[str] = None):
                 tables_as_files=table_files.wanted(block),
             )
         except rust.RustChainError as error:
-            raise ChainFailure(str(error), error.block_uuid, error.retryable) from error
+            raise ChainFailure(str(error), error.block_uuid, error.retryable,
+                               error) from error
         return run_
     from mage_ai.data_preparation.models.block.r import execution
 
@@ -416,17 +433,22 @@ def _run_once(plan: Plan, block, execution_partition: Optional[str] = None):
             environment=block_environments.selection(block, 'r'),
         )
     except execution.RChainError as error:
-        raise ChainFailure(str(error), error.block_uuid, error.retryable) from error
+        raise ChainFailure(str(error), error.block_uuid, error.retryable,
+                               error) from error
     return run_
 
 
 class ChainFailure(Exception):
     """A block of a compiled chain failed; block_uuid names it."""
 
-    def __init__(self, message: str, block_uuid: Optional[str], retryable: bool = True):
+    def __init__(self, message: str, block_uuid: Optional[str], retryable: bool = True,
+                 cause: Optional[Exception] = None):
         super().__init__(message)
         self.block_uuid = block_uuid
         self.retryable = retryable
+        # What never_retry reads (shared/retry.py): the R or Rust block's own error.
+        self.error_message = getattr(cause, 'error_message', None)
+        self.error_types = getattr(cause, 'error_types', None) or []
 
 
 def _chain_failure(block_uuid: Optional[str], message: str, steps: List[Dict]) -> ChainFailure:

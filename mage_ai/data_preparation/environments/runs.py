@@ -248,9 +248,14 @@ def run_block(
             details = error.get('details') or ''
             message = error.get('message') or 'The block failed.'
             hint = _missing_module_hint(environment, message, details)
-            raise PipelineEnvironmentError(
+            failure = PipelineEnvironmentError(
                 message + (f' {hint}' if hint else '') + (f'\n\n{details}' if details else '')
             )
+            # What decides a retry: the block's own error, not this one (shared/retry.py).
+            failure.error_message = error.get('error_message') or message
+            failure.error_types = error.get('types') or []
+            failure.retryable = error.get('retryable', True)
+            raise failure
         from mage_ai.shared import declared_datasets
 
         declared_datasets.add(result.get('datasets'))

@@ -164,6 +164,9 @@ retry_config:
   above it is kept.
 - `exponential_backoff`: whether to double the delay between retry attempts
   (default `true`).
+- `never_retry`: a list of error types (`FileNotFoundError`) and texts in the message (`404`)
+  that end the attempts at once. See
+  [errors that are not retried](../../orchestration/pipeline-runs/retrying-block-runs.md#errors-that-are-not-retried).
 
 **`env`** (object)
 

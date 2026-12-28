@@ -382,6 +382,31 @@ def test_a_worker_block_is_retried_and_completes(workers, tmp_path):
     assert output(pipeline, pipeline_run, 'load') == {'attempts': 2}
 
 
+@pytest.mark.parametrize('error, config', [
+    ("StopRetrying('not published yet')", {}),
+    ("FileNotFoundError('no such file')", {'never_retry': ['OSError']}),
+    ("RuntimeError('404 Client Error')", {'never_retry': [404]}),
+])
+def test_a_worker_block_is_not_retried_for_an_error_that_stays(workers, tmp_path, error, config):
+    from mage_ai.data_preparation.models.pipeline import Pipeline
+
+    marker = tmp_path / 'attempts'
+    pipeline = pipeline_of(workers, [('load', 'data_loader', 'pandas2', f'''
+        from mage_ai.retries import StopRetrying
+
+        @data_loader
+        def load(*args, **kwargs):
+            with open({str(marker)!r}, 'a') as file:
+                file.write('x')
+            raise {error}
+    ''')])
+    block = next(iter(pipeline.blocks_by_uuid.values()))
+    block.update(dict(retry_config=dict(retries=2, delay=0, **config)))
+    pipeline_run = run(Pipeline.get(pipeline.uuid, repo_path=workers))
+    assert statuses(pipeline_run)['load'] == 'failed'
+    assert marker.read_text() == 'x'
+
+
 def test_an_unprepared_or_missing_worker_fails_the_run_before_any_block(workers):
     from mage_ai.data_preparation import environments
 

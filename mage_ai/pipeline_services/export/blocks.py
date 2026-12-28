@@ -331,6 +331,9 @@ def _block_entry(pipeline, block, project: Path, repo_config, capture_: Capture,
         ),
         configuration=_json_safe(block.configuration or {}),
     )
+    if retry.never_retry:
+        # Only when set: an engine older than 0.2.14 refuses a key it does not know.
+        entry['retry']['never_retry'] = retry.never_retry
     if language in ('r', 'rust'):
         # The block's choice or its pipeline's, resolved: the engine reads only the block.
         key = f'{language}_environment'

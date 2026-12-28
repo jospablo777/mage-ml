@@ -133,6 +133,12 @@ pub(crate) fn rust_failure(
         .and_then(|e| e.get("block_uuid"))
         .and_then(Value::as_str)
         .map(str::to_string);
+    // The block returned a `StopRetrying` (the SDK's retries module).
+    let retryable = error
+        .as_ref()
+        .and_then(|e| e.get("retryable"))
+        .and_then(Value::as_bool)
+        != Some(false);
     let message = error.map_or_else(
         || format!("the block exited{}", crate::python::describe_exit(status)),
         |error| {
@@ -147,5 +153,9 @@ pub(crate) fn rust_failure(
             }
         },
     );
-    (BlockFailure::retryable(message), block)
+    let failure = BlockFailure {
+        retryable,
+        ..BlockFailure::retryable(message)
+    };
+    (failure, block)
 }

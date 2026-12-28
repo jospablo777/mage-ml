@@ -3,7 +3,11 @@ from contextlib import redirect_stdout
 from io import StringIO
 from unittest import TestCase
 
-from mage_ai.orchestration.run_progress import Progress, print_run_summary
+from mage_ai.orchestration.run_progress import (
+    Progress,
+    print_run_summary,
+    share_chain_retries,
+)
 
 
 def printed(function, *args, **kwargs):
@@ -38,6 +42,22 @@ class SummaryTest(TestCase):
     def test_a_run_that_worked_says_so(self):
         text = printed(print_run_summary, [dict(block='load', seconds=1, tests=counts(2))], True)
         self.assertIn('2 tests in 1 blocks, all passed.', text)
+
+    def test_a_block_that_needed_more_attempts_has_a_line(self):
+        # It showed 0.31 s after 3 s of waits, and nothing else (F-50).
+        rows = [
+            dict(block='api', seconds=0.31, tests=None,
+                 retries=dict(attempts=3, failed_seconds=12.04, waited_seconds=90.0)),
+            dict(block='shape', seconds=0.0, tests=None),
+            dict(block='export', seconds=1.0, tests=None, chain_retries=dict(
+                shape=dict(attempts=2, failed_seconds=1.0, waited_seconds=5.0))),
+        ]
+        share_chain_retries(rows)
+        text = printed(print_run_summary, rows, True)
+        self.assertIn('api needed 3 attempts: 12.0 s in failed ones and 90.0 s waiting between '
+                      'them.\n', text)
+        self.assertIn('shape needed 2 attempts: 1.0 s in', text)
+        self.assertNotIn('export needed', text)
 
     def test_a_compiled_chain_is_one_group_with_the_time_of_each_function(self):
         # The whole chain was charged to its last block (F-22).

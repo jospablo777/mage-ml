@@ -57,6 +57,7 @@ pub mod progress;
 pub mod protocol;
 #[cfg(feature = "redis")]
 pub mod redis;
+pub mod retries;
 pub mod runtime;
 #[cfg(feature = "storage")]
 pub mod storage;
@@ -66,6 +67,7 @@ pub use context::{BlockContext, Vars};
 /// The Polars version the SDK uses; add features in the project's Cargo.toml.
 pub use polars;
 pub use progress::progress;
+pub use retries::{StopRetrying, stop_retrying};
 pub use runtime::{
     ChainBlock, ChainEntries, JOB_DONE, chain_block, main, run_chain, run_job, serve_jobs, test,
 };
@@ -75,6 +77,7 @@ pub use stream::{
 
 pub mod prelude {
     pub use crate::context::{BlockContext, Vars};
+    pub use crate::retries::{StopRetrying, stop_retrying};
     pub use crate::stream::{Broadcast, State, Timers};
     pub use anyhow::{Context as _, Result, anyhow, bail, ensure};
     pub use polars::prelude::*;

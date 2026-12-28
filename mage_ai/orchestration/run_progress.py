@@ -87,6 +87,26 @@ def _status_text(row: Dict) -> str:
     return text
 
 
+def share_chain_retries(rows: List[Dict]) -> None:
+    """Gives each block of a compiled chain the retries that its own failures caused."""
+    by_name = {row['block']: row for row in rows}
+    for last in rows:
+        for name, retries in (last.get('chain_retries') or {}).items():
+            if name in by_name:
+                by_name[name]['retries'] = retries
+
+
+def retry_lines(rows: List[Dict]) -> List[str]:
+    """
+    A line for each block that needed more than one attempt. A block's seconds are those of
+    its last attempt, so a run that waited 200 s for an API looked like one that waited
+    none (F-50).
+    """
+    from mage_ai.data_preparation.shared.retry import retries_text
+
+    return [retries_text(row['block'], row['retries']) for row in rows if row.get('retries')]
+
+
 def _with_chain_tests(rows: List[Dict]) -> None:
     """Gives each block of a compiled chain the tests it ran inside the program."""
     by_name = {row['block']: row for row in rows}
@@ -157,6 +177,7 @@ def print_run_summary(rows: List[Dict], run_tests: bool, blocks: Optional[int] =
         lines.append(f'{text}.')
     elif ran:
         lines.append(f'{ran} tests in {len(rows)} blocks, {outcome}.')
+    lines += retry_lines(rows)
     if defined > ran and not run_tests:
         lines.append(f'{defined - ran} block tests were not run: run with --test to run them.')
     print('\n'.join(lines))

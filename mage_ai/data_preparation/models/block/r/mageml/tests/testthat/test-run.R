@@ -94,6 +94,31 @@ test_that("errors are written with the block's calls and lines", {
   expect_false(file.exists(file.path(job_dir, "output")))
 })
 
+test_that("a failed block writes the classes of its error", {
+  classes <- function(code) {
+    job_dir <- local_job(code, block_type = "data_loader")
+    expect_false(run_block(job_dir, quit_on_error = FALSE))
+    readLines(file.path(job_dir, "error_class.txt"))
+  }
+
+  expect_in(
+    "mageml_stop_retrying",
+    classes("data_loader(function() stop_retrying(\"No file of \", 2031))")
+  )
+  expect_equal(
+    classes("data_loader(function() stop(\"busy\"))"),
+    c("simpleError", "error", "condition")
+  )
+})
+
+test_that("stop_retrying() raises its message", {
+  expect_error(
+    stop_retrying("No file of ", 2031),
+    "^No file of 2031$",
+    class = "mageml_stop_retrying"
+  )
+})
+
 test_that("registering the wrong or a second function is an error", {
   wrong_type <- local_job("data_loader(function() 1)")
   second <- local_job(c(

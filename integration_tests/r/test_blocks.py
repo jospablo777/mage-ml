@@ -213,6 +213,24 @@ data_loader(function(...) {
     assert execute_r_code(BlockType.DATA_LOADER, code, **options).outputs[0] == 3
 
 
+def test_an_r_error_says_whether_another_attempt_could_fix_it():
+    def failure(statement):
+        code = f'data_loader(function(...) {{\n  {statement}\n}})'
+        with pytest.raises(RBlockError) as caught:
+            execute_r_code(BlockType.DATA_LOADER, code, block_uuid='census')
+        return caught.value
+
+    stopped = failure('stop_retrying("The file of ", 2031, " is not published yet")')
+    assert stopped.retryable is False
+    assert 'The file of 2031 is not published yet' in str(stopped)
+
+    # retry_config's never_retry can name the class of an R condition.
+    missing = failure('stop(errorCondition("Not Found", class = c("http_404", "http_error")))')
+    assert missing.retryable is True
+    assert missing.error_types == ['http_404', 'http_error']
+    assert missing.error_message == 'Not Found'
+
+
 def test_r_errors_name_the_block_lines():
     code = '''transformer(function(df_1) {
   validate(df_1)

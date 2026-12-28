@@ -158,6 +158,15 @@ class CaptureTest(ExportTestCase):
         self.assertFalse(any(name.startswith('google-') for name in captured.requirements))
         self.assertNotIn('scipy', captured.requirements)
 
+    def test_never_retry_is_in_the_manifest_only_when_it_is_set(self):
+        load, summary, _ = self.chain()
+        load.update(dict(retry_config=dict(retries=2, never_retry=['FileNotFoundError', 404])))
+        pipeline = export.capture(self.repo_path, [self.pipeline.uuid]).manifest['pipelines'][0]
+        retry = {block['uuid']: block['retry'] for block in pipeline['blocks']}
+        self.assertEqual(retry[load.uuid]['never_retry'], ['FileNotFoundError', '404'])
+        # An engine older than 0.2.14 refuses a key it does not know.
+        self.assertNotIn('never_retry', retry[summary.uuid])
+
     def test_declared_variable_types_go_in_the_manifest(self):
         # A service took any run variable; the engine checks them with these (I-1077).
         self.chain()

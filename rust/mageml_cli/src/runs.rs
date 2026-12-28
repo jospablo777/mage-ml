@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::args::Args;
 use crate::db::{self, Connection, parse_time, text_column};
@@ -40,6 +40,24 @@ pub struct Run {
     pub blocks: BTreeMap<String, i64>,
 }
 
+/// A block's attempts in one run (`add_retry` in `mage_ai/data_preparation/shared/retry.py`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Retries {
+    pub attempts: i64,
+    pub failed_seconds: f64,
+    pub waited_seconds: f64,
+}
+
+impl Retries {
+    /// The line about it, as `retries_text` in Python.
+    fn text(&self, block: &str) -> String {
+        format!(
+            "{block} needed {} attempts: {:.1} s in failed ones and {:.1} s waiting between them.",
+            self.attempts, self.failed_seconds, self.waited_seconds
+        )
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct BlockRun {
     pub id: i64,
@@ -51,6 +69,8 @@ pub struct BlockRun {
     pub attempt: i64,
     /// What a failed block raised, kept for runs of `mage run` (I-1055).
     pub error: Option<String>,
+    /// The attempts the block needed inside this run, by its `retry_config`.
+    pub retries: Option<Retries>,
     /// The earlier attempt that had finished the block's code before it ran again
     /// (`mage_ai/orchestration/repeats.py`).
     pub ran_again_after_attempt: Option<i64>,
@@ -369,6 +389,9 @@ fn block_runs(connection: &mut Connection, run_id: i64) -> Result<Vec<BlockRun>,
                 error: metrics
                     .as_ref()
                     .and_then(|m| m.get("error")?.as_str().map(str::to_string)),
+                retries: metrics
+                    .as_ref()
+                    .and_then(|m| Retries::deserialize(m.get("retries")?).ok()),
                 ran_again_after_attempt: metrics
                     .as_ref()
                     .and_then(|m| m.get("ran_again_after_attempt")?.as_i64()),
@@ -533,6 +556,9 @@ pub fn show_text(row: &Run, blocks: &[BlockRun]) -> String {
     out.push_str(&table(&headers, lines, 1));
     for block in blocks {
         let name = block.block.as_deref().unwrap_or_default();
+        if let Some(retries) = &block.retries {
+            let _ = writeln!(out, "\n{}", retries.text(name));
+        }
         if let Some(earlier) = block.ran_again_after_attempt {
             let _ = writeln!(
                 out,

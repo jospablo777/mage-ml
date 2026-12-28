@@ -696,7 +696,10 @@ language's templates by family.
 Everything the block prints with `println!` or `eprintln!` shows in the block's output as it
 runs. A failed test, an `Err` or a panic fails the block with the message and the line in
 your code. After a build, the block's output starts with how long it took, followed by
-the compiler's warnings. A block that doesn't compile isn't retried.
+the compiler's warnings. A block that doesn't compile isn't retried. For an error that another
+attempt would meet again, return `Err(stop_retrying("..."))`: the block
+[fails at once](/orchestration/pipeline-runs/retrying-block-runs#errors-that-are-not-retried),
+whatever its `retry_config` says.
 
 A long step can report its progress. In a terminal `mage run` draws a bar; a log gets a line
 for every 10 %:

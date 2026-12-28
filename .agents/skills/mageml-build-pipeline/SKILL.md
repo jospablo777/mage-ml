@@ -267,7 +267,9 @@ schedule it with `mageml-triggers`.
   To change it for one pipeline only, copy the file under a new uuid.
 - **Outputs are stored outside the project**: `mage config <project>` shows the folder
   (`variables_dir`, `~/.mage_data/<project>` by default). Downstream blocks and `--block-uuid`
-  runs read them from there.
+  runs read them from there. A run that keeps 1 GB or more says so; `clean_after_success: true`
+  in the pipeline's `metadata.yaml` removes the outputs of runs that complete
+  (`mageml-free-disk-space`).
 - **Block uuids are unique in a pipeline** and are the file names. Renaming a block means
   renaming its file and every `upstream_blocks` entry that names it.
 - **`mage run` runs on this machine.** It retries as `retry_config` says (`--no-retry` for

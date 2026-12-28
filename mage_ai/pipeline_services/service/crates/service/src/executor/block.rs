@@ -73,7 +73,8 @@ impl BlockTask {
                     }
                 },
                 Err(failure) => {
-                    let retryable = failure.retryable;
+                    let retryable =
+                        failure.may_retry(&self.block.retry, &self.log, &self.block.uuid);
                     last_error = self.failed_attempt(failure, started);
                     if !retryable || attempt == attempts || self.cancel.is_cancelled() {
                         break;
@@ -395,24 +396,9 @@ impl BlockTask {
                     .unwrap_or_default(),
             ));
         }
-        let error = reply.get("error").cloned().unwrap_or(Value::Null);
-        let phase = error.get("phase").and_then(Value::as_str).unwrap_or("run");
-        let message = error
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("the block failed");
-        let details = error
-            .get("details")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        // Code that does not load fails the same way on every attempt.
-        let retryable = phase != "load";
-        Err(BlockFailure {
-            message: message.to_string(),
-            details,
-            retryable,
-        })
+        Err(BlockFailure::from_worker(
+            reply.get("error").unwrap_or(&Value::Null),
+        ))
     }
 
     async fn run_rust(

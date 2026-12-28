@@ -5826,7 +5826,7 @@ dependencies = [
 
 [[package]]
 name = "mage-service"
-version = "0.2.13"
+version = "0.2.14"
 dependencies = [
  "arrow-array 60.2.0",
  "arrow-ipc 60.2.0",

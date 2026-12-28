@@ -4429,6 +4429,7 @@
       "items": {},
       "type": "array"
      },
+     "clean_after_success": {},
      "concurrency_config": {
       "properties": {},
       "type": "object"
@@ -4477,8 +4478,14 @@
      "keep_block_outputs": {},
      "last_compiled": {
       "properties": {
+       "finished_at": {
+        "type": "number"
+       },
        "state": {
         "type": "string"
+       },
+       "units": {
+        "type": "integer"
        },
        "up_to_date": {
         "type": "boolean"
@@ -4590,6 +4597,7 @@
      "block_fusion": {},
      "blocks": {},
      "cache_block_output_in_memory": {},
+     "clean_after_success": {},
      "concurrency_config": {},
      "created_at": {},
      "data_integration": {},

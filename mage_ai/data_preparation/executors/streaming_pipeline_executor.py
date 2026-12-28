@@ -123,6 +123,7 @@ class StreamingPipelineExecutor(PipelineExecutor):
                 delay=retry_config.delay,
                 max_delay=retry_config.max_delay,
                 exponential_backoff=retry_config.exponential_backoff,
+                never_retry=retry_config.never_retry,
                 logger=self.logger,
                 logging_tags=self.logging_tags,
                 retry_metadata=self.retry_metadata,

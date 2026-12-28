@@ -125,6 +125,12 @@ in one process. See [block fusion](../design/data-pipeline-management.md#block-f
 If true, every block of a compiled chain computes and stores its own output. See
 [compiled chains](../design/data-pipeline-management.md#compiled-chains-of-rust-and-r-blocks).
 
+**`clean_after_success`** (boolean)
+
+If true, a `mage run` or a triggered run of the pipeline removes the block outputs it stored
+once every block completes. A run that fails keeps them. See
+[remove outputs after each run](../guides/developer-ux/disk-use.md#remove-outputs-after-each-run).
+
 **`environment`** (object)
 
 The pipeline's own Python environment. See

@@ -3490,6 +3490,61 @@ fn a_retried_attempt_resumes_from_the_blocks_last_checkpoint() {
 }
 
 #[test]
+fn errors_that_another_attempt_cannot_fix_are_not_tried_again() {
+    let block = |uuid: &str, never_retry: Value| {
+        let mut retry = json!({"retries": 2, "delay_seconds": 0.1, "max_delay_seconds": 1.0,
+                               "exponential_backoff": false});
+        if !never_retry.is_null() {
+            retry["never_retry"] = never_retry;
+        }
+        json!({"uuid": uuid, "name": uuid, "max_concurrent_runs": 1,
+               "blocks": [{"uuid": uuid, "type": "data_loader", "language": "python",
+                           "file": format!("data_loaders/{uuid}.py"), "sha256": "0",
+                           "upstream": [], "retry": retry}]})
+    };
+    let mut service = Service::with_manifest(
+        &json!({
+            "schema_version": 1,
+            "service": {"name": "stops", "project": "proj",
+                        "exported_at": "2026-10-10T00:00:00Z", "mage_version": "test",
+                        "source_sha256": "abc"},
+            "pipelines": [
+                block("says_so", Value::Null),
+                block("by_type", json!(["OSError"])),
+                block("by_text", json!(["404"])),
+                block("other", json!(["500", "KeyError"])),
+            ]
+        }),
+        &[
+            (
+                "data_loaders/says_so.py",
+                "from mage_ai.retries import StopRetrying\n\n@data_loader\ndef load(*args, **kwargs):\n    raise StopRetrying('not published yet')\n",
+            ),
+            (
+                "data_loaders/by_type.py",
+                "@data_loader\ndef load(*args, **kwargs):\n    raise FileNotFoundError('no such file')\n",
+            ),
+            (
+                "data_loaders/by_text.py",
+                "@data_loader\ndef load(*args, **kwargs):\n    raise RuntimeError('404 Client Error')\n",
+            ),
+            (
+                "data_loaders/other.py",
+                "@data_loader\ndef load(*args, **kwargs):\n    raise RuntimeError('row 1500 is busy')\n",
+            ),
+        ],
+    );
+    service.start(&[]);
+
+    for (pipeline, attempts) in [("says_so", 1), ("by_type", 1), ("by_text", 1), ("other", 3)] {
+        let path = format!("/v1/pipelines/{pipeline}/runs?wait=60");
+        let (_, run) = service.post(&path, &json!({}));
+        assert_eq!(run["status"], "failed", "{run}");
+        assert_eq!(run["blocks"][0]["attempts"], attempts, "{pipeline}: {run}");
+    }
+}
+
+#[test]
 fn a_streams_batches_are_traced_with_their_transform_and_writes() {
     let (endpoint, spans) = collector();
     let mut service = Service::with_manifest(

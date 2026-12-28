@@ -400,6 +400,32 @@ fn transform(rows: DataFrame) -> Result<DataFrame> {
             execute_rust_chain(members, repo_path=self.rust_repo)
         self.assertIn('No ONNX model at models/m.onnx', plain(str(context.exception)))
 
+    def test_an_error_of_a_chain_says_whether_another_attempt_could_fix_it(self):
+        from mage_ai.data_preparation.models.block.rust import execute_rust_chain
+
+        code = '''
+use mage::prelude::*;
+
+fn load_data(vars: Vars) -> Result<DataFrame> {
+    if vars.get::<bool>("stop")? {
+        return Err(stop_retrying("The file of 2031 is not published yet"));
+    }
+    bail!("The server is busy")
+}
+'''
+        keep = 'use mage::prelude::*;\n\nfn transform(data: DataFrame) -> DataFrame { data }\n'
+        members = [
+            rust_build.ChainMember(code=code, block_type=BlockType.DATA_LOADER,
+                                   block_uuid='chain_census'),
+            rust_build.ChainMember(code=keep, block_type=BlockType.TRANSFORMER,
+                                   block_uuid='chain_keep'),
+        ]
+        for stop in (True, False):
+            with self.assertRaises(RustBlockError) as context:
+                execute_rust_chain(
+                    members, global_vars=dict(stop=stop), repo_path=self.rust_repo)
+            self.assertIs(context.exception.retryable, not stop, context.exception)
+
     def test_a_wrong_signature_is_explained(self):
         code = (
             'use mage::prelude::*;\n'
@@ -430,6 +456,25 @@ fn transform(rows: DataFrame) -> Result<DataFrame> {
         )
         printed = ''.join(call.args[0] for call in written.call_args_list)
         self.assertNotIn('panicked', printed)
+
+    def test_an_error_says_whether_another_attempt_could_fix_it(self):
+        code = '''
+use mage::prelude::*;
+
+pub fn load_data(vars: Vars) -> Result<DataFrame> {
+    if vars.get::<bool>("stop")? {
+        return Err(stop_retrying("The file of 2031 is not published yet")).context("Census");
+    }
+    bail!("The server is busy")
+}
+'''
+        for stop in (True, False):
+            with self.assertRaises(RustBlockError) as context:
+                execute_rust_code(
+                    BlockType.DATA_LOADER, code, global_vars=dict(stop=stop),
+                    repo_path=self.repo_path, block_uuid='census',
+                )
+            self.assertIs(context.exception.retryable, not stop, context.exception)
 
     def test_an_error_names_the_upstream_output_not_a_temporary_file(self):
         code = (

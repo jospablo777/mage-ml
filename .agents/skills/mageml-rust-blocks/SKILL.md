@@ -158,6 +158,8 @@ mage run <project> <pipeline>
   allowed ones.
 - **A variable read with `get` fails when missing**; use `get_or` with a default for optional
   ones, and pass required ones in the run (`--var day=2026-01-31`).
+- **An `Err` is retried as `retry_config` says; `Err(stop_retrying("..."))` is not.** Use the
+  second for an error that another attempt would meet again.
 - **Builds share `~/.cache/mage/rust/target`.** Blocks with different `mage` features build
   Polars again per feature set; list common ones in `MAGE_RUST_FEATURES` to build once.
 - **Exported services compile Rust blocks into the image**; the machine that runs the service

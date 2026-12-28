@@ -127,6 +127,8 @@ block waited, queued and ran.
   MageML may be there twice. A retry you asked for is not reported.
 - **Fix the first failed block.** Downstream blocks marked `upstream_failed` never ran; their
   code is not the problem.
+- **A misspelled `--var` changes nothing.** `mage run` warns when the pipeline declares
+  variables and has none of that name, and suggests the closest one; read the first lines.
 - **`--block-uuid` uses the stored upstream outputs** of the last run. If an upstream block
   changed since, run the pipeline instead.
 - **`mage runs retry` and `mage triggers run` need the server running** (`mage start`): its

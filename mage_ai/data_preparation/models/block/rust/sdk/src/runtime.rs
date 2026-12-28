@@ -196,6 +196,9 @@ pub fn test<S, F: TestFn<S> + 'static>(name: &'static str, function: F) -> Test 
     }
 }
 
+/// The message of a panic the hook did not see.
+const PANICKED: &str = "The block panicked";
+
 pub(crate) static PANIC: Mutex<Option<ErrorRecord>> = Mutex::new(None);
 
 pub(crate) fn install_panic_hook() {
@@ -225,12 +228,7 @@ pub(crate) fn install_panic_hook() {
         if let Ok(mut slot) = PANIC.lock()
             && slot.is_none()
         {
-            *slot = Some(ErrorRecord {
-                kind: "panic",
-                message,
-                location,
-                block_uuid: current_block(),
-            });
+            *slot = Some(ErrorRecord::panicked(message, location, current_block()));
         }
     }));
 }
@@ -455,22 +453,12 @@ pub fn main<Args, F: BlockFn<Args>>(block: F, tests: Vec<Test>) -> ! {
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| run_job(block, tests, &job_dir)));
     let record = match outcome {
         Ok(Ok(())) => std::process::exit(0),
-        Ok(Err(error)) => ErrorRecord {
-            kind: "error",
-            message: describe(&error),
-            location: None,
-            block_uuid: None,
-        },
+        Ok(Err(error)) => ErrorRecord::returned(&error, None),
         Err(_) => PANIC
             .lock()
             .ok()
             .and_then(|mut slot| slot.take())
-            .unwrap_or(ErrorRecord {
-                kind: "panic",
-                message: "The block panicked".to_string(),
-                location: None,
-                block_uuid: None,
-            }),
+            .unwrap_or_else(|| ErrorRecord::panicked(PANICKED.to_string(), None, None)),
     };
     if let Err(error) = write_json_atomic(&job_dir.join(ERROR_FILE), &record) {
         eprintln!("Could not report the error to Mage: {error}");
@@ -534,22 +522,12 @@ pub fn run_chain(entries: ChainEntries) -> ! {
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| run_chain_job(&entries, &job_dir)));
     let record = match outcome {
         Ok(Ok(())) => std::process::exit(0),
-        Ok(Err(error)) => ErrorRecord {
-            kind: "error",
-            message: describe(&error),
-            location: None,
-            block_uuid: current_block(),
-        },
+        Ok(Err(error)) => ErrorRecord::returned(&error, current_block()),
         Err(_) => PANIC
             .lock()
             .ok()
             .and_then(|mut slot| slot.take())
-            .unwrap_or(ErrorRecord {
-                kind: "panic",
-                message: "The block panicked".to_string(),
-                location: None,
-                block_uuid: current_block(),
-            }),
+            .unwrap_or_else(|| ErrorRecord::panicked(PANICKED.to_string(), None, current_block())),
     };
     if let Err(error) = write_json_atomic(&job_dir.join(ERROR_FILE), &record) {
         eprintln!("Could not report the error to Mage: {error}");
@@ -797,22 +775,18 @@ pub fn serve_jobs(entries: ChainEntries) -> ! {
         let panicked = outcome.is_err();
         let record = match outcome {
             Ok(Ok(())) => None,
-            Ok(Err(error)) => Some(ErrorRecord {
-                kind: "error",
-                message: describe(&error),
-                location: None,
-                block_uuid: if chained { current_block() } else { None },
-            }),
+            Ok(Err(error)) => Some(ErrorRecord::returned(
+                &error,
+                if chained { current_block() } else { None },
+            )),
             Err(_) => Some(
                 PANIC
                     .lock()
                     .ok()
                     .and_then(|mut slot| slot.take())
-                    .unwrap_or(ErrorRecord {
-                        kind: "panic",
-                        message: "The block panicked".to_string(),
-                        location: None,
-                        block_uuid: if chained { current_block() } else { None },
+                    .unwrap_or_else(|| {
+                        let block = if chained { current_block() } else { None };
+                        ErrorRecord::panicked(PANICKED.to_string(), None, block)
                     }),
             ),
         };

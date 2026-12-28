@@ -62,6 +62,7 @@ import { getSelectedStreams } from '@utils/models/block';
 import { ignoreKeys, isEmptyObject } from '@utils/hash';
 import { blockFusionOn } from '@utils/models/fusion';
 import { isDataIntegrationBlock } from '@utils/models/block';
+import { neverRetryText, retryConfigToSave } from '@utils/retries';
 import { onSuccess } from '@api/utils/response';
 import { useError } from '@context/Error';
 
@@ -382,7 +383,9 @@ function BlockSettings({
         (typeof pipelineRetryConfig?.max_delay !== 'undefined' &&
           typeof blockRetryConfig?.max_delay === 'undefined') ||
         (typeof pipelineRetryConfig?.retries !== 'undefined' &&
-          typeof blockRetryConfig?.retries === 'undefined')),
+          typeof blockRetryConfig?.retries === 'undefined') ||
+        (typeof pipelineRetryConfig?.never_retry !== 'undefined' &&
+          typeof blockRetryConfig?.never_retry === 'undefined')),
     [blockRetryConfig, pipelineRetryConfig],
   );
 
@@ -906,6 +909,29 @@ function BlockSettings({
                 }
               />
             </Spacing>
+
+            <Spacing mt={PADDING_UNITS}>
+              <TextInput
+                label="Never retry (error types or texts, such as 404, FileNotFoundError)"
+                monospace
+                onChange={(e) =>
+                  setBlockAttributes((prev) => ({
+                    ...prev,
+                    retry_config: {
+                      ...prev?.retry_config,
+                      never_retry: e.target.value,
+                    },
+                  }))
+                }
+                primary
+                setContentOnMount
+                value={neverRetryText(
+                  typeof blockRetryConfig?.never_retry !== 'undefined'
+                    ? blockRetryConfig?.never_retry
+                    : pipelineRetryConfig?.never_retry,
+                )}
+              />
+            </Spacing>
           </Spacing>
         </Spacing>
 
@@ -1290,7 +1316,7 @@ function BlockSettings({
                 block: {
                   configuration: blockAttributes?.configuration,
                   executor_type: blockAttributes?.executor_type,
-                  retry_config: blockRetryConfig,
+                  retry_config: retryConfigToSave(blockRetryConfig),
                   timeout: blockAttributes?.timeout,
                 },
               })

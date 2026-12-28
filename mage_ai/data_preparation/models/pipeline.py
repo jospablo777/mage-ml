@@ -159,6 +159,7 @@ class Pipeline:
         # Store every block's output in production runs, for debugging: compiled chains of
         # Rust and R blocks then compute each block's output (block/plans.py).
         self.keep_block_outputs = False
+        self.clean_after_success = False
         # Its own Python packages for the Python blocks; see data_preparation/environments.py.
         self.environment = None
         # The environment variables of its blocks; see data_preparation/environment_variables.py.
@@ -1051,6 +1052,9 @@ class Pipeline:
         self.keep_block_outputs = flag(
             config.get('keep_block_outputs'), False,
             f'Pipeline {self.uuid} (metadata.yaml): keep_block_outputs')
+        self.clean_after_success = flag(
+            config.get('clean_after_success'), False,
+            f'Pipeline {self.uuid} (metadata.yaml): clean_after_success')
         self.environment = config.get('environment')
         self.env = config.get('env')
         self.cache_block_output_in_memory = config.get('cache_block_output_in_memory', False)
@@ -1255,6 +1259,8 @@ class Pipeline:
             base['worker_merge'] = False
         if self.keep_block_outputs:
             base['keep_block_outputs'] = True
+        if self.clean_after_success:
+            base['clean_after_success'] = True
         if self.environment:
             base['environment'] = self.environment
         if self.env:
@@ -1595,6 +1601,7 @@ class Pipeline:
             'env',
             'environment',
             'keep_block_outputs',
+            'clean_after_success',
             'concurrency_config',
             'partitions',
             'data_integration',

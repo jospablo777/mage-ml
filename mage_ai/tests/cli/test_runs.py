@@ -69,6 +69,9 @@ class RunsFixture(DBTestCase):
         failed_runs[0].update(metrics=dict(error=(
             'Traceback (most recent call last):\n  File "load.py", line 3, in load\n'
             "    raise KeyError('store')\nKeyError: 'store' ü")))
+        # What a block that needed more attempts keeps (F-50).
+        BlockRun.query.filter(BlockRun.pipeline_run_id == self.done.id).first().update(
+            metrics=dict(retries=dict(attempts=3, failed_seconds=1.25, waited_seconds=90.0)))
         # The run's logs: two blocks and the scheduler, one block log rotated.
         self.logs_root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.logs_root, True)
@@ -128,6 +131,8 @@ class RunsCliTest(RunsFixture):
                                     '--json').output)
         self.assertEqual([b['error'] is not None for b in shown['block_runs']],
                          [True] + [False] * (len(self.blocks) - 1))
+        done = self.cli('runs', 'show', self.repo_path, str(self.done.id)).output
+        self.assertIn(' needed 3 attempts: 1.2 s in failed ones and 90.0 s waiting', done)
         missing = self.cli('runs', 'show', self.repo_path, '999999')
         self.assertEqual(missing.exit_code, 4)
         self.assertEqual(self.cli('runs', 'list', self.repo_path, '--status', 'x').exit_code, 2)
@@ -201,6 +206,7 @@ class RunsCliTest(RunsFixture):
             ['runs', 'list', project, '--status', 'failed', '--limit', '1'],
             ['runs', 'list', project, '--trigger', str(self.schedule.id), '--json'],
             ['runs', 'show', project, str(self.done.id)],
+            ['runs', 'show', project, str(self.done.id), '--json'],
             ['runs', 'show', project, str(self.failed.id), '--json'],
             ['runs', 'show', project, str(self.failed.id)],
             ['runs', 'show', project, '999999'],

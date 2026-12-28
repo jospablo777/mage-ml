@@ -49,6 +49,39 @@ class BlockError(Exception):
         self.details = details
         # In a chain, the block that failed.
         self.block_uuid = block_uuid
+        cause = sys.exc_info()[1]
+        self.retryable, self.error_types = _retry_facts(cause)
+        # The message alone, when the one above has more (the calls of an R block).
+        self.error_message = getattr(cause, 'error_message', None)
+
+    def answer(self) -> Dict:
+        """The error as the worker's answer has it."""
+        answer = dict(phase=self.phase, message=str(self), details=self.details,
+                      block_uuid=self.block_uuid)
+        if self.error_types:
+            answer['types'] = self.error_types
+        if self.error_message:
+            answer['error_message'] = self.error_message
+        if not self.retryable:
+            answer['retryable'] = False
+        return answer
+
+
+def _retry_facts(cause: Optional[BaseException]) -> Tuple[bool, List[str]]:
+    """
+    What decides whether the block is tried again, from the exception a BlockError is raised
+    for: whether it says not to (mage_ai.retries.StopRetrying), and the names retry_config's
+    never_retry can use for it. As mage_ai.shared.retry does, which a worker's environment
+    may not be able to import.
+    """
+    if cause is None:
+        return True, []
+    names = list(getattr(cause, 'error_types', None) or [])
+    for kind in type(cause).__mro__:
+        if kind not in (object, BaseException, Exception, BlockError):
+            names += [kind.__name__, f'{kind.__module__}.{kind.__qualname__}']
+    stops = getattr(cause, 'retryable', True) is False or isinstance(cause, SyntaxError)
+    return not stops, names
 
 
 # The line a warm worker prints on stdout and stderr after a request that asks for it
@@ -2214,10 +2247,7 @@ def serve(requests=None, channel=None) -> None:
                 result = run_block(request)
             message = dict(type='result', id=request_id, ok=True, **result)
         except BlockError as error:
-            message = dict(type='result', id=request_id, ok=False, error=dict(
-                phase=error.phase, message=str(error), details=error.details,
-                block_uuid=error.block_uuid,
-            ))
+            message = dict(type='result', id=request_id, ok=False, error=error.answer())
         except BaseException as error:  # noqa: B036 - the service must get an answer
             message = dict(type='result', id=request_id, ok=False, error=dict(
                 phase='worker', message=f'{type(error).__name__}: {error}',

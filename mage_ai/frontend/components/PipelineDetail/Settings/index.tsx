@@ -44,6 +44,7 @@ import { get, set } from '@storage/localStorage';
 import { isEqual } from '@utils/hash';
 import { capitalize, isJsonString } from '@utils/string';
 import { BLOCK_FUSION_CHAINS, BLOCK_FUSION_OFF, blockFusionOn } from '@utils/models/fusion';
+import { neverRetryText, retryConfigToSave } from '@utils/retries';
 import { pushUnique } from '@utils/array';
 
 type PipelineSettingsProps = {
@@ -379,6 +380,24 @@ function PipelineSettings({
             onCheck: (valFunc: (val: boolean) => boolean) => setPipelineAttributes(prev => ({
               ...prev,
               keep_block_outputs: valFunc(!!prev?.keep_block_outputs),
+            })),
+          }}
+        />
+
+        <SetupSectionRow
+          description={(
+            <Text muted small>
+              Removes the outputs a run stored once every block completes; a failed run keeps
+              its own. It saves disk, and pipelines, reports and datasets that read this
+              pipeline&apos;s outputs find nothing.
+            </Text>
+          )}
+          title="Remove the outputs of runs that succeed"
+          toggleSwitch={{
+            checked: !!pipelineAttributes?.clean_after_success,
+            onCheck: (valFunc: (val: boolean) => boolean) => setPipelineAttributes(prev => ({
+              ...prev,
+              clean_after_success: valFunc(!!prev?.clean_after_success),
             })),
           }}
         />
@@ -856,6 +875,22 @@ function PipelineSettings({
               }))}
             />
           </FlexContainer>
+
+          <Spacing mt={PADDING_UNITS}>
+            <TextInput
+              label="Never retry (error types or texts, such as 404, FileNotFoundError)"
+              monospace
+              onChange={e => setPipelineAttributes(prev => ({
+                ...prev,
+                retry_config: {
+                  ...prev?.retry_config,
+                  never_retry: e.target.value,
+                },
+              }))}
+              setContentOnMount
+              value={neverRetryText(pipelineAttributes?.retry_config?.never_retry)}
+            />
+          </Spacing>
         </Spacing>
       </Spacing>
 
@@ -897,7 +932,7 @@ function PipelineSettings({
               environment: pipelineAttributes?.environment || null,
               executor_type: pipelineAttributes?.executor_type,
               name: pipelineAttributes?.name,
-              retry_config: pipelineAttributes?.retry_config,
+              retry_config: retryConfigToSave(pipelineAttributes?.retry_config),
               block_fusion: pipelineAttributes?.block_fusion || null,
               ...(pipelineAttributes && 'worker_merge' in pipelineAttributes
                 ? { worker_merge: pipelineAttributes.worker_merge } : {}),
@@ -914,6 +949,7 @@ function PipelineSettings({
                   },
                   uuid: block.uuid,
                 })),
+              clean_after_success: !!pipelineAttributes?.clean_after_success,
               keep_block_outputs: !!pipelineAttributes?.keep_block_outputs,
               run_pipeline_in_one_process: pipelineAttributes?.run_pipeline_in_one_process,
               settings: pipelineAttributes?.settings,

@@ -263,6 +263,43 @@ def _number(value, kind: str):
     raise ValueError('is not a number')
 
 
+# Variables a run may have without the pipeline declaring them: those of triggered runs, and
+# MageML's own.
+_RUN_VARIABLES = frozenset((
+    'context', 'ds', 'env', 'event', 'execution_date', 'execution_partition', 'hr',
+    'interval_end_datetime', 'interval_seconds', 'interval_start_datetime',
+    'interval_start_datetime_previous', 'pipeline_run_id', 'pipeline_uuid', 'run_id',
+))
+
+
+def unknown_variables(pipeline, variables: Optional[Dict]) -> List[str]:
+    """
+    A warning for each variable given to a run that its pipeline neither declares nor reads:
+    with CENSUS_YEARS for CENSUS_YEAR the run used the default and ended well (F-45). Only for
+    a pipeline that declares some, and not for a name in the code of its blocks: a block can
+    read a variable that nobody declared.
+    """
+    import difflib
+
+    declared = set(getattr(pipeline, 'variables', None) or {}) | set(types_of(pipeline))
+    unknown = [str(name) for name in variables or {} if name not in declared
+               and name not in _RUN_VARIABLES and not str(name).startswith('_')]
+    if not declared or not unknown:
+        return []
+    code = '\n'.join(block.content or '' for block in pipeline.blocks_by_uuid.values())
+    warnings = []
+    for name in unknown:
+        if re.search(rf'\b{re.escape(name)}\b', code):
+            continue
+        text = f'Pipeline {pipeline.uuid} has no variable {name}, and its blocks do not read it.'
+        by_folded = {known.casefold(): known for known in map(str, sorted(declared))}
+        close = difflib.get_close_matches(name.casefold(), by_folded, n=1)
+        text += f' Did you mean {by_folded[close[0]]}?' if close else \
+            f' Its variables: {", ".join(sorted(map(str, declared)))}.'
+        warnings.append(text)
+    return warnings
+
+
 def check(types: Dict[str, VariableType], variables: Dict, require: bool = True) -> Dict:
     """
     The typed values of the declared variables in variables (those it has); raises

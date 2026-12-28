@@ -13,6 +13,7 @@ class PipelinePresenter(BasePresenter):
     default_attributes = [
         'block_fusion',
         'blocks',
+        'clean_after_success',
         'keep_block_outputs',
         'cache_block_output_in_memory',
         'concurrency_config',

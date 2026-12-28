@@ -708,7 +708,7 @@ mage run [OPTIONS] PROJECT_PATH PIPELINE_UUID
 | `--skip-sensors, --no-skip-sensors` | specify if the sensors should be skipped. |
 | `--template-runtime-configuration` | runtime configuration of data integration block runs. |
 | `--max-parallel` | most stages that run at once (default: the pipeline's block_run_limit, else no limit). |
-| `--clean-after-success, --no-clean-after-success` | remove the outputs the run stored once it succeeds (a failed run keeps them for debugging). |
+| `--clean-after-success, --no-clean-after-success` | remove the outputs the run stored once it succeeds (a failed run keeps them for debugging); by default as clean_after_success in the pipeline's metadata.yaml says. |
 | `--var` | a runtime variable, key=value; repeat for more. Values that read as JSON keep their type (2, true, [1, 2]); others are text. Overrides --runtime-vars. |
 | `--record, --no-record` | record the run as a pipeline run of the "Command line" trigger when it ends, with its run record, for mage run-diff and mage reproduce. (default `True`) |
 | `--retry, --no-retry` | retry a failed block as its retry_config says, as triggered runs do; --no-retry runs each block once. (default `True`) |

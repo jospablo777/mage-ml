@@ -25,7 +25,13 @@ from mage_ai.data_preparation.models.constants import (
 )
 from mage_ai.orchestration.db import db_connection, patience
 from mage_ai.orchestration.db.models.schedules import BlockRun, PipelineRun
-from mage_ai.orchestration.run_progress import Progress, print_run_summary
+from mage_ai.orchestration.run_libraries import load_libraries
+from mage_ai.orchestration.run_progress import (
+    Progress,
+    print_run_summary,
+    retry_lines,
+    share_chain_retries,
+)
 from mage_ai.orchestration.trigger_rules import (
     Decision,
     block_trigger_rule,
@@ -34,7 +40,12 @@ from mage_ai.orchestration.trigger_rules import (
     has_trigger_rule,
 )
 from mage_ai.shared import stopping
-from mage_ai.shared.retry import retry_wait, retryable
+from mage_ai.shared.retry import (
+    never_retry_match,
+    not_retried_text,
+    retry_wait,
+    retryable,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -667,6 +678,7 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
     starts and the stage ends with RunStopped."""
     from mage_ai.data_preparation.models.block import plans
     from mage_ai.data_preparation.models.variables import table_files
+    from mage_ai.data_preparation.shared.retry import add_retry
     from mage_ai.orchestration import planning
     from mage_ai.orchestration.db import end_transaction
 
@@ -706,6 +718,7 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
         if summary is not None:
             summary.append(row)
         block.test_summary = block.chain_blocks = block.chain_tests = None
+        block.chain_retries = None
         end_transaction()
         statuses[uuid] = BlockRun.BlockRunStatus.RUNNING
         progress.start(uuid)
@@ -736,6 +749,7 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
                                        tests=getattr(block, 'test_summary', None),
                                        completed_at=datetime.now(timezone.utc),
                                        chain=block.chain_blocks,
+                                       chain_retries=block.chain_retries,
                                        chain_tests=block.chain_tests)
                     break
                 except Exception as failure:
@@ -743,10 +757,16 @@ def _run_stage_in_process(pipeline, stage: List[str], global_vars: Dict, run_tes
                     # attempt, so a flaky block failed here and passed in production.
                     if attempt == attempts or not retryable(failure) or stopping.requested():
                         raise
+                    matched = never_retry_match(failure, config.never_retry)
+                    if matched is not None:
+                        print(f'[WARNING] {not_retried_text(matched)}')
+                        raise
                     wait = retry_wait(
                         attempt, config.delay, config.max_delay, config.exponential_backoff)
                     print(f'[WARNING] Block {uuid} failed (attempt {attempt} of {attempts}): '
                           f'{type(failure).__name__}: {failure}. Trying again in {wait:g} s.')
+                    row['retries'] = add_retry(
+                        row.get('retries'), time.monotonic() - started, wait)
                     if not stopping.pause(wait):
                         raise
                     # A failed attempt may have changed its input in place: later attempts
@@ -871,6 +891,46 @@ def stage_limit(pipeline, max_parallel: Optional[int] = None) -> Optional[int]:
     return None
 
 
+def block_runs_here(pipeline, block) -> bool:
+    """Whether `mage run --block-uuid` runs the block in this process as a whole run does:
+    not a dynamic, data integration or replicated block, one of another executor, or one of
+    a pipeline with callbacks, which need the block executor."""
+    return pipeline.type == PipelineType.PYTHON and executable(block) \
+        and not getattr(pipeline, 'callbacks', None) \
+        and stage_problem(pipeline, block) in (None, RESOURCES_REASON)
+
+
+def execute_one_block(
+    pipeline,
+    block_uuid: str,
+    global_vars: Optional[Dict] = None,
+    execution_partition: Optional[str] = None,
+    retry: bool = True,
+) -> None:
+    """
+    `mage run --block-uuid`: the block from the stored outputs of the blocks before it, with
+    its tests, and the lines of a whole run. It printed the block executor's log records, as
+    JSON, with the block's own output inside them (F-46).
+    """
+    from mage_ai.data_preparation.variable_manager import outputs_in_use
+
+    block = pipeline.get_block(block_uuid)
+    summary: List[Dict] = []
+    # Their outputs are those stored, whichever run made them.
+    statuses = {uuid: BlockRun.BlockRunStatus.COMPLETED for uuid in block.upstream_block_uuids}
+    load_libraries(pipeline, [block])
+    with outputs_in_use(pipeline.variable_manager, pipeline.uuid), stopping.on_interrupt():
+        try:
+            _run_stage_in_process(
+                pipeline, [block_uuid], global_vars or {}, run_tests=True, update_status=False,
+                execution_partition=execution_partition, summary=summary, statuses=statuses,
+                retry=retry, progress=Progress(1),
+            )
+        finally:
+            for line in retry_lines(summary):
+                print(line)
+
+
 async def execute_in_stages(
     pipeline,
     global_vars: Optional[Dict] = None,
@@ -922,6 +982,8 @@ async def execute_in_stages(
     # An all_done block runs after a failed block, as in a scheduled run.
     keep_going = continues_after_failure(pipeline)
     progress = Progress(sum(map(len, pending)))
+    await asyncio.to_thread(
+        load_libraries, pipeline, [pipeline.get_block(u) for stage in pending for u in stage])
 
     def decision(stage: List[str]) -> Decision:
         """Whether the stage runs, waits, or ends as its first block's rule says."""
@@ -997,6 +1059,7 @@ async def execute_in_stages(
     # The second Ctrl+C ends the process here and now: the run is recorded as cancelled.
     with stopping.before_exit(lambda: record(stopped=True)):
         await run_stages()
+    share_chain_retries(summary)
     print_run_summary(summary, run_tests, blocks=progress.total)
     # Stopped when a Ctrl+C left something not run; one during the last block changed nothing.
     stopped = stopping.requested() and not failures and progress.started < progress.total

@@ -97,7 +97,7 @@ class CliRunsTest(DBTestCase):
         # Only the block's own frames, not MageML's.
         self.assertNotIn('mage_ai', errors['check'], errors['check'])
 
-    def flaky(self, retries):
+    def flaky(self, retries, **config):
         """A block that fails its first attempt and passes the next, retried as asked."""
         marker = Path(self.repo_path, f'{self.pipeline.uuid}_attempted')
         self.addCleanup(marker.unlink, missing_ok=True)
@@ -113,7 +113,7 @@ class CliRunsTest(DBTestCase):
                 return {{'value': 1}}
         ''')
         self.pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
-        self.pipeline.retry_config = dict(retries=retries, delay=0)
+        self.pipeline.retry_config = dict(retries=retries, delay=0, **config)
         self.pipeline.save()
         self.pipeline = Pipeline.get(self.pipeline.uuid, repo_path=self.repo_path)
 
@@ -121,7 +121,15 @@ class CliRunsTest(DBTestCase):
         # I-1098: mage run made one attempt while triggered runs retried.
         self.flaky(retries=1)
         self.assertIsNone(self.run_cli())
-        self.assertEqual(self.recorded().status, PipelineRun.PipelineRunStatus.COMPLETED)
+        run = self.recorded()
+        self.assertEqual(run.status, PipelineRun.PipelineRunStatus.COMPLETED)
+        # The run keeps that the block needed two attempts, for mage runs show (F-50).
+        self.assertEqual(run.block_runs[0].metrics['retries']['attempts'], 2)
+
+    def test_never_retry_ends_the_attempts(self):
+        self.flaky(retries=1, never_retry=['busy'])
+        self.assertIsInstance(self.run_cli(), ConnectionError)
+        self.assertEqual(self.recorded().status, PipelineRun.PipelineRunStatus.FAILED)
 
     def test_no_retry_runs_each_block_once(self):
         self.flaky(retries=1)

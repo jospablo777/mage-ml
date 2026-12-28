@@ -154,6 +154,26 @@ class ConformanceTest(unittest.TestCase):
         ''', 'data_loader')
         self.assertTrue(self.worker.send(self.request(fine))['ok'])
 
+    def test_a_failure_says_whether_to_try_it_again_and_the_types_of_its_error(self):
+        def failure(statement):
+            block = self.block('fails', f'''
+                from mage_ai.retries import StopRetrying
+
+                @data_loader
+                def load(*args, **kwargs):
+                    {statement}
+            ''', 'data_loader')
+            return self.worker.send(self.request(block))['error']
+
+        stopped = failure("raise StopRetrying('not published yet')")
+        self.assertIs(stopped['retryable'], False)
+        missing = failure("open('/nowhere/at/all')")
+        self.assertNotIn('retryable', missing)
+        self.assertIn('FileNotFoundError', missing['types'])
+        self.assertIn('OSError', missing['types'])
+        broken = failure('return 1 +')
+        self.assertEqual((broken['phase'], broken['retryable']), ('load', False))
+
     def test_a_chain_passes_values_in_memory_and_answers_the_last_outputs(self):
         # A returned list is several outputs; one value that holds a list is a dict here.
         start = self.block('start', '''

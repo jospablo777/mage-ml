@@ -3099,7 +3099,7 @@
     {
      "name": "--clean-after-success, --no-clean-after-success",
      "kind": "option",
-     "help": "remove the outputs the run stored once it succeeds (a failed run keeps them for debugging).",
+     "help": "remove the outputs the run stored once it succeeds (a failed run keeps them for debugging); by default as clean_after_success in the pipeline's metadata.yaml says.",
      "default": null,
      "required": false
     },

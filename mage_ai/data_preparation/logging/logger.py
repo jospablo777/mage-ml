@@ -1,4 +1,5 @@
 import logging
+import sys
 import traceback
 import uuid
 from typing import Dict
@@ -142,3 +143,28 @@ class BlockPrintLogger():
         self._print(logging.WARNING, message, args, **kwargs)
 
     warn = warning
+
+
+class TerminalLogger(BlockPrintLogger):
+    """
+    The logger of the block executor when a person runs one block (mage run --block-uuid)
+    that no stage can hold: the block's own output as it printed it, and the executor's
+    messages with their level. Its records were JSON, with the output inside them (F-46).
+    """
+
+    def __init__(self, block_uuid: str, level: int = logging.INFO):
+        super().__init__(block_uuid, level)
+        # The terminal, not sys.stdout: while the block runs, that is a stream that logs here.
+        self.terminal = sys.stdout
+        self.logging_tags = {}
+
+    def _print(self, level: int, message, args, error=None, **_tags) -> None:
+        if level < self.level:
+            return
+        text = str(_formatted(message, args))
+        if level > logging.INFO:
+            text = f'[{logging.getLevelName(level)}] {text}'
+        if error is not None and str(error) not in text:
+            # Its traceback is printed once, when the run fails.
+            text += f' ({type(error).__name__}: {error})'
+        print(text, file=self.terminal, flush=True)

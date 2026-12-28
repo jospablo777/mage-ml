@@ -133,8 +133,9 @@ RUN_RECORD_DEFAULT = typer.Option(
 
 
 RUN_CLEAN_AFTER_SUCCESS_DEFAULT = typer.Option(
-    False, help='remove the outputs the run stored once it succeeds (a failed run keeps them '
-    'for debugging).',
+    None, '--clean-after-success/--no-clean-after-success',
+    help='remove the outputs the run stored once it succeeds (a failed run keeps them for '
+    'debugging); by default as clean_after_success in the pipeline\'s metadata.yaml says.',
 )
 
 
@@ -319,7 +320,7 @@ def run(
     skip_sensors: bool = RUN_SKIP_SENSORS_DEFAULT,
     template_runtime_configuration: Union[str, None] = RUN_TEMPLATE_RUNTIME_CONFIGURATION_DEFAULT,
     max_parallel: Union[int, None] = RUN_MAX_PARALLEL_DEFAULT,
-    clean_after_success: bool = RUN_CLEAN_AFTER_SUCCESS_DEFAULT,
+    clean_after_success: Union[bool, None] = RUN_CLEAN_AFTER_SUCCESS_DEFAULT,
     var: Union[List[str], None] = RUN_VAR_DEFAULT,
     record: bool = RUN_RECORD_DEFAULT,
     retry: bool = RUN_RETRY_DEFAULT,
@@ -461,8 +462,14 @@ def run(
             raise typer.Exit(code=2)
 
         if pipeline_run_id is None:
-            from mage_ai.orchestration.run_variables import RunVariableError, check_run
+            from mage_ai.orchestration.run_variables import (
+                RunVariableError,
+                check_run,
+                unknown_variables,
+            )
 
+            for warning in unknown_variables(pipeline, runtime_variables):
+                typer.secho(f'[WARNING] {warning}', fg='yellow', err=True)
             try:
                 runtime_variables = check_run(pipeline, None, runtime_variables)
             except RunVariableError as error:
@@ -490,6 +497,18 @@ def run(
         # Blocks run in the project folder, as they do in triggered runs, the editor and R
         # and Rust blocks: a relative path such as data/orders.parquet is the project's, not
         # the folder mage run was started from (I-1061).
+        from mage_ai.data_preparation.logging.logger import TerminalLogger
+        from mage_ai.data_preparation.models.constants import ExecutorType
+        from mage_ai.orchestration.fusion import block_runs_here, execute_one_block
+
+        # Not a trigger's or another executor's, which has its block run and log records.
+        by_a_person = block_run_id is None and pipeline_run_id is None \
+            and callback_url is None and template_runtime_configuration is None
+        if by_a_person and block_uuid is not None and pipeline.get_block(block_uuid) is None:
+            typer.secho(
+                f'Pipeline {pipeline_uuid} has no block {block_uuid}. Its blocks: '
+                f'{", ".join(sorted(pipeline.blocks_by_uuid)) or "none"}.', fg='red', err=True)
+            raise typer.Exit(code=2)
         started_in = os.getcwd()
         os.chdir(project_path)
         try:
@@ -510,14 +529,25 @@ def run(
                     update_status=False,
                     retry=retry,
                 )
+            elif (
+                by_a_person and executor_type in (None, ExecutorType.LOCAL_PYTHON.value)
+                and block_runs_here(pipeline, pipeline.get_block(block_uuid))
+            ):
+                execute_one_block(
+                    pipeline, block_uuid, global_vars=global_vars,
+                    execution_partition=execution_partition, retry=retry,
+                )
             else:
-                ExecutorFactory.get_block_executor(
+                executor = ExecutorFactory.get_block_executor(
                     pipeline,
                     block_uuid,
                     block_run_id=block_run_id,
                     execution_partition=execution_partition,
                     executor_type=executor_type,
-                ).execute(
+                )
+                if by_a_person:
+                    executor.logger = TerminalLogger(block_uuid)
+                executor.execute(
                     analyze_outputs=False,
                     block_run_id=block_run_id,
                     callback_url=callback_url,
@@ -547,13 +577,37 @@ def run(
         finally:
             os.chdir(started_in)
         print('Pipeline run completed.')
-        if clean_after_success and block_uuid is None:
-            from mage_ai.data_preparation.variable_manager import VariableManager
+        if block_uuid is None:
+            _clean_or_report_outputs(pipeline, clean_after_success, execution_partition)
 
-            removed = VariableManager(variables_dir=pipeline.variables_dir).clean_run_outputs(
-                pipeline.uuid, list(pipeline.blocks_by_uuid), execution_partition,
-            )
-            print(f'Removed the outputs the run stored ({len(removed)} folders).')
+
+# A run whose outputs take less says nothing about them.
+LARGE_OUTPUTS_BYTES = 1_000_000_000
+
+
+def _clean_or_report_outputs(pipeline, clean: Union[bool, None],
+                             partition: Union[str, None]) -> None:
+    """Removes the outputs a run that succeeded stored, or says how much they take when it is
+    a lot: nothing did, and they are in a hidden folder of the home (F-48)."""
+    from mage_ai.data_preparation.variable_manager import VariableManager
+
+    manager = VariableManager(variables_dir=pipeline.variables_dir)
+    blocks = list(pipeline.blocks_by_uuid)
+    if clean is None and pipeline.clean_after_success is True:
+        clean = True
+    if clean:
+        removed = manager.clean_run_outputs(pipeline.uuid, blocks, partition)
+        print(f'Removed the outputs the run stored ({len(removed)} folders).')
+        return
+    if clean is False:
+        return
+    size = manager.run_outputs_size(pipeline.uuid, blocks, partition)
+    if size >= LARGE_OUTPUTS_BYTES:
+        typer.echo(
+            f'The outputs of this run take {size / 1e9:.1f} GB in '
+            f'{manager.pipeline_path(pipeline.uuid)}. To remove them when a run succeeds, use '
+            '--clean-after-success, or set clean_after_success: true in the pipeline\'s '
+            'metadata.yaml.')
 
 
 @app.command()

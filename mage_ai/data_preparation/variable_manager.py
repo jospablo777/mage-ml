@@ -389,20 +389,33 @@ class VariableManager:
                 pass
         return size, newest
 
+    def __run_output_paths(
+        self, pipeline_uuid: str, block_uuids: List[str], partition: Optional[str],
+    ) -> List[str]:
+        """Where one run stored its outputs: its partition's folder, or without a partition
+        the folders of the pipeline's blocks."""
+        variable_path = os.path.join(self.pipeline_path(pipeline_uuid), VARIABLE_DIR)
+        if partition:
+            return [os.path.join(variable_path, partition)]
+        return [os.path.join(variable_path, clean_name(uuid)) for uuid in block_uuids]
+
+    def run_outputs_size(
+        self, pipeline_uuid: str, block_uuids: List[str], partition: Optional[str] = None,
+    ) -> int:
+        """The bytes of the outputs one run stored; 0 in object storage, which it does not
+        list."""
+        paths = self.__run_output_paths(pipeline_uuid, block_uuids, partition)
+        return sum(self.__stats(path)[0] or 0 for path in paths)
+
     def clean_run_outputs(
         self, pipeline_uuid: str, block_uuids: List[str], partition: Optional[str] = None,
     ) -> List[str]:
         """
-        Removes the outputs one run stored: its partition's folder, or without a partition
-        the folders of the pipeline's blocks. For `mage run --clean-after-success`.
+        Removes the outputs one run stored, for `mage run --clean-after-success` and
+        pipelines with clean_after_success.
         """
-        variable_path = os.path.join(self.pipeline_path(pipeline_uuid), VARIABLE_DIR)
-        if partition:
-            paths = [os.path.join(variable_path, partition)]
-        else:
-            paths = [os.path.join(variable_path, clean_name(uuid)) for uuid in block_uuids]
         removed = []
-        for path in paths:
+        for path in self.__run_output_paths(pipeline_uuid, block_uuids, partition):
             if self.storage.path_exists(path):
                 self.storage.remove_dir(path)
                 removed.append(path)

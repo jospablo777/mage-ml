@@ -1,5 +1,35 @@
 # Release notes
 
+## MageML 0.9.12 (2026-12-28)
+
+Fixes from building a DuckDB pipeline over 34 million rows on 0.9.10: 6 findings (F-45 to F-50),
+about retries, disk and what `mage run` says. No schema migration.
+
+### New
+
+- `never_retry` in a `retry_config` lists the errors that end a block's attempts at once: error
+  types (`FileNotFoundError`) and words in the message (`404`). In a block's code,
+  `raise StopRetrying(...)` from `mage_ai.retries`, `stop_retrying()` in R and in Rust do the
+  same. In `mage run`, triggered runs, Python workers and exported services (F-47). See
+  [errors that are not retried](../orchestration/pipeline-runs/retrying-block-runs.md#errors-that-are-not-retried).
+- `clean_after_success: true` in a pipeline's `metadata.yaml` removes the outputs of each run
+  that completes, in `mage run` and in triggered runs. A `mage run` that leaves 1 GB or more
+  says how much and where (F-48).
+- A block that needed several attempts says how many, and the seconds spent in the failed ones
+  and in waits: at the end of `mage run`, in the block's log, and in `mage runs show` (F-50).
+
+### Fixes
+
+- `mage run --var` with a name the pipeline does not have ran with the default and said
+  nothing. It prints a warning with the closest name (F-45).
+- `mage run --block-uuid` printed its logs as JSON. It prints the lines of a whole run (F-46).
+  It also follows the block's `retry_config`, and `--no-retry` applies to it.
+- `mage run --block-uuid` with a block the pipeline does not have ended with a traceback. It
+  lists the pipeline's blocks and exits with code 2.
+- The first run after an installation counted the load of Polars, pandas or DuckDB in the time
+  of every block. They load before the first block starts, and the run says when that takes
+  more than a second (F-49).
+
 ## MageML 0.9.11 (2026-12-27)
 
 Fixes from building a feature store and a forecasting model on 0.9.9 and 0.9.10: 13 findings

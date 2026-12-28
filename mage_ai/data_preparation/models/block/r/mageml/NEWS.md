@@ -1,5 +1,8 @@
 # mageml (development version)
 
+* `stop_retrying()` fails a block without another attempt, for an error that a
+  retry cannot fix.
+
 * `s3_filesystem()`, `read_s3()` and `write_s3()` read an IBM Cloud Object
   Storage profile's `IBM_COS_ENDPOINT` and HMAC keys, so the profile Python
   blocks use for COS works in R blocks. A COS profile with only an IAM API key

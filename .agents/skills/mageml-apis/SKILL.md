@@ -199,6 +199,10 @@ and run the day twice: the outputs must match.
   body's shape before trusting it.
 - **Retrying inside the block and `retry_config` multiply**: 5 tries in the session times
   3 block retries is 15 calls for one failure. Keep one of them small.
+- **A 404 or a 401 is retried like any error.** When it will not go away, end the attempts:
+  `raise StopRetrying('...')` (`from mage_ai.retries import StopRetrying`), or `never_retry:
+  [404, 401]` in the block's `retry_config`. Keep the retries if you are waiting for a file to
+  be published.
 - **Tokens that expire**: fetch a new one per run (OAuth client credentials) instead of
   storing a short-lived token as a secret.
 - **Big answers**: stream them to the landing file (`stream=True`, `iter_content`) instead

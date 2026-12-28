@@ -82,6 +82,8 @@ def record(
             continue
         row = rows.get(block.uuid)
         metrics = {}
+        if row is not None and row.get('retries'):
+            metrics['retries'] = row['retries']
         if row is None:
             status = BlockRun.BlockRunStatus.UPSTREAM_FAILED if failed and not stopped \
                 else BlockRun.BlockRunStatus.CANCELLED

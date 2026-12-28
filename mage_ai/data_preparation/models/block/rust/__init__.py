@@ -204,6 +204,7 @@ def execute_rust_code(
             raise RustBlockError(
                 f'Rust block {block_uuid} failed: '
                 + (message or describe_exit(exit_code)),
+                retryable=error.get('retryable', True),
             )
         result = _read_json(os.path.join(job_dir, 'result.json'))
         if result is None:
@@ -234,8 +235,8 @@ def execute_rust_code(
 class RustChainError(RustBlockError):
     """A block of a Rust chain failed; block_uuid names it."""
 
-    def __init__(self, message: str, block_uuid: Optional[str]):
-        super().__init__(message)
+    def __init__(self, message: str, block_uuid: Optional[str], retryable: bool = True):
+        super().__init__(message, retryable=retryable)
         self.block_uuid = block_uuid
 
 
@@ -322,6 +323,7 @@ def execute_rust_chain(
                 f'Rust block {block} failed: '
                 + (message or describe_exit(exit_code)),
                 block,
+                retryable=error.get('retryable', True),
             )
         result = _read_json(os.path.join(job_dir, 'result.json'))
         if result is None:

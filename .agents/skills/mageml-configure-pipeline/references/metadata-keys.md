@@ -20,6 +20,7 @@ listed keeps its default when left out.
 | `environment` | A Python environment of the pipeline's own (see `mageml-python-environments`). |
 | `block_fusion` | `'off'` runs production runs block by block instead of fused chains (see `mageml-optimize-pipeline`). |
 | `keep_block_outputs` | `true` stores every block's output in a compiled chain, not only the chain's end. |
+| `clean_after_success` | `true` removes the outputs of a run that completes, in `mage run` and triggered runs; a failed run keeps them. Not for a pipeline whose outputs others read (after-run pipelines, reports, datasets, global data products). |
 | `run_pipeline_in_one_process` | `true` runs every block in one process or pod. |
 | `cache_block_output_in_memory` | `true` keeps outputs in memory during the run. |
 | `notification_config` | Messages on success or failure (see `mageml-monitor-and-alert`). |
@@ -48,12 +49,13 @@ retry_config:
   delay: 5                # seconds before the first retry
   max_delay: 60           # longest single wait; it does not reduce the retries
   exponential_backoff: true
+  never_retry: [FileNotFoundError, 404]   # error types, or words in the message, that fail at once
 ```
 
 On a block, it overrides the pipeline's; on the pipeline, it overrides the project's
 (`retry_config` in the project's `metadata.yaml`). In a compiled chain of Rust or R blocks, the
 chain runs again as the block that failed says. Code that doesn't parse or compile isn't
-retried.
+retried. A block's `never_retry` replaces the pipeline's list; `[]` clears it.
 
 ## Concurrency
 

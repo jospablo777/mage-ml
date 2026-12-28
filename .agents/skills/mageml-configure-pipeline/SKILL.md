@@ -45,7 +45,10 @@ blocks:
 - `retry_config` on a block overrides the pipeline's, which overrides the project's
   (`retry_config` in the project's `metadata.yaml`). `retries: 0` turns inherited retries off.
 - Retry what fails for a while (a network call, a lock); don't retry what fails the same way
-  every time (a bad query): it only delays the failure.
+  every time (a bad query, a missing file): it only delays the failure. Name those errors in
+  `never_retry: [FileNotFoundError, 404]` (types, or words in the message), or end the attempts
+  from the code: `raise StopRetrying('...')` (`from mage_ai.retries import StopRetrying`),
+  `stop_retrying("...")` in R, `return Err(stop_retrying("..."))` in Rust.
 - `timeout` stops a block that runs longer; a stuck call should time out on its own too.
 - A block that saves progress resumes on its next attempt instead of starting over:
   `kwargs['checkpoint'].save('page', page + 1)` and `.load('page', 0)` in Python,
@@ -131,4 +134,5 @@ mage run-timeline <project> <run_id>          # how long each block waited, queu
   project limits in the project's `metadata.yaml`.
 - **Notebook runs ignore resources**; only triggered runs wait for them.
 - **Retries multiply time**: 3 retries with exponential backoff from 5 s add 35 s before the
-  failure shows. Keep retries low on blocks that fail for good.
+  failure shows. Keep retries low on blocks that fail for good. After a run that needed them,
+  `mage run` and `mage runs show` print the attempts and the seconds lost.

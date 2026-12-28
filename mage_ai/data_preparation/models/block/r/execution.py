@@ -29,6 +29,8 @@ EXECUTABLE_BLOCK_TYPES = BLOCK_TYPES + (BlockType.CONDITIONAL,)
 
 
 # How R's error starts when the block's code does not parse: the file, line and column.
+# The class of the condition that mageml::stop_retrying() raises.
+STOP_CLASS = 'mageml_stop_retrying'
 _PARSE_ERROR = re.compile(r'^\S*block(?:_\d+)?\.R:\d+:\d+: ')
 
 
@@ -38,14 +40,24 @@ class RBlockError(Exception):
     parse fails the same way each time, so it is not tried again (F-15).
     """
 
-    def __init__(self, message: str, retryable: bool = True):
+    def __init__(self, message: str, retryable: bool = True,
+                 error_message: Optional[str] = None, error_types: Optional[List[str]] = None):
         super().__init__(message)
         self.retryable = retryable
+        self.error_message = error_message
+        self.error_types = error_types or []
 
 
-def _parses(job_dir: str) -> bool:
-    """Whether a failed job's code parsed."""
-    return _PARSE_ERROR.match(_read_text(os.path.join(job_dir, 'error.txt'))) is None
+def _retry_facts(job_dir: str) -> Dict:
+    """What decides whether a failed job is tried again: R's message, the classes of its
+    condition, and whether its code parsed and did not call mageml::stop_retrying()."""
+    message = _read_text(os.path.join(job_dir, 'error.txt'))
+    classes = _read_text(os.path.join(job_dir, 'error_class.txt')).split()
+    return dict(
+        retryable=_PARSE_ERROR.match(message) is None and STOP_CLASS not in classes,
+        error_message=message or None,
+        error_types=[name for name in classes if name not in ('error', 'condition')],
+    )
 
 
 @dataclass
@@ -75,8 +87,8 @@ def _write_json(job_dir: str, name: str, value: Any, private: bool = False) -> N
 class RChainError(RBlockError):
     """A block of an R chain failed; block_uuid names it."""
 
-    def __init__(self, message: str, block_uuid: Optional[str], retryable: bool = True):
-        super().__init__(message, retryable)
+    def __init__(self, message: str, block_uuid: Optional[str], **facts):
+        super().__init__(message, **facts)
         self.block_uuid = block_uuid
 
 
@@ -193,7 +205,7 @@ def execute_r_chain(
             block = _read_text(os.path.join(job_dir, 'error_block.txt')) or None
             raise RChainError(
                 _failure_text(job_dir, exit_code, block or steps[0]['block_uuid']), block,
-                retryable=_parses(job_dir),
+                **_retry_facts(job_dir),
             )
 
         def read_json(name, default):
@@ -265,7 +277,7 @@ def execute_r_code(
         exit_code = _run_job(config, libraries, job_dir, repo_path)
         if exit_code != 0:
             raise RBlockError(_failure_text(job_dir, exit_code, block_uuid),
-                              retryable=_parses(job_dir))
+                              **_retry_facts(job_dir))
 
         tests_path = os.path.join(job_dir, 'tests.json')
         tests = []

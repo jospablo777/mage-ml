@@ -392,6 +392,8 @@ export interface BlockRetryConfigType {
   delay?: number;
   exponential_backoff?: boolean;
   max_delay?: number;
+  // A list; one line of text while a settings page edits it (utils/retries).
+  never_retry?: (number | string)[] | string | null;
   retries?: number;
 }
 

@@ -297,7 +297,7 @@ run_chain <- function(job_dir, quit_on_error = TRUE) {
       TRUE
     },
     error = function(e) {
-      write_lines(conditionMessage(e), file.path(job_dir, "error.txt"))
+      write_error(e, job_dir)
       if (!is.null(current)) {
         write_lines(current, file.path(job_dir, "error_block.txt"))
       }
@@ -316,6 +316,13 @@ run_chain <- function(job_dir, quit_on_error = TRUE) {
       FALSE
     }
   )
+}
+
+# The error's message, and its classes, which `never_retry` in a block's
+# retry_config can name.
+write_error <- function(e, job_dir) {
+  write_lines(class(e), file.path(job_dir, "error_class.txt"))
+  write_lines(conditionMessage(e), file.path(job_dir, "error.txt"))
 }
 
 write_lines <- function(lines, path) {
@@ -364,7 +371,7 @@ run_block <- function(job_dir, quit_on_error = TRUE) {
       TRUE
     },
     error = function(e) {
-      write_lines(conditionMessage(e), file.path(job_dir, "error.txt"))
+      write_error(e, job_dir)
       labels <- if (is.null(calls)) {
         character(0)
       } else {

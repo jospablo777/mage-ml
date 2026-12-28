@@ -22,6 +22,7 @@ struct FailedAttempt {
     settings: mage_service_core::manifest::Retry,
     failed_times: u32,
     message: String,
+    retryable: bool,
 }
 
 pub(crate) struct ChainTask {
@@ -76,8 +77,8 @@ impl ChainTask {
                     return self.completed(records, &seconds, chain_started);
                 }
                 Err((block_failure, block)) => {
-                    let retryable = block_failure.retryable;
                     let retry = self.failed_attempt(block_failure, block.as_deref(), &mut failures);
+                    let retryable = retry.retryable;
                     failure = (retry.message, block);
                     if !retryable
                         || retry.failed_times > retry.settings.retries
@@ -280,6 +281,7 @@ impl ChainTask {
         let failed_times = failures.entry(failed.clone()).or_insert(0);
         *failed_times += 1;
         FailedAttempt {
+            retryable: failure.may_retry(&settings, &self.log, &failed),
             failed_times: *failed_times,
             block: failed,
             settings,
@@ -450,28 +452,12 @@ impl ChainTask {
                 .unwrap_or_default();
             return Ok((outputs, seconds));
         }
-        let error = reply.get("error").cloned().unwrap_or(Value::Null);
-        let phase = error.get("phase").and_then(Value::as_str).unwrap_or("run");
+        let error = reply.get("error").unwrap_or(&Value::Null);
         let block = error
             .get("block_uuid")
             .and_then(Value::as_str)
             .map(str::to_string);
-        Err((
-            BlockFailure {
-                message: error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("the block failed")
-                    .to_string(),
-                details: error
-                    .get("details")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
-                retryable: phase != "load",
-            },
-            block,
-        ))
+        Err((BlockFailure::from_worker(error), block))
     }
 
     async fn run_rust_chain(

@@ -148,6 +148,8 @@ mage run <project> <pipeline>
   and secrets whose names it finds written in the code; a name built at run time gets
   nothing.
 - **The file extension is lowercase `.r`.**
+- **`stop()` is retried as `retry_config` says; `stop_retrying("...")` is not.** Use the second
+  for an error that another attempt would meet again.
 - **The R library must match `rv.lock`.** After a pull, R blocks stop with "not synced with
   rv.lock" until `mage r sync` (`mageml-r-packages`).
 - **R's working directory is the project folder**; relative paths start there.

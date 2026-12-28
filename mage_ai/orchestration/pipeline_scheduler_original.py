@@ -457,6 +457,7 @@ class PipelineScheduler:
                     )
                     start_followers(self.pipeline_run, 'completed')
                     _render_reports_after(self.pipeline_run)
+                    _clean_after_success(self.pipeline, self.pipeline_run)
 
                 self.logger_manager.output_logs_to_destination()
 
@@ -2522,6 +2523,20 @@ def _render_reports_after(pipeline_run) -> None:
         reports.on_pipeline_completed(get_repo_path(), pipeline_run)
     except Exception as error:
         logger.warning(f'Starting the reports after run {pipeline_run.id} failed: {error}')
+
+
+def _clean_after_success(pipeline, pipeline_run) -> None:
+    """Removes the outputs of a completed run of a pipeline with clean_after_success, as mage
+    run does. Batch pipelines only: a sync's folder has more than outputs."""
+    if not pipeline.clean_after_success or pipeline.type != PipelineType.PYTHON:
+        return
+    try:
+        removed = pipeline.variable_manager.clean_run_outputs(
+            pipeline.uuid, list(pipeline.blocks_by_uuid), pipeline_run.execution_partition)
+        logger.info(f'Removed the outputs of run {pipeline_run.id} ({len(removed)} folders): '
+                    f'pipeline {pipeline.uuid} has clean_after_success.')
+    except Exception as error:
+        logger.warning(f'Removing the outputs of run {pipeline_run.id} failed: {error}')
 
 
 def check_reports():

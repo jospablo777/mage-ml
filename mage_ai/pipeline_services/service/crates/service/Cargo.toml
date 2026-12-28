@@ -3,7 +3,7 @@ name = "mage-service"
 description = "Runs pipelines exported from Mage: HTTP API, schedules, run history and block execution"
 # The mageml-engine wheel's version (packages/mageml-engine/pyproject.toml), which
 # mage-service --version prints; test_dependency_contracts.py compares them.
-version = "0.2.13"
+version = "0.2.14"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true

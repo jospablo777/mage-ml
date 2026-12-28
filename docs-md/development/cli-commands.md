@@ -120,17 +120,17 @@ mage run <project_path> <pipeline_uuid> [OPTIONS]
 - `project_path` (required): Path of the MageML project that contains the pipeline
 - `pipeline_uuid` (required): UUID of the pipeline to be run
 - `--test` (optional): Run the blocks' tests (default: `False`). Data contracts are checked either way; a broken contract stops the run with exit code 1
-- `--block-uuid` (optional): UUID of the block to be run (if not specified, runs entire pipeline)
+- `--block-uuid` (optional): UUID of the block to be run (if not specified, runs entire pipeline). It reads the outputs its upstream blocks stored, and prints the lines a whole run prints
 - `--execution-partition` (optional): Where the run keeps its block outputs, so runs at the same time do not share them
 - `--executor-type` (optional): Executor type to use
 - `--callback-url` (optional): Callback URL for block execution
 - `--block-run-id` (optional): Block run ID
 - `--pipeline-run-id` (optional): Pipeline run ID
 - `--runtime-vars` (optional): Runtime variables in JSON format. These will overwrite the pipeline global variables
-- `--var` (optional, repeatable): One runtime variable as `key=value`; values that read as JSON keep their type (`2`, `true`, `[1, 2]`), others are text. Overrides `--runtime-vars`
+- `--var` (optional, repeatable): One runtime variable as `key=value`; values that read as JSON keep their type (`2`, `true`, `[1, 2]`), others are text. Overrides `--runtime-vars`. When the pipeline declares variables, one it does not have and its blocks do not read gets a warning with the closest name
 - `--skip-sensors` (optional): Specify if the sensors should be skipped (default: `False`)
 - `--template-runtime-configuration` (optional): Runtime configuration of data integration block runs (JSON format)
-- `--clean-after-success` (optional): Remove the outputs the run stored once it succeeds; a failed run keeps them for debugging
+- `--clean-after-success/--no-clean-after-success` (optional): Remove the outputs the run stored once it succeeds; a failed run keeps them for debugging. The default is `clean_after_success` in the pipeline's `metadata.yaml`. A run that keeps 1 GB or more says how much and where
 - `--record/--no-record` (default: record): When the run ends, record it as a pipeline run of the pipeline's "Command line" trigger, with its block runs and [run record](../guides/pipelines/run-records.md), so `mage run-diff` and `mage reproduce` can use it
 - `--max-parallel` (optional): Most stages that run at once (default: the pipeline's `concurrency_config.block_run_limit`, else no limit)
 
@@ -149,7 +149,10 @@ already running and fails with the first error, noting the others.
 
 The run ends with each block's time and tests, such as `2/2 passed`, or `2 not run` with a
 reminder to pass `--test`: data contracts are always checked, block tests only with
-`--test`.
+`--test`. A block that needed more than one attempt has a line with the attempts and the time
+spent in failed ones and in waits. Libraries such as Polars and pandas load before the first
+block starts, so their load is not in a block's time; when it takes more than a second, as in
+the first run after an installation, the run says so.
 
 A data integration pipeline runs through a trigger (`mage triggers run`), which reads each
 stream in batches with the run's bookmarks, one run at a time: `mage run` of one exits with

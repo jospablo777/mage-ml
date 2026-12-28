@@ -30,6 +30,7 @@ class ChainRetriesTest(TestCase):
             get_block=blocks.get)
         block = blocks['c']
         block.pipeline = pipeline
+        self.block = block
         self.plans = []
         remaining = list(failures)
 
@@ -82,3 +83,19 @@ class ChainRetriesTest(TestCase):
         with self.assertRaises(plans.ChainFailure):
             self.run_chain(['a'], dict(a=dict(retries=3)), retries=False)
         self.assertEqual(self.waits, [])
+
+    def test_never_retry_of_the_failed_block_ends_the_chain(self):
+        cause = SimpleNamespace(error_message='HTTP 404 Not Found',
+                                error_types=['httr2_http_404'])
+        for entry in ('404', 'httr2_http_404'):
+            failure = plans.ChainFailure('a failed\n\nR calls:\n...', 'a', True, cause)
+            with self.assertRaises(plans.ChainFailure):
+                self.run_chain([failure], dict(a=dict(retries=3, never_retry=[entry])))
+        self.assertEqual(self.waits, [])
+
+    def test_the_retries_of_each_block_are_kept_for_the_summary(self):
+        self.run_chain(['a', 'b', 'a'], dict(a=dict(retries=3, delay=30),
+                                             b=dict(retries=1, delay=7)))
+        kept = self.block.chain_retries
+        self.assertEqual({k: (v['attempts'], v['waited_seconds']) for k, v in kept.items()},
+                         {'a': (3, 90), 'b': (2, 7)})

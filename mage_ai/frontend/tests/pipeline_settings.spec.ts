@@ -43,6 +43,27 @@ test('a typed run variable added in the settings is saved', async ({ page }) => 
   }
 });
 
+test('the errors that are never retried and the cleanup are saved', async ({ page }) => {
+  const uuid = await api.createPipeline(`ui_never_retry_${SUFFIX}`);
+  const save = page.getByRole('button', { name: 'Save pipeline settings' });
+  const pipeline = async () => (await api.call('GET', `pipelines/${uuid}`)).pipeline;
+  try {
+    await page.goto(`/pipelines/${uuid}/settings`);
+    const field = page.getByPlaceholder('Never retry');
+    await field.fill('404, FileNotFoundError,');
+    // The switch of the row with this title: the first one after it.
+    await page.getByText('Remove the outputs of runs that succeed', { exact: true })
+      .locator('xpath=following::label[.//input[@type="checkbox"]][1]').click();
+    await save.click();
+    await expect(save).toBeDisabled();
+    await expect.poll(async () => (await pipeline()).retry_config?.never_retry)
+      .toEqual(['404', 'FileNotFoundError']);
+    expect((await pipeline()).clean_after_success).toBe(true);
+  } finally {
+    await api.deletePipelineAndFiles(uuid);
+  }
+});
+
 // A row with only a switch gave the switch three quarters of the row, so the title and its
 // help text wrapped into a column a quarter wide, one word or two per line.
 test('a setting with a switch has the row for its text', async ({ page }) => {

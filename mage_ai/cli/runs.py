@@ -207,6 +207,8 @@ def describe_block_runs(block_runs: List) -> List[Dict]:
         attempt=b.attempt or 0,
         # What a failed block raised, kept for runs of mage run (I-1055).
         error=(b.metrics or {}).get('error') if isinstance(b.metrics, dict) else None,
+        # The attempts it needed inside this run, by its retry_config (F-50).
+        retries=(b.metrics or {}).get('retries') if isinstance(b.metrics, dict) else None,
         # Its code ran again after this earlier attempt had finished it (repeats.py).
         ran_again_after_attempt=(b.metrics or {}).get('ran_again_after_attempt')
         if isinstance(b.metrics, dict) else None,
@@ -214,6 +216,8 @@ def describe_block_runs(block_runs: List) -> List[Dict]:
 
 
 def show_text(row: Dict, blocks: List[Dict]) -> str:
+    from mage_ai.data_preparation.shared.retry import retries_text
+
     trigger = row['trigger']
     pairs = [
         ('Run', str(row['id'])),
@@ -237,6 +241,8 @@ def show_text(row: Dict, blocks: List[Dict]) -> str:
     table += ['  '.join(c.ljust(w) for c, w in zip(line, widths)).rstrip() for line in lines]
     out += '\n' + '\n'.join(table) + '\n'
     for b in blocks:
+        if b.get('retries'):
+            out += f'\n{retries_text(b["block"], b["retries"])}\n'
         if b.get('ran_again_after_attempt') is not None:
             out += (f'\n{b["block"]} ran again after attempt {b["ran_again_after_attempt"]} '
                     'had finished its code: what it writes or sends outside MageML may be '

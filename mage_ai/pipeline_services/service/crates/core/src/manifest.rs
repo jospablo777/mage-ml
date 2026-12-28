@@ -859,6 +859,9 @@ pub struct Retry {
     pub delay_seconds: f64,
     pub max_delay_seconds: f64,
     pub exponential_backoff: bool,
+    /// Error types and texts that end the attempts (`never_retry` in `retry_config`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub never_retry: Vec<String>,
 }
 
 impl Default for Retry {
@@ -868,11 +871,36 @@ impl Default for Retry {
             delay_seconds: 5.0,
             max_delay_seconds: 60.0,
             exponential_backoff: true,
+            never_retry: Vec::new(),
         }
     }
 }
 
+/// Whether `text` has `entry` as whole words, in any case: "404" is in "404 Client Error"
+/// and not in "row 1404".
+fn has_words(text: &str, entry: &str) -> bool {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let (text, entry) = (text.to_lowercase(), entry.to_lowercase());
+    text.match_indices(&entry).any(|(start, found)| {
+        !text[..start].chars().next_back().is_some_and(is_word)
+            && !text[start + found.len()..]
+                .chars()
+                .next()
+                .is_some_and(is_word)
+    })
+}
+
 impl Retry {
+    /// The entry of `never_retry` that a failure matches: the name of one of its error's
+    /// types, or a text in its message as whole words, as `MageML` matches them
+    /// (`never_retry_match` in `mage_ai/shared/retry.py`).
+    pub fn never_retries(&self, error_types: &[String], message: &str) -> Option<&str> {
+        self.never_retry
+            .iter()
+            .find(|entry| error_types.contains(entry) || has_words(message, entry))
+            .map(String::as_str)
+    }
+
     /// The wait before attempt `attempt` (the first retry is attempt 2).
     pub fn delay(&self, attempt: u32) -> f64 {
         let retries_done = attempt.saturating_sub(2).cast_signed();
@@ -1794,12 +1822,39 @@ mod tests {
     }
 
     #[test]
+    fn never_retry_matches_types_and_whole_words() {
+        let never = |entries: &[&str], types: &[&str], message: &str| {
+            let owned = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+            let retry = Retry {
+                never_retry: owned(entries),
+                ..Retry::default()
+            };
+            retry
+                .never_retries(&owned(types), message)
+                .map(str::to_string)
+        };
+        let types = ["HTTPError", "requests.exceptions.HTTPError", "OSError"];
+        let message = "HTTPError: 404 Client Error: Not Found for url: https://x.org/2031.csv";
+        assert_eq!(never(&["404"], &types, message).as_deref(), Some("404"));
+        assert_eq!(
+            never(&["500", "OSError"], &types, message).as_deref(),
+            Some("OSError")
+        );
+        assert!(never(&["not found"], &types, message).is_some());
+        assert!(never(&["404"], &types, "The row 1404 is wrong").is_none());
+        assert!(never(&["Error"], &["OSError"], "OSError: busy").is_none());
+        assert!(never(&["año"], &[], "Sin datos del AÑO 2031").is_some());
+        assert!(never(&[], &types, message).is_none());
+    }
+
+    #[test]
     fn retry_delays_grow_and_stop_at_the_maximum() {
         let retry = Retry {
             retries: 5,
             delay_seconds: 2.0,
             max_delay_seconds: 10.0,
             exponential_backoff: true,
+            never_retry: Vec::new(),
         };
         assert_eq!([2, 3, 4, 5].map(|a| retry.delay(a)), [2.0, 4.0, 8.0, 10.0]);
     }

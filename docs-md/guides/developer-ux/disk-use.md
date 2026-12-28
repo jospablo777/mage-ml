@@ -39,6 +39,33 @@ again (local outputs of runs with a [run record](../pipelines/run-records.md)). 
 `mage run` whose outputs are in object storage takes no lock: clean those when no such run
 is going.
 
+## Remove outputs after each run
+
+Every block's output stays in the project's data folder (`~/.mage_data/<project>` by default)
+until something removes it, so you can open it, compare it or rerun one block. For a pipeline
+over tens of millions of rows that is gigabytes per run. `mage run` says so when a run leaves
+1 GB or more:
+
+```text
+The outputs of this run take 4.5 GB in ~/.mage_data/my_project/pipelines/daily_load. To remove
+them when a run succeeds, use --clean-after-success, or set clean_after_success: true in the
+pipeline's metadata.yaml.
+```
+
+```yaml
+# pipelines/daily_load/metadata.yaml
+clean_after_success: true
+```
+
+The outputs then go when every block completes, in `mage run` and in triggered runs of batch
+pipelines. A run that fails keeps them. The same switch is in the pipeline's settings page
+(**Remove the outputs of runs that succeed**), and `mage run --no-clean-after-success` keeps
+those of one run.
+
+Leave it off for a pipeline whose outputs something reads later: a pipeline that starts after it
+and loads them, a report or a data app, a dataset, a global data product, or a block you rerun
+alone with `--block-uuid`. What its blocks wrote to tables and files of yours is not touched.
+
 ## A cap on the Rust build folder
 
 After a block build, at most every six hours and without making the build wait, MageML

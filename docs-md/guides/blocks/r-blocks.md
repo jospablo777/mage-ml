@@ -365,6 +365,10 @@ block.R#2: validate(df_1)
 block.R#6: stop("expected 5 rows, got ", nrow(df))
 ```
 
+A failed block is tried again as its `retry_config` says. For an error that another attempt
+would meet again, call `stop_retrying("...")` instead of `stop()`: the block
+[fails at once](../../orchestration/pipeline-runs/retrying-block-runs.md#errors-that-are-not-retried).
+
 `MAGE_R_TIMEOUT` stops a block that runs longer, with the processes it started. Stopping a
 run, in the notebook or by cancelling a pipeline run, also stops its R process.
 

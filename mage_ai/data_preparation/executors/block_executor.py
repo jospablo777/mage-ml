@@ -45,7 +45,12 @@ from mage_ai.data_preparation.models.project import Project
 from mage_ai.data_preparation.models.project.constants import FeatureUUID
 from mage_ai.data_preparation.models.triggers import ScheduleInterval, ScheduleType
 from mage_ai.data_preparation.models.variables import table_files
-from mage_ai.data_preparation.shared.retry import RetryConfig, resolve_retry_config
+from mage_ai.data_preparation.shared.retry import (
+    RetryConfig,
+    add_retry,
+    resolve_retry_config,
+    retries_text,
+)
 from mage_ai.orchestration.attempt_fence import SupersededAttempt
 from mage_ai.orchestration.db import end_transaction
 from mage_ai.orchestration.db.models.schedules import BlockRun, PipelineRun
@@ -92,6 +97,8 @@ class BlockExecutor:
         self.logger = DictLogger(self.logger_manager.logger)
         self.project = Project(repo_config=self.pipeline.repo_config)
         self.retry_metadata = dict(attempts=0)
+        # What the attempts that failed took, and the waits after them (F-50).
+        self._retries: Optional[Dict] = None
 
         self.block = self.pipeline.get_block(self.block_uuid, check_template=True)
         self.block_run = None
@@ -633,6 +640,8 @@ class BlockExecutor:
                         delay=retry_config.delay,
                         max_delay=retry_config.max_delay,
                         exponential_backoff=retry_config.exponential_backoff,
+                        never_retry=retry_config.never_retry,
+                        on_retry=self._retried,
                         logger=self.logger,
                         logging_tags=tags,
                         retry_metadata=self.retry_metadata,
@@ -711,6 +720,9 @@ class BlockExecutor:
                     self._tracked_pipeline_run = pipeline_run
                     with self._tracking(block_run_id, pipeline_run):
                         result = __execute_with_retry()
+                    # A compiled chain tries its blocks again itself (plans.py).
+                    self._retries = (getattr(self.block, 'chain_retries', None) or {}).get(
+                        self.block_uuid, self._retries)
                     self._recorded = self._output_record()
                     self._check_releases(self._recorded, tags)
                 except Exception as error:
@@ -783,6 +795,8 @@ class BlockExecutor:
 
             if should_finish:
                 self.logger.info(f'Finish executing block with {self.__class__.__name__}.', **tags)
+                if self._retries:
+                    self.logger.warning(retries_text(self.block_uuid, self._retries), **tags)
                 # The block run completed: its progress is not resumed again.
                 if getattr(self, '_checkpoint_store', None) is not None:
                     self._checkpoint_store.clear()
@@ -790,6 +804,8 @@ class BlockExecutor:
                 # This is passed in from the pipeline scheduler
                 if on_complete is not None:
                     recorded = getattr(self, '_recorded', None)
+                    if self._retries:
+                        recorded = {**(recorded or {}), 'retries': self._retries}
                     if recorded:
                         on_complete(self.block_uuid, metrics=recorded)
                     else:
@@ -833,6 +849,9 @@ class BlockExecutor:
             # if not self.block_run and block_run_id:
             #     self.block_run = BlockRun.get_by_id(block_run_id)
             self.logger_manager.output_logs_to_destination()
+
+    def _retried(self, seconds: float, wait: float) -> None:
+        self._retries = add_retry(self._retries, seconds, wait)
 
     def _lineage_start(self, block_run_id, pipeline_run) -> Optional[Dict]:
         """

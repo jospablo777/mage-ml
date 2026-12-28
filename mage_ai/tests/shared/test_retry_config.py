@@ -26,3 +26,15 @@ class RetryConfigTests(TestCase):
         config = RetryConfig.load(config=dict(retries=None, delay=None, max_delay=None))
 
         self.assertEqual((config.retries, config.delay, config.max_delay), (0, 5, 60))
+
+    def test_never_retry_is_a_list_of_texts(self):
+        def entries(value):
+            return RetryConfig.load(config=dict(never_retry=value)).never_retry
+
+        self.assertEqual(entries([404, 'FileNotFoundError', None, ' ']),
+                         ['404', 'FileNotFoundError'])
+        self.assertEqual(entries(404), ['404'])
+        self.assertEqual(entries(None), [])
+        self.assertEqual(RetryConfig().never_retry, [])
+        with self.assertRaisesRegex(ValueError, 'never_retry in retry_config is a list'):
+            entries({'404': True})
