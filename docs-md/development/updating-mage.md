@@ -14,7 +14,7 @@ uv lock --upgrade-package mage-ml
 uv sync
 ```
 
-With an exact version in `pyproject.toml`, such as `mage-ml==0.9.10`, change the
+With an exact version in `pyproject.toml`, such as `mage-ml==0.9.11`, change the
 version first. Then restart MageML with `uv run mage start my_project`.
 
 </details>

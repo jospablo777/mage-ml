@@ -1,6 +1,6 @@
 # Release notes
 
-## MageML 0.9.11 (unreleased)
+## MageML 0.9.11 (2026-12-27)
 
 Fixes from building a feature store and a forecasting model on 0.9.9 and 0.9.10: 13 findings
 (F-32 to F-44). No schema migration.
