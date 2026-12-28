@@ -311,6 +311,8 @@ class VarOptionTests(TestCase):
         self.addCleanup(shutil.rmtree, project, True)
         mock_pipeline.get_all_pipelines.return_value = ['load_titanic']
         mock_pipeline.get.return_value.variables = {}
+        # Where mage run looks at the size of the outputs; a mock's was a folder MagicMock/.
+        mock_pipeline.get.return_value.variables_dir = project
         result = runner.invoke(app, [
             'run', project, 'load_titanic', '--runtime-vars', '{"a": 1, "b": 1}',
             '--var', 'b=2', '--var', 'c=text',
