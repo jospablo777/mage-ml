@@ -94,7 +94,8 @@ The deployment ends when the live site answers with the build it sent (`deployme
 then fails. GitHub Pages reported the deployment of 0.9.13 as a success and went on serving the
 build before it, without the new index.
 
-The index of a new release is built on the previous one, read in the same way and never from
+The installer files of every signed release (`install/vX.Y.Z/`, from 0.5.0) go up with the newest
+index, since builds are pinned to them. The index of a new release is built on the previous one, read in the same way and never from
 the live site. An error of the site used to pass for "no release yet", and the next index
 would have lost the older versions.
 

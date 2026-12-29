@@ -1,5 +1,13 @@
 # Release notes
 
+## MageML 0.9.14 (unreleased)
+
+### Fixes
+
+- The requirements file that pins MageML's packages to a release
+  (`install/vX.Y.Z/base.txt` on the package index) went away with the next release, and a build
+  that used it failed. The files of every release from 0.5.0 on are back, and they stay.
+
 ## MageML 0.9.13 (2026-12-29)
 
 Compile no longer reports columns that are not missing, and an imported `@test` runs. No schema

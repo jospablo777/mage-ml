@@ -10,6 +10,9 @@ index on the previous one. Both read it here, from the release-site.tar.gz that 
 carries, and not from the live site: an error of the site (it answers 429 to a busy address)
 passed for "no release yet", and the next index would have lost every older version.
 
+The installer files of a release (install/vX.Y.Z/) are only in its own archive, and people pin
+their builds to that address, so they come from every release and not only from the newest.
+
 The folder is not created when the repository has no published release. Any other problem is an
 error. --release waits for a release that was published just now to be listed. Needs the gh
 command signed in (GH_TOKEN), and the repository in GITHUB_REPOSITORY or --repository. It uses
@@ -23,6 +26,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 from typing import Dict, List, Optional
 
@@ -31,6 +35,8 @@ ROOT = 'site'
 REQUIRED = ('release-manifest.json', 'simple/index.html', 'SHA256SUMS')
 MAX_BYTES = 64 * 1024 * 1024
 WAIT_SECONDS = 60
+# Published before the archives were signed (0.5.0): their installer files stay out.
+UNSIGNED = ('v0.1.0', 'v0.1.1', 'v0.2.0', 'v0.3.0', 'v0.4.0')
 
 
 class SiteError(RuntimeError):
@@ -44,11 +50,12 @@ def gh(*args: str) -> str:
     return done.stdout
 
 
-def newest_release(repository: str, listed: Optional[str] = None) -> Optional[str]:
+def releases(repository: str, listed: Optional[str] = None) -> List[str]:
     """
-    The tag of the release published last, prereleases included, as each one deployed its
-    index. Not the one marked latest: that mark is set by hand, after the release. With
-    `listed`, only once that release is among them.
+    The tags of the published releases that carry an index, the one published last first,
+    prereleases included, as each one deployed its index. The first is not always the one
+    marked latest: that mark is set by hand, after the release. With `listed`, only once that
+    release is among them.
     """
     deadline = time.monotonic() + WAIT_SECONDS
     while True:
@@ -59,7 +66,7 @@ def newest_release(repository: str, listed: Optional[str] = None) -> Optional[st
             if not release['draft'] and any(a['name'] == ASSET for a in release['assets'])
         }
         if listed is None or listed in published:
-            return max(published, key=published.__getitem__, default=None)
+            return sorted(published, key=published.__getitem__, reverse=True)
         if time.monotonic() > deadline:
             raise SiteError(f'{listed} is not a published release with {ASSET}')
         time.sleep(5)
@@ -90,18 +97,30 @@ def files_of(archive: Path) -> Dict[str, bytes]:
     return files
 
 
-def published_files(repository: str, listed: Optional[str] = None) -> Optional[Dict[str, bytes]]:
-    tag = newest_release(repository, listed)
-    if tag is None:
-        return None
+def index_of(repository: str, tag: str) -> Dict[str, bytes]:
+    """The files of the index that a release carries, checked."""
     with tempfile.TemporaryDirectory() as folder:
         gh('release', 'download', tag, '--repo', repository, '--pattern', ASSET, '--dir', folder)
         archive = Path(folder) / ASSET
         # Signed by the release workflow of this repository, or it is not the index.
         gh('attestation', 'verify', str(archive), '--repo', repository,
            '--signer-workflow', f'{repository}/.github/workflows/release.yml')
-        files = files_of(archive)
-    print(f'The package index of {tag}: {len(files)} files', file=sys.stderr)
+        return files_of(archive)
+
+
+def published_files(repository: str, listed: Optional[str] = None) -> Optional[Dict[str, bytes]]:
+    tags = releases(repository, listed)
+    if not tags:
+        return None
+    tags = tags[:1] + [tag for tag in tags[1:] if tag not in UNSIGNED]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        newest, *older = pool.map(lambda tag: index_of(repository, tag), tags)
+    files = dict(newest)
+    for tag, index in zip(tags[1:], older):
+        own = f'install/{tag}/'
+        files.update((name, content) for name, content in index.items() if name.startswith(own))
+    print(f'The package index of {tags[0]}, with the installer files of {len(older)} releases '
+          f'before it: {len(files)} files', file=sys.stderr)
     return files
 
 

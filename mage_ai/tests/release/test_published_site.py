@@ -94,14 +94,25 @@ class PublishedSiteTest(unittest.TestCase):
             # A patch of an older line, published after it: its index lists both.
             release('v1.1.1', '2026-01-05T00:00:00Z'),
             release('v1.3.0', None, draft=True),
+            # Before the archives were signed.
+            release('v0.4.0', '2025-01-01T00:00:00Z'),
             release('v0.0.1', '2026-01-09T00:00:00Z', assets=('notes.txt',)),
         )
         archive(self.answers / 'v1.1.1.tar.gz', INDEX)
+        archive(self.answers / 'v1.2.0.tar.gz', {
+            **{name: 'older' for name in INDEX},
+            'site/release-manifest.json': INDEX['site/release-manifest.json'],
+            'site/install/v1.2.0/base.txt': 'mage-ml==1.2.0\n',
+        })
         done = self.read()
         self.assertEqual(done.returncode, 0, done.stderr)
         files = {p.relative_to(self.out).as_posix(): p.read_text()
                  for p in self.out.rglob('*') if p.is_file()}
-        self.assertEqual(files, {name[len('site/'):]: text for name, text in INDEX.items()})
+        # With the installer files of the releases before it: builds are pinned to them.
+        self.assertEqual(files, {
+            **{name[len('site/'):]: text for name, text in INDEX.items()},
+            'install/v1.2.0/base.txt': 'mage-ml==1.2.0\n',
+        })
         asked = (self.answers / 'asked').read_text()
         self.assertRegex(asked, (
             r'attestation verify \S+/release-site.tar.gz --repo someone/project '
@@ -153,13 +164,15 @@ class PublishedSiteTest(unittest.TestCase):
 
         with unittest.mock.patch.object(published_site, 'gh', answer), \
                 unittest.mock.patch.object(published_site.time, 'sleep', waits.append):
-            self.assertEqual(published_site.newest_release('someone/project', 'v1.1.0'), 'v1.1.0')
+            self.assertEqual(published_site.releases('someone/project', 'v1.1.0'),
+                             ['v1.1.0', 'v1.0.0'])
             self.assertEqual(len(waits), 1)
             # One that was published before the newest is there: the newest is what goes up.
-            self.assertEqual(published_site.newest_release('someone/project', 'v1.0.0'), 'v1.1.0')
+            self.assertEqual(published_site.releases('someone/project', 'v1.0.0'),
+                             ['v1.1.0', 'v1.0.0'])
             with unittest.mock.patch.object(published_site, 'WAIT_SECONDS', -1), \
                     self.assertRaisesRegex(published_site.SiteError, 'v9.9.9 is not a published'):
-                published_site.newest_release('someone/project', 'v9.9.9')
+                published_site.releases('someone/project', 'v9.9.9')
 
 
 if __name__ == '__main__':
