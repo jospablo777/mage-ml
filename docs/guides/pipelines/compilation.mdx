@@ -19,7 +19,7 @@ unchanged.
 
 | Blocks | What happens |
 | --- | --- |
-| Python | Each block is checked for syntax errors; a block without its decorated function gets a warning |
+| Python | Each block is checked for syntax errors, and for a pipeline variable with the name of its input; a block without its decorated function gets a warning |
 | R | Each block is parsed with R; the project's R environment is checked and prepared |
 | Rust | Consecutive Rust blocks build into one program whose queries Polars plans together; a Rust block that something else needs on its own (it has tests, it is an exporter, it uses another database profile) builds as its own program |
 | SQL | Consecutive ClickHouse, DuckDB or PostgreSQL SQL blocks that replace their tables chain: each but the last becomes a view, and the last writes its table from one query the database plans across them ([below](#sql-chains)). Other databases run each block as written |
@@ -34,9 +34,14 @@ a pipeline in one language runs fastest. See
 
 Compiling also checks that each Python block reads columns its upstream blocks give, with
 nothing to declare. The reads are found in the block's code: `df['amount']`,
-`df[['id', 'region']]`, and `pl.col('amount')` in a block with one input. A column the
-block assigns first (`df['total'] = ...`, `.assign(...)`, `.alias(...)`) is its own, and a
-parameter it binds again (`df = df.rename(...)`) is not checked after that.
+`df[['id', 'region']]` and `pl.col('amount')`. MageML follows the code to know which columns
+the block makes (`df['total'] = ...`, `with_columns(total=...)`, `.alias('total')`, `rename`):
+those are its own.
+
+It reports only the reads it is sure of. After a join, a pivot or a call to another function, a
+table can have columns that the code doesn't name, so nothing is said about it. The same goes
+for a column that the block looks for first (`if 'discount' in df.columns`), and for what it
+reads only when that column is there.
 
 | The upstream block has | A column it does not give |
 | --- | --- |

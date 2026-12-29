@@ -128,5 +128,8 @@ limits and defaults; client generators build a typed client from it
 - **Without a declaration, `--var top=3` is an int but an API body's `"3"` is text**: declare
   the type and both become the integer 3.
 - **A variable named like MageML's own** (`execution_date`, `env`) replaces it for the run.
+- **A variable named like the parameter that receives an upstream output** (a variable `sales`
+  and `def total(sales, **kwargs)`) fails the block. Compile finds it before the run; rename
+  one of them.
 - **Variables that can't be JSON** (an open client object) are left out of R, Rust and worker
   blocks.

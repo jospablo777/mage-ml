@@ -1,6 +1,6 @@
 """
-Python blocks: a syntax check, the imports a Python worker lacks, and MageML modules a
-worker cannot import.
+Python blocks: a syntax check, variables with the name of a block's input, the imports a
+Python worker lacks, and MageML modules a worker cannot import.
 """
 import os
 from pathlib import Path
@@ -12,7 +12,7 @@ from .base import DECORATED_TYPES, CompileError, Unit, _block_type, _code
 def _check_python(pipeline, unit: Unit) -> None:
     import ast
 
-    errors = []
+    errors, taken = [], []
     for uuid in unit.block_uuids:
         block = pipeline.get_block(uuid)
         code = _code(block)
@@ -37,13 +37,36 @@ def _check_python(pipeline, unit: Unit) -> None:
                 f'{uuid}: no function decorated with @{block_type}, so the block has '
                 'nothing to run.',
             )
-    if errors:
-        raise CompileError('\n\n'.join(errors))
+        taken += _taken_by_variables(block, tree, pipeline.variables or {})
+    if errors or taken:
+        raise CompileError('\n\n'.join(errors + taken))
     unit.warnings.extend(_missing_imports(pipeline, unit.block_uuids))
     errors = _dynamic_blocks_in_workers(pipeline, unit.block_uuids)
     if errors:
         raise CompileError('\n\n'.join(errors))
     unit.state = 'checked'
+
+
+def _taken_by_variables(block, tree, variables: Dict) -> List[str]:
+    """
+    A variable of the pipeline with the name of a parameter that gets an upstream output: the
+    block fails when it is called, after its upstream blocks ran.
+    """
+    from mage_ai.orchestration.column_reads import decorated_function
+    from mage_ai.shared.typed_inputs import shared_name
+
+    # A sensor gets its upstream outputs only through *args.
+    function = decorated_function(
+        tree, ('custom', 'data_exporter', 'data_loader', 'transformer'))
+    if function is None or function.args.kwarg is None or function.args.kwonlyargs:
+        # Without **kwargs it gets no variables; keyword-only names are bound by name.
+        return []
+    arguments = function.args
+    filled = (arguments.posonlyargs + arguments.args)[:len(block.upstream_block_uuids or [])]
+    return [
+        f'{block.uuid}, line {function.lineno}: {shared_name(function.name, argument.arg)}'
+        for argument in filled if argument in arguments.args and argument.arg in variables
+    ]
 
 
 def _dynamic_blocks_in_workers(pipeline, uuids: List[str]) -> List[str]:

@@ -160,6 +160,25 @@ class CompilationTest(DBTestCase):
         self.assertIn(f'{self._testMethodName}_bad, line ', error)
         self.assertNotIn(f'{self._testMethodName}_good', error)
 
+    def test_a_variable_with_the_name_of_an_input_fails_before_a_run(self):
+        """The block failed when it was called, after every block before it."""
+        pipeline = self.pipeline([
+            ('load', 'data_loader', 'python', None),
+            ('total', 'transformer', 'python', '''
+                @transformer
+                def total(sales, *args, **kwargs):
+                    return sales
+            '''),
+        ])
+        pipeline.variables = {'rate': 1}
+        self.assertEqual(compilation.start(pipeline, wait=True).state, 'completed')
+        compilation.base._compilations.clear()
+        pipeline.variables = {'rate': 1, 'sales': 2026}
+        result = compilation.start(pipeline, wait=True)
+        self.assertEqual(result.state, 'failed')
+        self.assertIn(f'{self._testMethodName}_total, line 3: `sales` is the parameter of '
+                      'total() that receives an output', result.units[0].error)
+
     def test_a_python_block_without_its_decorator_is_a_warning(self):
         pipeline = self.pipeline([
             ('plain', 'transformer', 'python', '''

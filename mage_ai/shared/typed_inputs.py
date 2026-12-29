@@ -48,6 +48,29 @@ def _to_polars(value: Any, hint: str, name: str) -> Any:
     return frame.lazy() if hint == 'LazyFrame' else frame
 
 
+def check_names(function: Callable, args: List[Any], kwargs: Optional[Dict[str, Any]]) -> None:
+    """
+    Refuses a run's variable with the name of a parameter that gets an output. Python said
+    "got multiple values for argument", and nothing about where the second one came from.
+    """
+    if not kwargs:
+        return
+    try:
+        parameters = list(signature(function).parameters.values())
+    except (TypeError, ValueError):
+        return
+    filled = [p for p in parameters
+              if p.kind in (Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD)]
+    for parameter in filled[:len(args)]:
+        if parameter.kind is Parameter.POSITIONAL_OR_KEYWORD and parameter.name in kwargs:
+            raise TypeError(shared_name(function.__name__, parameter.name))
+
+
+def shared_name(function: str, name: str) -> str:
+    return (f'`{name}` is the parameter of {function}() that receives an output, and the run '
+            'also has a variable with that name. Rename one of them.')
+
+
 def as_hinted(function: Callable, args: List[Any], kwargs: Optional[Dict[str, Any]],
               ) -> Tuple[List[Any], Optional[Dict[str, Any]]]:
     """The call's arguments, with the tables hinted as Polars in Polars."""

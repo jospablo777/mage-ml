@@ -38,12 +38,12 @@ class LibrariesTest(TestCase):
         self.assertEqual(run_libraries.libraries_of([block(read)]), ['pandas', 'pyarrow'])
 
     def load(self, importer, code='import numpy'):
-        out = StringIO()
-        with redirect_stdout(out), \
+        self.out = StringIO()
+        with redirect_stdout(self.out), \
                 patch.object(run_libraries.importlib, 'import_module', side_effect=importer), \
                 patch.object(run_libraries, 'NOTICE_SECONDS', 0.05):
             run_libraries.load_libraries(self.pipeline, [block(code)])
-        return out.getvalue()
+        return self.out.getvalue()
 
     pipeline = SimpleNamespace(env={'MAGE_TEST_LOADED': 'yes'}, repo_path=None)
 
@@ -55,9 +55,15 @@ class LibrariesTest(TestCase):
         self.assertEqual(text, '')
 
     def test_a_slow_load_says_what_the_run_waits_for(self):
-        text = self.load(lambda name: time.sleep(0.2))
+        def load_until_the_notice(name):
+            # Not a fixed time: on a busy machine 0.2 s came out as 0.3.
+            deadline = time.monotonic() + 30
+            while 'Loading' not in self.out.getvalue() and time.monotonic() < deadline:
+                time.sleep(0.01)
+
+        text = self.load(load_until_the_notice)
         self.assertIn('Loading numpy. This is slow only the first time', text)
-        self.assertIn('Loaded the libraries in 0.2 s.', text)
+        self.assertRegex(text, r'Loaded the libraries in \d+\.\d s\.')
 
     def test_a_library_that_does_not_load_is_left_to_its_block(self):
         self.assertEqual(self.load(ImportError('broken')), '')

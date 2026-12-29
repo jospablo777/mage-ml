@@ -8,9 +8,25 @@ import pandas as pd
 import polars as pl
 import pyarrow as pa
 
-from mage_ai.shared.typed_inputs import as_hinted
+from mage_ai.shared.typed_inputs import as_hinted, check_names
 
 FRAME = pd.DataFrame({'id': pd.array([1, None], dtype='Int64'), 'name': ['a', 'b']})
+
+
+class NamesTest(unittest.TestCase):
+    def test_a_variable_with_the_name_of_a_parameter_that_gets_an_output(self):
+        def total(sales, rate=1, *args, **kwargs): ...
+        def only_by_position(sales, /, **kwargs): ...
+
+        with self.assertRaisesRegex(TypeError, r'`sales` is the parameter of total\(\) that '
+                                               'receives an output, and the run also has a '
+                                               'variable with that name'):
+            check_names(total, [1], {'sales': 2026, 'rate': 2})
+        # rate gets the variable: only one output arrives.
+        check_names(total, [1], {'rate': 2})
+        check_names(only_by_position, [1], {'sales': 2026})
+        check_names(total, [], {'sales': 2026})
+        check_names(total, [1], None)
 
 
 class TypedInputsTest(unittest.TestCase):

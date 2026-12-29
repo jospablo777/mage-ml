@@ -9,6 +9,15 @@
 
 ### Fixes
 
+- Compile reported columns that a Python block makes itself as missing from the block before
+  it: `pl.col('total')` after `with_columns(total=...)`, or a column that came from a join.
+  With a data contract that stopped the compilation. It now follows the block's code and
+  reports only the reads it is sure of, also in blocks with several inputs. It finds reads it
+  missed too, such as `df['email'] = df['email'].str.lower()`. See
+  [Columns between blocks](/guides/pipelines/compilation#columns-between-blocks).
+- A variable with the name of a parameter that receives an upstream block's output ended the
+  block with "got multiple values for argument". The error says which name it is, and Compile
+  finds it before the run.
 - With `UV_PYTHON` set, as many images with uv have it, a Python worker that asks for another
   Python could not be locked or prepared, or was prepared on the wrong one. MageML runs uv
   without that variable.

@@ -3,17 +3,12 @@ Column checks at compile time: a block that reads a column its upstream block do
 output fails in the compile, not after the upstream blocks ran.
 
 Nothing is declared for it. Each Python block's reads are found in its code: `df['x']`,
-`df[['x', 'y']]` and, for a block with one input, `pl.col('x')`, on the parameters its
-upstream blocks' outputs arrive in (in order). They are compared with what the upstream
-block gives:
+`df[['x', 'y']]` and `pl.col('x')`, on the parameters its upstream blocks' outputs arrive in,
+in order (column_reads.py). They are compared with what the upstream block gives:
 
 - its data contract's columns (configuration.contract): a missing column is an error;
 - else the columns of its most recent stored output (the editor's or a run's): a warning,
   since the next run can output other columns.
-
-A column the block assigns before it reads it is its own, and a parameter the block binds
-again (`df = df.rename(...)`) is not checked after that: the check reports what it is
-sure of.
 
 The other way, `unused` finds an upstream block whose readers use few of its columns: when
 every block downstream of it uses its output only as `df['x']` or `df[['x', 'y']]`, the
@@ -23,10 +18,11 @@ a large share is reported, so the loader can select only what is read.
 import ast
 import glob
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-DECORATORS = {'transformer', 'data_exporter', 'custom', 'sensor', 'condition'}
+from mage_ai.orchestration.column_reads import column_reads, decorated_function, strings
+
 CHECKED_TYPES = {'transformer', 'data_exporter', 'custom'}
 
 
@@ -61,89 +57,8 @@ class ColumnFinding:
         )
 
 
-@dataclass
-class _Reads:
-    """Column reads of one parameter, with the line of the first read of each."""
-    columns: Dict[str, int] = field(default_factory=dict)
-
-
-def _decorated_function(tree: ast.AST) -> Optional[ast.FunctionDef]:
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for decorator in node.decorator_list:
-                name = decorator.func if isinstance(decorator, ast.Call) else decorator
-                if isinstance(name, ast.Name) and name.id in DECORATORS:
-                    return node
-    return None
-
-
-def _strings(node: ast.AST) -> List[str]:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return [node.value]
-    if isinstance(node, (ast.List, ast.Tuple)):
-        values = [_strings(e) for e in node.elts]
-        if all(len(v) == 1 for v in values):
-            return [v[0] for v in values]
-    return []
-
-
 def _position(node: ast.AST) -> Tuple[int, int]:
     return getattr(node, 'lineno', 0), getattr(node, 'col_offset', 0)
-
-
-def column_reads(code: str) -> Dict[str, Dict[str, int]]:
-    """
-    Per input parameter of the block's function, the columns it reads that it did not
-    assign first, each with its line. Empty when the code does not parse.
-    """
-    try:
-        tree = ast.parse(code)
-    except SyntaxError:
-        return {}
-    function = _decorated_function(tree)
-    if function is None:
-        return {}
-    params = [a.arg for a in function.args.posonlyargs + function.args.args]
-    reads = {p: _Reads() for p in params}
-    events = []
-    for node in ast.walk(function):
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) \
-                and node.value.id in reads:
-            kind = 'write' if isinstance(node.ctx, ast.Store) else 'read'
-            for column in _strings(node.slice):
-                events.append((_position(node), kind, node.value.id, column))
-        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            for target in targets:
-                if isinstance(target, ast.Name) and target.id in reads:
-                    # Bound again after its value: reads after it are not of the input.
-                    events.append(((node.end_lineno or 0, 1 << 30), 'rebind', target.id, ''))
-        elif isinstance(node, ast.Call) and len(params) == 1 \
-                and isinstance(node.func, ast.Attribute) and node.func.attr == 'col' \
-                and isinstance(node.func.value, ast.Name) and node.func.value.id == 'pl':
-            for arg in node.args:
-                for column in _strings(arg):
-                    events.append((_position(node), 'read', params[0], column))
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
-                and node.func.attr in ('alias', 'assign'):
-            # A Polars alias or pandas assign makes a column: not a read of the input.
-            names = [k.arg for k in node.keywords if k.arg] if node.func.attr == 'assign' \
-                else [s for a in node.args for s in _strings(a)]
-            for name in names:
-                for param in params:
-                    events.append((_position(node), 'write', param, name))
-    written: Dict[str, set] = {p: set() for p in params}
-    rebound = set()
-    for (line, _), kind, param, column in sorted(events, key=lambda e: e[0]):
-        if param in rebound:
-            continue
-        if kind == 'rebind':
-            rebound.add(param)
-        elif kind == 'write':
-            written[param].add(column)
-        elif column not in written[param]:
-            reads[param].columns.setdefault(column, line)
-    return {p: r.columns for p, r in reads.items() if r.columns}
 
 
 def column_uses(code: str) -> Dict[str, Optional[set]]:
@@ -157,7 +72,7 @@ def column_uses(code: str) -> Dict[str, Optional[set]]:
         tree = ast.parse(code)
     except SyntaxError:
         return {}
-    function = _decorated_function(tree)
+    function = decorated_function(tree)
     if function is None:
         return {}
     params = [a.arg for a in function.args.posonlyargs + function.args.args]
@@ -183,7 +98,7 @@ def column_uses(code: str) -> Dict[str, Optional[set]]:
         if uses[node.id] is None:
             continue
         parent = parents.get(node)
-        columns = _strings(parent.slice) if isinstance(parent, ast.Subscript) \
+        columns = strings(parent.slice) if isinstance(parent, ast.Subscript) \
             and parent.value is node else []
         if columns and isinstance(parent.ctx, ast.Load):
             uses[node.id].update(columns)
@@ -413,7 +328,7 @@ def check(pipeline) -> List[ColumnFinding]:
         reads = column_reads(code)
         if not reads:
             continue
-        function = _decorated_function(ast.parse(code))
+        function = decorated_function(ast.parse(code))
         names = [a.arg for a in function.args.posonlyargs + function.args.args]
         for index, source in enumerate(upstream):
             if index >= len(names) or names[index] not in reads:

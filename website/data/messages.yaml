@@ -12,8 +12,8 @@
   - time: Mon 08:30
     said: Someone renamed a column and the dashboard is empty.
     answer: >-
-      <b>Compile</b> looks up every column your Python blocks read in what the block before
-      them gives. With a contract on that block a missing column is an error, with the file and
+      <b>Compile</b> looks up the columns your Python blocks read in what the block before
+      them gives. With a contract on that block a missing column is an error, with the block and
       the line, and nothing has run yet.
     page: guides/pipelines/compilation
     link: Columns between blocks

@@ -99,17 +99,21 @@ class RustChainRunTest(DBTestCase):
             ('load', 'data_loader', 'rust', LOAD), ('double', 'transformer', 'rust', DOUBLE),
             ('check', 'transformer', 'python', CHECK))
         name = self._testMethodName
-        read = []
-        before = set(glob.glob(os.path.join(tempfile.gettempdir(), 'mage_rust_*')))
+        read, made = [], []
+        # Its own folder: in the shared one, another test's chain may be running.
+        temporary = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, temporary, True)
         chain = rust.execute_rust_chain
 
         def recorded(*args, **kwargs):
             run = chain(*args, **kwargs)
+            made.extend(glob.glob(os.path.join(temporary, 'mage_rust_*')))
             read.extend(type(output) for output in run.outputs)
             return run
 
         output = io.StringIO()
         with patch.object(rust, 'execute_rust_chain', recorded), \
+                patch.object(tempfile, 'tempdir', temporary), \
                 contextlib.redirect_stdout(output):
             asyncio.run(execute_in_stages(pipeline, {}, run_tests=True))
         text = output.getvalue()
@@ -123,5 +127,5 @@ class RustChainRunTest(DBTestCase):
             pipeline.uuid, f'{name}_double', 'output_0')
         self.assertIsInstance(stored, pl.DataFrame)
         self.assertEqual(stored['a'].to_list(), [2, 4, 6])
-        left = set(glob.glob(os.path.join(tempfile.gettempdir(), 'mage_rust_*'))) - before
-        self.assertEqual(left, set())
+        self.assertEqual(len(made), 1)
+        self.assertEqual(glob.glob(os.path.join(temporary, 'mage_rust_*')), [])

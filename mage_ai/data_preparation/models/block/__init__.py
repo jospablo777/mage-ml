@@ -2258,8 +2258,9 @@ class Block(
                 block_uuid=self.uuid,
             )
             call_kwargs = call_kwargs or None
-        from mage_ai.shared.typed_inputs import as_hinted
+        from mage_ai.shared.typed_inputs import as_hinted, check_names
 
+        check_names(block_function, call_args, call_kwargs)
         call_args, call_kwargs = as_hinted(block_function, call_args, call_kwargs)
 
         if MEMORY_MANAGER_V2:
@@ -3616,6 +3617,8 @@ class Block(
             )
 
             if test_functions and len(test_functions) >= 0:
+                from mage_ai.shared.typed_inputs import check_names
+
                 tests_passed = 0
                 for func in test_functions:
                     test_function = func
@@ -3627,6 +3630,7 @@ class Block(
                             p.kind == p.VAR_KEYWORD for p in sig.parameters.values()
                         ])
                         if has_kwargs and global_vars is not None and len(global_vars) != 0:
+                            check_names(test_function, outputs or [], global_vars)
                             test_function(*(outputs or []), **global_vars)
                         else:
                             test_function(*(outputs or []))
@@ -4617,6 +4621,10 @@ class SensorBlock(Block):
             has_kwargs = any([p.kind == p.VAR_KEYWORD for p in sig.parameters.values()])
             use_global_vars = has_kwargs and global_vars is not None and len(global_vars) != 0
             args = input_vars if has_args else []
+            if use_global_vars:
+                from mage_ai.shared.typed_inputs import check_names
+
+                check_names(block_function, args, global_vars)
             while True:
                 condition = (
                     block_function(*args, **global_vars) if use_global_vars else block_function()
@@ -4721,8 +4729,11 @@ class ConditionalBlock(AddonBlock):
                 for kwargs_var in kwargs_vars:
                     global_vars_copy.update(kwargs_var)
 
+            from mage_ai.shared.typed_inputs import check_names
+
             result = True
             for condition_function in condition_functions:
+                check_names(condition_function, input_vars, global_vars_copy)
                 result = condition_function(*input_vars, **global_vars_copy) and result
 
             return result
@@ -4859,6 +4870,9 @@ class CallbackBlock(AddonBlock):
                         p.kind not in [p.KEYWORD_ONLY, p.VAR_KEYWORD]
                         for p in sig.parameters.values()
                     ]):
+                        from mage_ai.shared.typed_inputs import check_names
+
+                        check_names(inner_function, input_vars, callback_kwargs)
                         inner_function(
                             *input_vars,
                             **callback_kwargs,

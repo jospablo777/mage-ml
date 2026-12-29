@@ -407,6 +407,21 @@ class FailuresTest(WorkerTestCase):
         self.assertIn('block.py', error.details)
         self.assertNotIn('worker.py', error.details)
 
+    def test_a_variable_with_the_name_of_an_input_says_so(self):
+        code = '''
+            @transformer
+            def total(sales, **kwargs):
+                return sales
+
+            @test
+            def positive(output, **kwargs):
+                assert output
+        '''
+        self.assertFails('run', code, '`sales` is the parameter of total() that receives an '
+                         'output', inputs=[self.write(1)], kwargs={'sales': 2026})
+        self.assertFails('test', code, '`output` is the parameter of positive()',
+                         inputs=[self.write(1)], kwargs={'output': 2026})
+
     def test_failed_assertions_in_tests_fail_the_block(self):
         self.assertFails('test', '''
             @transformer

@@ -781,6 +781,10 @@ def _mageml_file(name: str, *parts: str):
     return module
 
 
+def _typed_inputs():
+    return _mageml_file('mage_worker_typed_inputs', '..', '..', 'shared', 'typed_inputs.py')
+
+
 def _checkpoints():
     return _mageml_file('mage_worker_checkpoints', 'checkpoints.py')
 
@@ -1273,7 +1277,9 @@ def execute_block(request: Dict, block: Dict, inputs: List) -> Tuple[List, List,
     try:
         for preprocessor in preprocessors:
             _call(preprocessor, inputs, kwargs)
-        typed = _mageml_file('mage_worker_typed_inputs', '..', '..', 'shared', 'typed_inputs.py')
+        typed = _typed_inputs()
+        if _accepts_kwargs(functions[0]):
+            typed.check_names(functions[0], inputs, kwargs)
         result = _call(functions[0], *typed.as_hinted(functions[0], inputs, kwargs))
     except Exception as error:
         raise BlockError('run', f'{type(error).__name__}: {error}', _user_traceback())
@@ -1301,6 +1307,8 @@ def _test_results(tests: List[Callable], outputs: List, kwargs: Dict) -> List[Di
     for test in tests:
         name = getattr(test, '__name__', 'test')
         try:
+            if _accepts_kwargs(test):
+                _typed_inputs().check_names(test, outputs, kwargs)
             _call(test, list(outputs), kwargs)
             results.append(dict(name=name, passed=True))
         except AssertionError as error:
