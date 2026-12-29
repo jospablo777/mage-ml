@@ -71,7 +71,8 @@ each theme, at 1190 by 694 points and twice that in pixels.
 `.github/workflows/website.yml` tests, builds and deploys the site when a change to `website/` or
 `docs/` reaches `main`, and builds it without deploying on a pull request. GitHub Pages serves one
 site, and the package index of the releases is in it too, so that workflow puts both up together:
-see [Releasing MageML](../docs/development/releasing.md#the-index-and-the-website).
+see [Releasing MageML](../docs/development/releasing.md#the-index-and-the-website). The deployment
+passes only when the live site answers with the build it sent (`deployment.txt`).
 
 What GitHub Pages asks for, which the build checks: everything under `/mage-ml/`, a name written
 with the same capitals in the link and in the file, no links between files, no names that start

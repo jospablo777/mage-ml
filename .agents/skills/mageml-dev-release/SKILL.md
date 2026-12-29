@@ -87,4 +87,6 @@ it latest.
 - **Releases are immutable**: a mistake is a new version, not an edited release.
 - **The index shares GitHub Pages with the website.** `website.yml` deploys both, and Release
   calls it. A release of 0.9.12's line or older deploys the index alone: start
-  `gh workflow run website.yml --ref main` after it, or the website is gone.
+  `gh workflow run website.yml --ref main` after it, or the website is gone. After a
+  release, `install/vX.Y.Z/base.txt` on the site must answer: 0.9.13's deployment passed and
+  changed nothing.

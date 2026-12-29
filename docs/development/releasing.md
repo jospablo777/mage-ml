@@ -89,6 +89,11 @@ go up together, by one workflow: `.github/workflows/website.yml`. It takes the w
 checks (`scripts/release/published_site.py`: the attestation, then the archive). The Release
 workflow calls it at its end, and a change to `website/` or `docs/` on `main` starts it.
 
+It deploys with `scripts/release/deploy_pages.py` and not with `actions/deploy-pages`, which
+names a deployment after its commit: a commit that already deployed the site, as a release's
+does when it reaches `main`, deployed nothing the second time and the job passed. The script
+names each run, and fails unless the live site answers with this build.
+
 The index of a new release is built on the previous one, read in the same way and never from
 the live site. An error of the site used to pass for "no release yet", and the next index
 would have lost the older versions.
