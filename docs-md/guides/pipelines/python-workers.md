@@ -305,7 +305,8 @@ A [service](../../production/pipeline-services.md) installs each R environment i
   those that run on another machine, are checked when they start. Preparing keeps the last
   two environments of a worker and removes older ones.
 - **Python.** Without `.python-version`, a worker runs on MageML's Python when its
-  `requires-python` allows it, else on the closest version it allows.
+  `requires-python` allows it, else on the closest version it allows. A `UV_PYTHON` in the
+  server's environment does not change it.
 - **Runs.** A block in a worker runs in a warm process of that environment: MageML writes
   its inputs, the worker runs the block and writes its outputs, MageML reads them. What it
   prints goes to the block's log; an error comes back with the block's traceback. A

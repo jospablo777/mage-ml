@@ -23,12 +23,14 @@ WEBSITE = Path(__file__).resolve().parent
 ROOT = WEBSITE.parent
 sys.path[:0] = [str(WEBSITE), str(WEBSITE / 'example'), str(ROOT / 'scripts' / 'docs')]
 
+# isort takes `build` for an installed package where the checkout has no build/ folder.
+# isort: off
+import build  # noqa: E402
 import charts  # noqa: E402
+import docs as documentation  # noqa: E402
 import record  # noqa: E402
 from export_markdown import FENCE, front_matter  # noqa: E402
-
-import build  # noqa: E402
-import docs as documentation  # noqa: E402
+# isort: on
 
 
 def text_of(html: str) -> str:

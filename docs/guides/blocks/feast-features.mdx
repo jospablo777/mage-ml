@@ -145,6 +145,11 @@ registry, a remote one), in a Python worker that has Feast:
 mage workers new feast --template feast   # once: a worker with Feast and pandas 2
 ```
 
+On Python 3.14, on demand views need Feast 0.67 or newer. Older versions keep `dill` 0.3,
+which can't save a function there: `feast apply` ends with `_batch_setitems() missing 1
+required positional argument`. If the project stays on an older Feast, write
+`requires-python = ">=3.12,<3.14"` in the worker's `pyproject.toml`.
+
 ```yaml metadata.yaml
 feature_store:
   repo: feature_repo   # the folder with feature_store.yaml, in the project

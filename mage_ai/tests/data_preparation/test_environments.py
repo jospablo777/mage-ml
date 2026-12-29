@@ -7,6 +7,7 @@ import asyncio
 import importlib.metadata
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1120,6 +1121,32 @@ class WorkersCommandTest(unittest.TestCase):
             'asks for Python 3.14, and its requires-python made uv use Python 3.12.11',
         ):
             environments.builds._check_python(worker, environment)
+
+    @unittest.skipUnless(shutil.which('uv'), 'needs uv')
+    def test_a_worker_keeps_its_python_when_the_server_has_uv_python(self):
+        """
+        Images with uv often set UV_PYTHON. uv then refused to lock a worker that asks for
+        another Python, or prepared it on that one, and the message blamed .python-version.
+        """
+        project = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, project, True)
+        folder = project / environments.WORKERS_DIR / 'plain'
+        folder.mkdir(parents=True)
+        own = f'{sys.version_info.major}.{sys.version_info.minor}'
+        (folder / 'pyproject.toml').write_text(
+            '[project]\nname = "mageml-worker-plain"\nversion = "0"\n'
+            f'requires-python = "=={own}.*"\n')
+        with patch.dict('os.environ', {
+            environments.ENVIRONMENTS_DIR_ENV: str(project / 'envs'),
+            # A Python that is not there: uv stops as soon as it reads the variable.
+            'UV_PYTHON': str(project / 'another-python'),
+        }):
+            environments._run(
+                [environments._uv(), 'lock', '--project', str(folder)], lambda _: None)
+            worker = environments.named_workers(str(project))['plain']
+            environments.prepare(worker, log=lambda _: None)
+            config = (worker.directory / 'pyvenv.cfg').read_text()
+        self.assertRegex(config, rf'version_info = {re.escape(own)}\b')
 
     def test_a_prepare_removes_the_older_environments_of_its_worker_only(self):
         cache = Path(tempfile.mkdtemp())

@@ -165,9 +165,12 @@ def uv_env(base: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     """
     The environment to run uv in: without colors, which uv prints with FORCE_COLOR set (as
     Playwright sets it for the server) even without a terminal, and which would reach
-    messages as escape codes.
+    messages as escape codes. And without UV_PYTHON, which images with uv often set: uv puts
+    it before the Python that a worker asks for.
     """
-    return dict(os.environ if base is None else base, NO_COLOR='1')
+    env = dict(os.environ if base is None else base, NO_COLOR='1')
+    env.pop('UV_PYTHON', None)
+    return env
 
 
 def plain(text: str) -> str:

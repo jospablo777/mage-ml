@@ -1,5 +1,18 @@
 # Release notes
 
+## MageML 0.9.13 (unreleased)
+
+### New
+
+- MageML has a website, with this documentation and a search:
+  https://jospablo777.github.io/mage-ml/.
+
+### Fixes
+
+- With `UV_PYTHON` set, as many images with uv have it, a Python worker that asks for another
+  Python could not be locked or prepared, or was prepared on the wrong one. MageML runs uv
+  without that variable.
+
 ## MageML 0.9.12 (2026-12-28)
 
 Fixes from building a DuckDB pipeline over 34 million rows on 0.9.10: 6 findings (F-45 to F-50),

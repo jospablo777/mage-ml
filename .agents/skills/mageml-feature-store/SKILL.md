@@ -139,6 +139,9 @@ Flight), training rows over Flight from a pandas 3 block, and Feast's quirks:
   (`mageml-monitor-and-alert`).
 - **The PostgreSQL offline store takes no pushes**: write its table with an exporter, then
   materialize.
+- **On Python 3.14, on demand views need Feast 0.67 or newer.** Older versions keep `dill`
+  0.3, and `feast apply` ends with `_batch_setitems() missing 1 required positional
+  argument`. With an older Feast, give its worker `requires-python = ">=3.12,<3.14"`.
 - **Feast answers most invalid requests with 500**; `FeastError` carries the route, status
   and Feast's body. The client retries only 429, 502, 503, 504 and connection errors.
 - **Keep the signature with the model** (`--save` next to the model file, or `--keep` in

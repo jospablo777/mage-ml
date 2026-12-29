@@ -17,8 +17,10 @@ from integration_tests.workers.test_worker_pipelines import write_worker
 
 pytestmark = pytest.mark.skipif(shutil.which('uv') is None, reason='uv is not installed')
 
-# The compose Feast's version, with its PostgreSQL registry and stores.
+# The compose Feast's version, with its PostgreSQL registry and stores. It keeps dill 0.3,
+# which can't save an on demand view's function on Python 3.14 (Feast 0.67 allows dill 0.4).
 FEAST = ['feast[postgres]==0.66.0', 'pandas>=2.2,<3', 'pyarrow']
+FEAST_PYTHON = '>=3.12,<3.14'
 COMPOSE_REPO = Path(__file__).parents[1] / 'services' / 'feast' / 'feature_repo'
 
 DEFINITIONS = '''
@@ -97,7 +99,7 @@ def feast_project(mage_project, tmp_path_factory):
     previous = os.environ.get(environments.ENVIRONMENTS_DIR_ENV)
     os.environ[environments.ENVIRONMENTS_DIR_ENV] = str(tmp_path_factory.mktemp('prepared'))
     folder = Path(mage_project, environments.WORKERS_DIR, 'feast_parity')
-    write_worker(folder, 'feast_parity', '>=3.12', FEAST)
+    write_worker(folder, 'feast_parity', FEAST_PYTHON, FEAST)
     worker = environments.named_workers(mage_project)[environments.normalized_alias('feast_parity')]
     environments.prepare(worker, log=lambda _: None)
     yield mage_project, worker
@@ -128,8 +130,10 @@ def file_repo(tmp_path, worker, trips_type='Int64', ttl_days=3650):
     python = str(environments.ensure(worker, log=lambda _: None))
 
     def act(action):
-        subprocess.run([python, str(repo / 'setup_repo.py'), str(repo), str(data), action],
-                       check=True, capture_output=True, cwd=repo)
+        done = subprocess.run(
+            [python, str(repo / 'setup_repo.py'), str(repo), str(data), action],
+            capture_output=True, text=True, cwd=repo)
+        assert done.returncode == 0, done.stderr
 
     act('apply')
     return repo, act
