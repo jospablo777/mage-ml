@@ -13,7 +13,7 @@ on:
       - "mage_ai/frontend/oracle/icons/**"
       - "scripts/docs/export_markdown.py"
       - "scripts/release/published_site.py"
-      - "scripts/release/deploy_pages.py"
+      - "scripts/release/live_site.py"
       - "uv.lock"
       - ".github/workflows/website.yml"
   pull_request:
@@ -23,7 +23,7 @@ on:
       - "mage_ai/frontend/oracle/icons/**"
       - "scripts/docs/export_markdown.py"
       - "scripts/release/published_site.py"
-      - "scripts/release/deploy_pages.py"
+      - "scripts/release/live_site.py"
       - "uv.lock"
       - ".github/workflows/website.yml"
   workflow_dispatch:
@@ -56,8 +56,8 @@ jobs:
       contents: read
       attestations: read
     outputs:
-      artifact_id: ${{ steps.upload.outputs.artifact_id }}
-      marker: ${{ steps.marker.outputs.version }}
+      artifact: ${{ steps.artifact.outputs.name }}
+      mark: ${{ steps.mark.outputs.mark }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,17 +88,16 @@ jobs:
           if [ -d "$RUNNER_TEMP/index" ]; then index=(--index "$RUNNER_TEMP/index"); fi
           uv run --locked --only-group website python website/build.py --out "$RUNNER_TEMP/site" "${index[@]}"
       - name: Mark the build, so that the deployment can tell when the site is this one
-        id: marker
+        id: mark
         run: |
-          version="$(python3 scripts/release/deploy_pages.py --write-marker "$RUNNER_TEMP/site")"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          mark="$(python3 scripts/release/live_site.py mark "$RUNNER_TEMP/site")"
+          echo "mark=$mark" >> "$GITHUB_OUTPUT"
       # Named after the attempt: a job that runs again uploads again, and Pages refuses to
       # choose between two artifacts of one name.
       - name: Name the artifact
         id: artifact
         run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-      - id: upload
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.event_name != 'pull_request'
         with:
           name: ${{ steps.artifact.outputs.name }}
@@ -125,14 +124,25 @@ jobs:
           sparse-checkout: scripts/release
       - id: pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      # Not actions/deploy-pages: it deploys nothing for a commit that deployed before, as a
-      # release's commit did when it reached main, and says it did.
-      - name: Deploy, and wait until the site is this build
+      - name: Deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
+      # Pages reported a deployment as a success once and served the build before it.
+      - name: Wait until the live site is this build
+        id: live
+        continue-on-error: true
         env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
-          MARKER: ${{ needs.build.outputs.marker }}
+          MARK: ${{ needs.build.outputs.mark }}
           SITE: ${{ steps.pages.outputs.base_url }}
-        run: |
-          python3 scripts/release/deploy_pages.py --artifact-id "$ARTIFACT_ID" \
-            --version "$MARKER" --url "$SITE"
+        run: python3 scripts/release/live_site.py wait "$SITE" "$MARK"
+      - name: Deploy again
+        if: steps.live.outcome == 'failure'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
+      - name: Check the live site
+        env:
+          MARK: ${{ needs.build.outputs.mark }}
+          SITE: ${{ steps.pages.outputs.base_url }}
+        run: python3 scripts/release/live_site.py wait "$SITE" "$MARK"

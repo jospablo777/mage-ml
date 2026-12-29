@@ -341,9 +341,7 @@ class DeploymentTest(unittest.TestCase):
 
     def test_only_this_workflow_deploys_and_the_release_calls_it(self):
         for name, text in self.workflows.items():
-            deploys = any(step in text for step in (
-                'deploy_pages.py --artifact-id', 'actions/deploy-pages',
-                'actions/upload-pages-artifact'))
+            deploys = 'actions/deploy-pages' in text or 'actions/upload-pages-artifact' in text
             self.assertEqual(deploys, name == 'website.yml', name)
         pages = yaml.safe_load(self.workflows['release.yml'])['jobs']['pages']
         self.assertEqual(pages['uses'], './.github/workflows/website.yml')
