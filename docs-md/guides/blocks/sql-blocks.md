@@ -2,8 +2,6 @@
 
 *Execute SQL commands directly in your database, data warehouse, etc.*
 
-<img src="https://mage-ai.github.io/assets/development/mage-block.png" alt="SQL blocks" width="300" />
-
 ## Credentials
 
 Before starting, you need to add credentials so MageML can execute your SQL
@@ -14,13 +12,13 @@ Follow the steps for the database or data warehouse of your choice:
 - [BigQuery](../../integrations/databases/BigQuery.md#add-credentials)
 - [ClickHouse](../../integrations/databases/ClickHouse.md#add-credentials)
 - [Druid](../../integrations/databases/Druid.md#add-credentials)
-- [DuckDB](../../integrations/databases/DuckDB.md#add-credentials)
+- [DuckDB](../../integrations/databases/DuckDB.md#credentials)
 - [MySQL](../../integrations/databases/MySQL.md#add-credentials)
 - [PostgreSQL](../../integrations/databases/PostgreSQL.md#add-credentials)
 - [Redshift](../../integrations/databases/Redshift.md#add-credentials)
 - [Snowflake](../../integrations/databases/Snowflake.md#add-credentials)
 - [Microsoft SQL Server](../../integrations/databases/MicrosoftSQLServer.md#add-credentials)
-- [Trino](../../integrations/databases/trino.md#add-credentials)
+- [Trino](../../integrations/databases/trino.md#credentials)
 
 ---
 
@@ -132,10 +130,6 @@ When the pipeline runs, the profile name will be resolved from the referenced va
 
 ---
 
-<img src="https://mage-ai.github.io/assets/development/sql-block-monsters.png" alt="SQL block monsters" width="500" />
-
----
-
 ## Automatically created tables
 
 Each SQL block will create a table in the data provider of your choice.
@@ -186,24 +180,24 @@ Then, it’ll insert a single row into that table.
 When writing raw SQL, you must use at least 1 of the following statements:
 
 - `SELECT`
-```sql
+    ```sql
     SELECT 1;
     ```
 - `INSERT`
-```sql
+    ```sql
     INSERT INTO some_table
     SELECT 1;
     ```
 - `CREATE TABLE`
-```sql
+    ```sql
     CREATE TABLE some_table (id BIGINT);
     ```
 - `DROP TABLE`
-```sql
+    ```sql
     DROP TABLE some_table;
     ```
 - `UPDATE`
-```sql
+    ```sql
     UPDATE some_table
     SET col1 = 'value1'
     WHERE col2 = 'value2'
@@ -357,7 +351,7 @@ will be interpolated as is.
 
     Then the 1st argument in the lambda function will be the following list:
 
-```python
+    ```python
     [
         [1, 2, 3],
         { 'mage': 'powerful' },

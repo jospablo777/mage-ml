@@ -2,10 +2,6 @@
 
 *Frequently asked questions about MageML.*
 
-<div align="center">
-<img src="https://mage-ai.github.io/assets/notion-faq.png" />
-</div>
-
 <details><summary>true</summary>
 
 MageML is an open-source platform for building, running and shipping data and machine
@@ -23,7 +19,7 @@ MageML is built for ML engineers, data engineers and data scientists, but is not
 
 <details><summary>true</summary>
 
-Install it from MageML's package index with uv:
+Install it from PyPI with uv:
 
 ```bash
 uv add mage-ml

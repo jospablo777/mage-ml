@@ -53,7 +53,7 @@ chain](pipeline-shapes.md#what-a-production-run-does-with-a-shape), so the wait 
   **Approve** and **Reject** and a comment.
 - **CLI**:
 
-```bash
+  ```bash
   mage approvals <project> [--pipeline <uuid>]
   mage approve <project> <block run id> [--reject] [--comment "why"]
   ```
@@ -62,7 +62,7 @@ chain](pipeline-shapes.md#what-a-production-run-does-with-a-shape), so the wait 
   and message. `mage approve` records the user of the shell as the approver.
 - **API**:
 
-```text
+  ```text
   GET /api/block_run_approvals?pipeline_uuid=<uuid>
   PUT /api/block_run_approvals/<block run id>
       {"block_run_approval": {"decision": "approve", "comment": "checked"}}

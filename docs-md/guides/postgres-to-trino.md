@@ -35,7 +35,7 @@ Start MageML (`mage start trino_demo`), then follow
 2. Source **PostgreSQL**, then select the stream `orders` with the replication method
    `FULL_TABLE`:
 
-```yaml
+   ```yaml
    database: postgres
    host: 127.0.0.1
    port: 5432
@@ -47,7 +47,7 @@ Start MageML (`mage start trino_demo`), then follow
 3. Destination **Trino**, writing the table `orders` of the schema `shop` in the catalog
    `memory`:
 
-```yaml
+   ```yaml
    host: 127.0.0.1
    port: 8080
    username: mage

@@ -60,7 +60,7 @@ mirror:
   table not reached yet, and **Done** once every row of the table is in the destination.
   `GET /v1/streams/{pipeline}` on the engine has the same as `copy`:
 
-```json
+  ```json
   "copy": [
     {"table": "public.orders", "estimate": 1200, "copied": 1200, "done": true},
     {"table": "public.customers", "estimate": null, "copied": 310, "done": false}

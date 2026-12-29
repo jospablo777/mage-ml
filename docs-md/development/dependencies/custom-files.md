@@ -2,10 +2,6 @@
 
 *You can import any Python code from any file that is in your project directory.*
 
-<p align='center'>
-<img src="https://mage-ai.github.io/assets/development/python-2.png" alt="Python mecha" width="250" />
-</p>
-
 ## Importing custom Python code
 
 When you’re writing Python blocks in MageML, you can import any other Python files using this format:

@@ -1,0 +1,10 @@
+pipeline: customer_churn
+block: churn_score
+columns: [churn_score, recency_days]
+drift: {warn: 0.1, fail: 0.2}
+rows: {min: 1000, max_change: 0.5}
+notify: on_change
+on_fail:
+  run_pipeline: train_churn
+  when: on_change
+  cooldown: 1d

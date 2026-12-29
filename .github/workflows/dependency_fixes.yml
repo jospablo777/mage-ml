@@ -55,10 +55,12 @@ jobs:
       # gets a new patch version, as a release requires (Packaging refused it otherwise).
       - name: Raise the versions of the published packages whose locks changed
         if: steps.fix.outputs.code != '2'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          manifest="$RUNNER_TEMP/release-manifest.json"
-          if curl -fsSL "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/release-manifest.json" -o "$manifest"; then
-            python3 scripts/release/unchanged_sources.py "$manifest" --bump | tee "$RUNNER_TEMP/bumped.txt"
+          python3 scripts/release/published_site.py "$RUNNER_TEMP/published"
+          if [ -d "$RUNNER_TEMP/published" ]; then
+            python3 scripts/release/unchanged_sources.py "$RUNNER_TEMP/published/release-manifest.json" --bump | tee "$RUNNER_TEMP/bumped.txt"
             uv lock
             if ! grep -q '^No published package changed' "$RUNNER_TEMP/bumped.txt"; then
               { echo; echo 'Versions raised:'; sed 's/^/- /' "$RUNNER_TEMP/bumped.txt"; } >> "$RUNNER_TEMP/fixes.md"

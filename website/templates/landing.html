@@ -1,0 +1,419 @@
+{% extends 'base.html' %}
+{% block title %}MageML: data and ML pipelines in Python, SQL, R and Rust{% endblock %}
+{% block description %}Build data and machine learning pipelines where each step is a file in the language that fits it. See every row, then ship the pipeline as a service. Open source.{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ base }}assets/css/landing.css">{% endblock %}
+{% block nav %}
+<a href="#what_a_block_is">What it is</a>
+<a href="#your_week">Your week</a>
+<a href="#what_it_costs">Numbers</a>
+<a href="#real_projects">Projects</a>
+<a href="#start">Start</a>
+<a href="{{ base }}docs/">Docs</a>
+{% endblock %}
+
+{# The sections in order: their number, and the summary at the end, come from this list. #}
+{% set order = ['what_a_block_is', 'look_at_the_rows', 'your_week', 'compile_it', 'what_it_costs', 'ship_it',
+  'your_project', 'real_projects', 'the_rest', 'what_it_talks_to', 'house_rules', 'start', 'questions'] %}
+{% macro node(name, kind) %}
+<div class="node {{ kind }}">
+  <span class="node-icon">{{ icon(block_types[kind][0]) | safe }}</span>
+  <span class="node-name">{{ name }}</span>
+  <span class="node-type">{{ block_types[kind][1] }}</span>
+  <svg class="node-done" viewBox="0 0 20 20" aria-hidden="true"><path d="m3.4 10 4.2 4.2 9-9" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>
+  <span class="node-stage">EN · block {{ order.index(name) + 1 }} of {{ order | length }}</span>
+</div>
+{% endmacro %}
+{% macro doc(page, text) %}<a class="doc-link" href="{{ base }}docs{{ place('/' + page) }}">{{ text }}</a>{% endmacro %}
+{% macro shot(name, alt, width, height) %}
+<img class="only-light" src="{{ base }}assets/images/{{ name }}.light.webp" alt="{{ alt }}" width="{{ width }}" height="{{ height }}" loading="lazy" decoding="async">
+<img class="only-dark" src="{{ base }}assets/images/{{ name }}.dark.webp" alt="{{ alt }}" width="{{ width }}" height="{{ height }}" loading="lazy" decoding="async">
+{% endmacro %}
+
+{% block content %}
+<main id="content">
+
+<section class="hero">
+  <div class="hero-text">
+    <h1><span>Load in <a class="lang loader-word" href="#run-load_orders" data-open="load_orders">SQL</a>,</span> <span>clean in <a class="lang" href="#run-clean_orders" data-open="clean_orders">Rust</a>,</span> <span>score in <a class="lang" href="#run-churn_score" data-open="churn_score">Python</a>,</span> <span>chart in <a class="lang exporter-word" href="#run-churn_report" data-open="churn_report">R</a>.</span></h1>
+    <p class="lead">MageML runs data and machine learning pipelines. Each step is a file in the language that fits it. You write the steps in your browser or in your own editor, look at every row they produce, and ship the result as a service.</p>
+    <div class="actions">
+      <div class="command" data-copy="uv add mage-ml"><code><span class="prompt" aria-hidden="true">$</span> uv add mage-ml</code></div>
+      <a class="button" href="{{ base }}docs/getting-started/setup/">Install it</a>
+      <a class="button quiet" href="{{ base }}docs/">Read the docs</a>
+    </div>
+  </div>
+  <div class="hero-crab"><svg class="crab" data-crab viewBox="-3 -3 22 19" shape-rendering="crispEdges" role="img" aria-label="Ferris the crab, dressed as a mage, with a hat and a staff">{{ crab | safe }}<g class="sparks" fill="#2ECDF7"><path d="M14 0h1v1h-1z"/><path d="M12 2h1v1h-1z"/><path d="M16 2h1v1h-1z"/><path fill="#FFCC19" d="M13 1h1v1h-1z"/><path fill="#FFCC19" d="M15 1h1v1h-1z"/><path d="M14 -2h1v1h-1z"/></g><g class="stars"><path d="M-6 -2h1v1h-1z"/><path d="M-3 -7h1v1h-1z"/><path d="M4 -6h1v1h-1z"/><path d="M19 -5h1v1h-1z"/><path d="M-8 6h1v1h-1z"/></g></svg></div>
+</section>
+
+<section class="workbench" id="pipeline" aria-labelledby="pipeline-title">
+  <h2 class="visually-hidden" id="pipeline-title">A real pipeline: the customers who may not come back</h2>
+  <div class="editor" data-editor>
+    <div class="editor-top">
+      <span class="crumbs"><span class="far">shop <i>›</i> Pipelines <i>›</i> </span><b>customer_churn</b></span>
+      <button class="run" type="button" data-run hidden><svg viewBox="0 0 9 10" fill="currentColor" aria-hidden="true"><path d="M8 4.13c.67.39.67 1.35 0 1.74L2 9.33c-.67.38-1.5-.1-1.5-.87V1.54C.5.77 1.33.28 2 .67Z"/></svg><span>Run pipeline</span></button>
+    </div>
+    <ol class="tree">
+      {% for block in example.blocks %}
+      <li class="{{ block.type }}" style="--i: {{ loop.index0 }}">
+        <a class="tree-node" href="#run-{{ block.name }}" data-open="{{ block.name }}">
+          <span class="node-icon">{{ icon(block_types[block.type][0]) | safe }}</span>
+          <span class="node-name">{{ block.name }}</span>
+          <span class="node-type">{{ block_types[block.type][1] }}</span>
+          <svg class="node-done" viewBox="0 0 20 20" aria-hidden="true"><path d="m3.4 10 4.2 4.2 9-9" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>
+          <span class="node-stage">{{ languages[block.language] }}<span data-seconds> · {{ block.seconds }} s</span></span>
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+    <div class="panels">
+      {% set notes = {
+        'load_orders': 'DuckDB reads last night\'s orders from a file. A contract checks them: the 293 without an amount go to quarantine and the other 30,007 go on.',
+        'clean_orders': 'Drops repeated and cancelled orders, and turns euros and colones into dollars. The test at the end runs every time.',
+        'customer_features': 'From orders to customers: how long since the last one, how many, how much. MageML compiles Rust blocks for you.',
+        'churn_score': 'A scikit-learn model, trained by another pipeline of the project, gives each customer the probability of not coming back.',
+        'churn_report': 'ggplot2 draws the report people read in the morning. The person who knows R writes it in R.',
+      } %}
+      {% for block in example.blocks %}
+      <section class="panel {{ block.type }}" id="run-{{ block.name }}" data-panel="{{ block.name }}" aria-label="{{ block.name }}, a block in {{ languages[block.language] }}">
+        <p class="panel-head"><span class="lang">{{ languages[block.language] }}</span><span class="panel-type">{{ block_types[block.type][1] }}</span><span class="panel-file">{{ block.file }}</span></p>
+        <p class="panel-note">{{ notes[block.name] }}</p>
+        <pre tabindex="0"><code>{{ block.code | safe }}</code></pre>
+        <div class="output">
+          {% if block.rows is defined %}
+          <p class="output-head"><b>{{ block.name }} / output_0</b> {{ block.rows | number }} rows × {{ block.columns | length }} columns</p>
+          <div class="table" tabindex="0"><table>
+            <thead><tr>
+              {% for column in block.columns %}
+              <th scope="col"{% if column.numeric %} class="num"{% endif %}><span class="col-name">{{ column.name }}</span><span class="col-type">{{ column.type }}</span>
+                {% if column.shares is defined %}<span class="shares" aria-hidden="true">{% for value, share in column.shares %}<i style="flex-grow: {{ share }}"></i>{% endfor %}</span>
+                {% else %}<span class="bars" aria-hidden="true">{% for height in column.heights %}<i style="height: {{ height }}%"></i>{% endfor %}</span>{% endif %}</th>
+              {% endfor %}
+            </tr></thead>
+            <tbody>
+              {% for row in block.head %}
+              <tr>{% for column in block.columns %}<td{% if column.numeric %} class="num"{% endif %}>{{ cell(row[column.name], column.type) | safe }}</td>{% endfor %}</tr>
+              {% endfor %}
+            </tbody>
+          </table></div>
+          {% else %}
+          <p class="output-head"><b>output/churn_report.png</b> what the block drew</p>
+          <img class="report" src="{{ base }}assets/images/churn_report.webp" alt="Scatter plot made with ggplot2, with the title {{ example.at_risk }} customers may not come back. The customers at high risk have spent little, nearly all of them less than 200 dollars, and most have not bought anything for three months" width="1400" height="800" loading="lazy">
+          {% endif %}
+        </div>
+      </section>
+      {% endfor %}
+    </div>
+    <pre class="console" data-console aria-live="polite" tabindex="0">{% for line in example.summary %}{{ line }}
+{% endfor %}</pre>
+  </div>
+  <p class="under">This is a real run: {{ example.blocks | length }} files, {{ '30,300' }} orders from a sample shop, {{ '%.1f' | format(example.blocks | sum(attribute='seconds')) }} seconds on an {{ example.machine }} with MageML {{ example.mageml }}. <a href="{{ repository }}/tree/main/website/example">Take the project and run it yourself.</a></p>
+</section>
+
+<div class="page-pipeline" data-page-pipeline>
+
+<section class="block data_loader" id="what_a_block_is">
+  {{ node('what_a_block_is', 'data_loader') }}
+  <div class="block-body">
+    <h2>A block is a file with one function</h2>
+    <p>Most data work is a chain of steps: read the orders, clean them, compute something, send the result somewhere. In MageML each of those steps is a <em>block</em>, and a block is a file with one function. It receives what the block before it returned, and what it returns goes to the next one.</p>
+    <p>You join blocks with arrows. MageML runs them in that order, several at a time when nothing makes them wait, keeps what each one returned, and shows it to you.</p>
+    <div class="anatomy">
+      <div class="anatomy-code"><p class="panel-head"><span class="lang">Python</span><span class="panel-file">transformers/churn_score.py</span></p>
+<pre tabindex="0"><code><mark data-n="1"><span class="nd">@transformer</span></mark>
+<span class="k">def</span> <span class="nf">churn_score</span>(<mark data-n="2">customers</mark>, *args, **kwargs):
+    model = load_artifact(<span class="s">'models/churn.skops'</span>)
+    score = model.predict_proba(customers.select(FEATURES))[:, <span class="mi">1</span>]
+    risk = np.where(score &gt;= <span class="mf">0.5</span>, <span class="s">'high'</span>, <span class="s">'low'</span>)
+    <mark data-n="3"><span class="k">return</span> customers.with_columns(…)</mark>
+
+<mark data-n="4"><span class="nd">@test</span></mark>
+<span class="k">def</span> <span class="nf">test_scores_are_probabilities</span>(output, *args):
+    <span class="k">assert</span> output[<span class="s">'churn_score'</span>].is_between(<span class="mi">0</span>, <span class="mi">1</span>).all()
+</code></pre></div>
+      <ol class="anatomy-notes">
+        <li><b>What kind of step it is.</b> Loaders bring data in, transformers change it, exporters send it out. There are also sensors, which wait for something to happen, and conditions.</li>
+        <li><b>What comes in.</b> The output of the block before. This table was made by a Rust block and arrives here as a DataFrame, with its types.</li>
+        <li><b>What goes out.</b> It is stored, drawn on your screen, and handed to the next block.</li>
+        <li><b>A test.</b> It runs after the block, every time. If it fails the run stops here, and the next block never reads a bad table.</li>
+      </ol>
+    </div>
+    <p>SQL, R and Rust blocks have the same four parts. {{ doc('getting-started/polyglot-pipeline', 'Build one in Python, Rust and R') }}</p>
+  </div>
+</section>
+
+<section class="block transformer" id="look_at_the_rows">
+  {{ node('look_at_the_rows', 'transformer') }}
+  <div class="block-body">
+    <h2>You find the problem by looking</h2>
+    <p>The average order of this shop is 3,749 and the median is 64. Something is off, and the output of <code>load_orders</code> shows what: one order in ten is in Costa Rican colones, in the same column as the dollars and the euros. That is why <code>clean_orders</code> converts them. After it, the average is 70.</p>
+    <figure class="shot">{{ shot('atlas', 'ColumnAtlas open on the output of load_orders: a table with a chart over every column, and at the side the amount column with its histogram, a mean of 3,748.9 and a median of 64.02', 1190, 694) }}
+      <figcaption>ColumnAtlas on the output of <code>load_orders</code>, with the <code>amount</code> column open.</figcaption></figure>
+    <p>Every output opens like this, whatever the language of its block. ColumnAtlas draws each column, counts what is missing and what repeats, and sorts and filters the whole table. It works on all the rows, so the strange value that ruins a model is there to be seen. {{ doc('guides/blocks/column-atlas', 'ColumnAtlas') }}</p>
+  </div>
+</section>
+
+<section class="block sensor" id="your_week">
+  {{ node('your_week', 'sensor') }}
+  <div class="block-body">
+    <h2>Messages you may have had this week</h2>
+    <div class="tabs messages" data-tabs>
+      {% for group in messages %}
+      <section class="tab" data-title="{{ group.name }}" id="messages-{{ group.id }}">
+        <h3 class="tab-title">{{ group.name }}</h3>
+        <ul>
+          {% for message in group.messages %}
+          <li><time>{{ message.time }}</time><p class="said">{{ message.said }}</p>
+            <p class="answer">{{ message.answer | safe }} {{ doc(message.page, message.link) }}</p></li>
+          {% endfor %}
+        </ul>
+      </section>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="block transformer" id="compile_it">
+  {{ node('compile_it', 'transformer') }}
+  <div class="block-body">
+    <h2>Write small blocks, run one program</h2>
+    <p>Small blocks are easy to read, to test and to share. They are also slow, because each one writes its result to disk for the next one to read. So before a scheduled run MageML compiles the pipeline: neighbours in the same language are joined, and the tables in between are not written unless something else needs them.</p>
+    <div class="compile" data-compile>
+      <div class="switch" role="group" aria-label="How the pipeline runs">
+        <button type="button" aria-pressed="false" data-state="apart">As you wrote it</button>
+        <button type="button" aria-pressed="true" data-state="joined">As it runs</button>
+      </div>
+      <ol class="compile-blocks">
+        <li><span class="lang">SQL</span> raw_orders</li><li><span class="lang">SQL</span> valid_orders</li><li><span class="lang">SQL</span> priced_orders</li><li><span class="lang">SQL</span> daily_sales</li>
+      </ol>
+      <dl class="compile-facts">
+        <div class="apart"><dt>Four queries, four tables</dt><dd><b>20 s</b> and 952 MB written</dd></div>
+        <div class="joined"><dt>One query, one table</dt><dd><b>1.0 s</b> and 1 MB written</dd></div>
+      </dl>
+    </div>
+    <p class="fine">Four DuckDB blocks over 30 million rows, on an Apple M4 Pro laptop. {{ doc('guides/pipelines/compilation', 'How it was measured') }}</p>
+    <p>Consecutive Rust blocks become one binary, R blocks share one session, and SQL blocks become one query that the database plans as a whole. Your files stay as they were. Compiling also reads your code before the data does: if a Python block uses a column that the block before does not give, it tells you which one and on what line.</p>
+  </div>
+</section>
+
+<section class="block chart" id="what_it_costs">
+  {{ node('what_it_costs', 'chart') }}
+  <div class="block-body">
+    <h2>Mixing languages has a price, and we measured it</h2>
+    <p>Handing a table from one language to another takes time. To know how much, we took a pipeline of five pandas blocks over 3 million rows and rewrote it in Rust, one block after another.</p>
+    <figure class="chart-figure">
+      <figcaption><b>One Rust block makes it slower. Four make it faster.</b> Seconds per run as an exported service, by number of blocks in Rust</figcaption>
+      <div class="columns" role="img" aria-label="Seconds per run with 0 to 5 blocks in Rust: 0.68, 0.78, 0.78, 0.68, 0.51 and 0.24">
+        {% for bar in staggered %}
+        <div class="column{% if bar.slower %} slower{% endif %}"><div class="column-plot"><i style="height: {{ bar.height }}%"></i><span class="column-value" style="bottom: {{ bar.height }}%">{{ '%.2f' | format(bar.seconds) }}</span></div><span class="column-name">{% if bar.rust == 0 %}all pandas{% elif bar.rust == 5 %}all Rust{% else %}{{ bar.rust }}{% endif %}</span></div>
+        {% endfor %}
+      </div>
+    </figure>
+    <p>So the Compile panel of the editor shows every change of language in a pipeline, and the advice is simple: keep the heavy steps in one language and change where the data is small. In the pipeline at the top of this page, R receives 1,693 rows.</p>
+    <p>How a pipeline runs matters more than the language it is written in:</p>
+    <figure class="chart-figure">
+      <figcaption><b>The same work, from 16 seconds to a quarter of one.</b> Seconds per run over 3 million rows; each dot is the pipeline in one language</figcaption>
+      <ul class="legend">{% for point in ways.rows[0].points %}<li class="series-{{ point.language | lower }}">{{ point.language }}</li>{% endfor %}</ul>
+      <div class="dots">
+        {% for row in ways.rows %}
+        <div class="dots-row"><p class="dots-name"><b>{{ row.name }}</b> <span>{{ row.note }}</span> <b class="dots-between">{{ row.low }} to {{ row.high }} s</b></p>
+          <div class="dots-track" style="--lanes: {{ row.lanes }}"><i class="dots-range" style="left: {{ row.from }}%; width: {{ row.to - row.from }}%"></i>
+            {% for point in row.points %}<button type="button" class="dot series-{{ point.language | lower }}" style="left: {{ point.at }}%; --lane: {{ point.lane }}" data-tip="{{ point.language }}: {{ point.seconds }} s" aria-label="{{ row.name }}, {{ point.language }}: {{ point.seconds }} seconds"></button>{% endfor %}</div></div>
+        {% endfor %}
+        <div class="dots-axis" aria-hidden="true">{% for tick in ways.ticks %}<span style="left: {{ tick.at }}%">{{ tick.value }}</span>{% endfor %}</div>
+      </div>
+      <details class="numbers"><summary>The numbers as a table</summary>
+        <div class="table"><table><thead><tr><th scope="col">Seconds</th>{% for point in ways.rows[0].points %}<th scope="col" class="num">{{ point.language }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in ways.rows %}<tr><th scope="row">{{ row.name }}</th>{% for point in row.points %}<td class="num">{{ point.seconds }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></details>
+    </figure>
+    <p class="fine">Medians of 5 runs on an Apple M4 Pro laptop. The 480 runs of the benchmark wrote the same numbers. {{ doc('production/pipeline-performance', 'Method, memory and every result') }}</p>
+  </div>
+</section>
+
+<section class="block data_exporter" id="ship_it">
+  {{ node('ship_it', 'data_exporter') }}
+  <div class="block-body">
+    <h2>Ship the pipeline and leave the editor at home</h2>
+    <p>When a pipeline is ready, export it. You get a folder with a Dockerfile and the files to deploy it to Kubernetes or a container service. Inside there is a small Rust engine with an HTTP API, your schedules, the retries, the history of the runs, and only the packages your blocks import. The MageML server is not in it.</p>
+    <p>The churn pipeline above is a service too. This is a request with two customers, and its answer:</p>
+    <div class="exchange">
+      <div class="terminal"><p class="terminal-head">Request</p><pre tabindex="0"><code><span class="k">POST</span> {{ example.service.path.split('?')[0] }}?output=churn_score
+
+{% for row in example.service.request.variables.rows %}{"customer_id": {{ row.customer_id }}, "recency_days": {{ row.recency_days }}, "frequency": {{ row.frequency }}, "monetary_usd": {{ row.monetary_usd }}}
+{% endfor %}</code></pre></div>
+      <div class="terminal"><p class="terminal-head">Answer <b>{{ example.service.median_ms | round | int }} ms</b></p><pre tabindex="0"><code><span class="k">{{ example.service.response.status }}</span>
+
+{% for row in example.service.response.output %}{"customer_id": {{ row.customer_id }}, "churn_score": {{ '%.4f' | format(row.churn_score) }}, "risk": <b class="{{ row.risk }}">"{{ row.risk }}"</b>}
+{% endfor %}</code></pre></div>
+    </div>
+    <p class="fine">Median of {{ example.service.calls }} calls on the same laptop; the first one, which loads the model, took {{ example.service.first_ms }} ms. The real answer also repeats the columns of the request.</p>
+    <p>The block that answers is <code>churn_score</code>, the one that runs every night. {{ doc('production/export-a-service', 'Export a service') }}</p>
+  </div>
+</section>
+
+<section class="block custom" id="your_project">
+  {{ node('your_project', 'custom') }}
+  <div class="block-body">
+    <h2>Your project is a folder you can read</h2>
+    <p>Whatever you do in the browser ends up in a text file: the blocks, the schedule, the rules for the data, the service. Git keeps the history, a pull request shows the change, and you can open the project in any editor.</p>
+    <div class="folder" data-folder>
+      <ul class="folder-tree" aria-label="Files of the project">
+        {% for file in files %}
+        <li><a href="#file-{{ file.id }}" data-file="{{ file.id }}"><span class="folder-dir">{{ file.path.rsplit('/', 1)[0] }}/</span><span class="folder-name">{{ file.path.rsplit('/', 1)[1] }}</span></a></li>
+        {% endfor %}
+      </ul>
+      <div class="folder-files">
+        {% for file in files %}
+        <section class="folder-file" id="file-{{ file.id }}" data-file-panel="{{ file.id }}">
+          <h3>{{ file.title }}</h3>
+          <p>{{ file.text }} {{ doc(file.page, 'Read more') }}</p>
+          <div class="code"><div class="code-head"><span>{{ file.path }}</span></div><pre tabindex="0"><code>{{ file.code | safe }}</code></pre></div>
+        </section>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block data_loader" id="real_projects">
+  {{ node('real_projects', 'data_loader') }}
+  <div class="block-body">
+    <h2>Every bottle of liquor in Iowa, in three projects</h2>
+    <p>In Iowa the State sells the stores all their liquor, and it <a href="https://data.iowa.gov/catalog/dataset/1051">publishes every sale</a> since 2012: 35.5 million rows so far. We made three projects with them. Each one has a tutorial and all its code, and runs on a laptop. If you are new to MageML, start with the first: it explains the blocks one by one, and the other two start from the same pipeline.</p>
+    <div class="projects">
+      {% for project in projects %}
+      {% set chart = project.chart %}
+      <article class="project">
+        <div class="project-text">
+          <h3>{{ project.name }}</h3>
+          <p>{{ project.text | safe }}</p>
+          <ul class="project-links">
+            <li><span>Tutorial</span> <a href="{{ project.tutorial }}">{{ project.title }}</a></li>
+            <li><span>Code</span> <a href="{{ repository.rsplit('/', 1)[0] }}/{{ project.code }}">{{ project.code }}</a></li>
+            <li><span>Written in</span> <span>{% for language in project.languages %}<span class="lang">{{ languages[language] }}</span> {% endfor %}</span></li>
+          </ul>
+        </div>
+        <figure class="units">
+          <figcaption><b>{{ chart.claim }}</b> {{ chart.about }}</figcaption>
+          <ul>
+            {% for row in chart.rows %}
+            <li{% if row.point is defined %} class="point"{% endif %}><p><b>{{ row.value }}{% if chart.unit == 'GB' %} GB{% endif %}</b> {{ row.name }}</p>
+              {% if chart.unit == 'bottles' %}
+              <span class="bottles" aria-hidden="true">{% for full in row.bottles %}<i{% if full < 100 %} style="--full: {{ full }}%"{% endif %}></i>{% endfor %}</span>
+              {% else %}
+              <span class="bar" aria-hidden="true"><i style="width: {{ row.share }}%{% if row.share > chart.limit.at %}; --limit: {{ chart.limit.at }}%{% endif %}"></i></span>
+              {% if row.share > chart.limit.at %}<p class="past">{{ chart.limit.text }}</p>{% endif %}
+              {% endif %}</li>
+            {% endfor %}
+          </ul>
+        </figure>
+      </article>
+      {% endfor %}
+    </div>
+    <p class="fine">We made these three, and MageML too, so don't take us for neutral judges: each tutorial says how it measured. Their code is MIT. The sales come from the Iowa Department of Revenue, under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+  </div>
+</section>
+
+<section class="block callback" id="the_rest">
+  {{ node('the_rest', 'callback') }}
+  <div class="block-body">
+    <h2>The rest, for the day you need it</h2>
+    <p>What is above is enough to start. These are the other things MageML knows how to do.</p>
+    <dl class="rest">
+      {% for item in rest %}
+      <div><dt>{{ item.verb }}</dt><dd>{{ item.text | safe }}</dd></div>
+      {% endfor %}
+    </dl>
+  </div>
+</section>
+
+<section class="block extension" id="what_it_talks_to">
+  {{ node('what_it_talks_to', 'extension') }}
+  <div class="block-body">
+    <h2>Does it talk to what you have?</h2>
+    <p>These are the {{ connections | length }} systems with a page in the documentation. A block can read or write them, a sync copies whole tables on a schedule, and a stream moves messages as they arrive. For everything else a block is code: if there is a package for it, you can use it.</p>
+    <div class="connections" data-connections>
+      <label class="find" hidden><span>Does it talk to</span> <input type="search" placeholder="Snowflake, Kafka, S3…" autocomplete="off" spellcheck="false" data-find></label>
+      <p class="find-result" data-find-result aria-live="polite" hidden></p>
+      <ul>
+        {% for system in connections %}
+        <li data-words="{{ system.words }}"{% if system.first %} data-first{% endif %}><b>{{ system.name }}</b> <span>{% for kind, href in system.kinds %}<a href="{{ href }}">{{ kind }}</a>{% endfor %}</span></li>
+        {% endfor %}
+      </ul>
+      <button class="more" type="button" data-more hidden></button>
+    </div>
+  </div>
+</section>
+
+<section class="block conditional" id="house_rules">
+  {{ node('house_rules', 'conditional') }}
+  <div class="block-body">
+    <h2>House rules</h2>
+    <p>What you can expect from the people who make MageML, and where to check it.</p>
+    <ol class="rules">
+      <li><h3>A number comes with its method</h3><p>Every speed on this page links to how it was measured, on what machine, and to the cases where it does not help. If a feature makes something slower, the page says so. {{ doc('production/pipeline-performance', 'Pipeline performance') }}</p></li>
+      <li><h3>If a value can change, the guide says where</h3><p>Rust blocks read decimals exactly, time zones are kept, and large integers reach R as integers. R has no exact decimals, so there they become doubles, and it is written down. {{ doc('guides/blocks/r-blocks', 'What R receives') }}</p></li>
+      <li><h3>What you do stays with you</h3><p>MageML sends no usage statistics and signs you in only with the providers you set up. This page doesn't track you either: it asks nothing of any other site.</p></li>
+      <li><h3>You write the code</h3><p>No assistant appears while you work and no generative feature is pushed at you. It is a good place to write code, to run it and to look at the result.</p></li>
+      <li><h3>Rust where it counts</h3><p>The engine under services, streams and syncs is Rust, because there it saves time and memory. Your blocks stay in the language you think in.</p></li>
+      <li><h3>A fix comes with its test</h3><p>One that fails without the fix. The repository has more than {{ tests | number }} tests, and they run before every release. {{ doc('development/ci', 'How MageML is tested') }}</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="block data_exporter" id="start">
+  {{ node('start', 'data_exporter') }}
+  <div class="block-body">
+    <h2>Start with four commands</h2>
+    <p>You need <a href="https://docs.astral.sh/uv/">uv</a> and a Mac with Apple silicon, Linux, or Windows with WSL 2. You don't need Rust, R or a compiler to install it.</p>
+    <div class="code" data-title="Terminal"><div class="code-head"><span>Terminal</span></div><pre tabindex="0"><code>uv init --python 3.12 my-pipelines
+cd my-pipelines
+uv add mage-ml
+uv run mage start my_project</code></pre></div>
+    <p>Open <code>http://localhost:6789</code> and sign in with <code>admin@admin.com</code> and <code>admin</code>. Then pick a way in:</p>
+    <ul class="paths">
+      <li><a href="{{ base }}docs/getting-started/polyglot-pipeline/"><b>Your first pipeline</b> in Python, Rust and R, from an empty project to a schedule</a></li>
+      <li><a href="{{ base }}docs/getting-started/pipeline-to-production/"><b>From pipeline to production</b> with a contract, a monitor, run records and an export</a></li>
+      <li><a href="{{ base }}docs/getting-started/inference-service/"><b>An inference service</b> that scores in Python, Rust and R and answers over HTTP</a></li>
+      <li><a href="{{ base }}docs/getting-started/playground/"><b>The playground</b>, with a shop's database and eleven pipelines ready to break</a></li>
+      <li><a href="#real_projects"><b>A whole project</b>, from the download to an analysis or a forecast</a></li>
+    </ul>
+  </div>
+</section>
+
+<section class="block markdown" id="questions">
+  {{ node('questions', 'markdown') }}
+  <div class="block-body">
+    <h2>Questions people ask</h2>
+    <div class="questions">
+      <details><summary>Do I need to know Rust?</summary><p>No. A pipeline can be all Python, all SQL or all R, and MageML installs already compiled. If one day a step is too slow, the <a href="{{ base }}docs/guides/blocks/rust-blocks/">Rust guide</a> shows how to write that one in Rust.</p></details>
+      <details><summary>Is it the same as Mage?</summary><p>It is a fork of <a href="https://github.com/mage-ai/mage-ai">Mage</a> 0.9.79, with the same license, and it keeps the <code>mage_ai</code> package and the <code>mage</code> command. Workers, Rust and R blocks, compilation, contracts, services and the Rust engine are MageML's. <code>pip install mage-ai</code> installs the original, <code>mage-ml</code> installs this one.</p></details>
+      <details><summary>We already have Airflow. Is there a place for it?</summary><p>MageML has its own schedules, retries and backfills, so it can work alone. If Airflow already runs your company, there are <a href="{{ base }}docs/integrations/airflow/integrate-mage-airflow/">operators</a> that start MageML pipelines from a DAG.</p></details>
+      <details><summary>Do I have to work in the browser?</summary><p>No. Blocks are files: write them in your editor and run them with <code>mage run</code>. In the terminal, <code>mage tui</code> shows how every pipeline is doing. The <a href="{{ base }}docs/cli/">command line</a> covers the whole life of a project.</p></details>
+      <details><summary>Where does my data go?</summary><p>Where you send it. MageML runs on your machine or your servers, and outputs stay in a folder or a bucket of yours.</p></details>
+      <details><summary>Is it ready for production?</summary><p>It is version {{ version }} and it moves fast. Every release lists what changed, and an exported service pins the version of every package in it. Pin yours too, read the <a href="{{ base }}docs/development/release-notes/">release notes</a> before you upgrade, and tell us what breaks.</p></details>
+      <details><summary>What does it cost?</summary><p>Nothing. Apache 2.0, and you host it yourself. If it is useful to you, <a href="{{ repository }}/issues">an issue with what went wrong</a> is worth more to us than a star.</p></details>
+    </div>
+  </div>
+</section>
+</div>
+
+<section class="finish" id="run_summary" aria-labelledby="finish-title">
+  <svg class="crab" viewBox="-1 -2 18 18" shape-rendering="crispEdges" aria-hidden="true">{{ crab | safe }}</svg>
+  <div>
+    <h2 id="finish-title">Pipeline run completed</h2>
+    <p>This page was a pipeline as well: thirteen blocks, and you were the data.</p>
+    <pre class="summary" data-summary tabindex="0">{{ '%-24s%9s' | format('Block', 'Seconds') }}
+{% for name in order %}
+{{ '%-24s%9s' | format(name, '-') }}
+{% endfor %}</pre>
+    <p class="fine">Your browser counted these seconds and will forget them when you leave. Nobody else knows.</p>
+    <div class="actions">
+      <a class="button" href="{{ base }}docs/getting-started/setup/">Install MageML</a>
+      <a class="button quiet" href="{{ repository }}">Read the code</a>
+    </div>
+  </div>
+</section>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{{ base }}assets/js/landing.js" defer></script>
+<script type="application/json" id="recorded">{{ recorded | safe }}</script>{% endblock %}

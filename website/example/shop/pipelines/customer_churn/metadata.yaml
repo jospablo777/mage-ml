@@ -1,0 +1,48 @@
+blocks:
+- all_upstream_blocks_executed: true
+  configuration:
+    data_provider: duckdb
+    data_provider_profile: default
+    export_write_policy: replace
+    contract: orders
+  downstream_blocks: [clean_orders]
+  executor_type: local_python
+  language: sql
+  name: load_orders
+  type: data_loader
+  upstream_blocks: []
+  uuid: load_orders
+- downstream_blocks: [customer_features]
+  executor_type: local_python
+  language: rust
+  name: clean_orders
+  type: transformer
+  upstream_blocks: [load_orders]
+  uuid: clean_orders
+- downstream_blocks: [churn_score]
+  executor_type: local_python
+  language: rust
+  name: customer_features
+  type: transformer
+  upstream_blocks: [clean_orders]
+  uuid: customer_features
+- downstream_blocks: [churn_report]
+  executor_type: local_python
+  language: python
+  name: churn_score
+  type: transformer
+  upstream_blocks: [customer_features]
+  uuid: churn_score
+- downstream_blocks: []
+  executor_type: local_python
+  language: r
+  name: churn_report
+  type: data_exporter
+  upstream_blocks: [churn_score]
+  uuid: churn_report
+data_integration: null
+description: Which customers may not come back, from the shop's orders
+name: customer_churn
+type: python
+uuid: customer_churn
+widgets: []

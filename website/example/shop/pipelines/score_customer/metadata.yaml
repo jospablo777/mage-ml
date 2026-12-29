@@ -1,0 +1,20 @@
+blocks:
+- downstream_blocks: [churn_score]
+  executor_type: local_python
+  language: python
+  name: requested_customers
+  type: data_loader
+  upstream_blocks: []
+  uuid: requested_customers
+- downstream_blocks: []
+  executor_type: local_python
+  language: python
+  name: churn_score
+  type: transformer
+  upstream_blocks: [requested_customers]
+  uuid: churn_score
+description: Scores the customers of a request with the block the nightly run uses.
+name: score_customer
+type: python
+uuid: score_customer
+widgets: []

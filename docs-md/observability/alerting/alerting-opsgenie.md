@@ -34,7 +34,7 @@ Follow these steps to add that Opsgenie Configuration to your project settings:
 4. In the `metadata.yaml` file, add a section with the following
    configuration or update the existing `notification_config` section:
 
-```yaml
+    ```yaml
     notification_config:
       alert_on:
         - trigger_failure
@@ -51,7 +51,7 @@ Follow these steps to add that Opsgenie Configuration to your project settings:
 
 5. In the `metadata.yaml` file, add the following values:
 
-```yaml
+    ```yaml
     notification_config:
       alert_on:
         ...

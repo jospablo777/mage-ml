@@ -32,7 +32,7 @@ use RabbitMQ locally
 
 2. Execute this snippet:
 
-```Python
+    ```Python
     import pika
 
     connection = pika.BlockingConnection(
@@ -68,7 +68,7 @@ use RabbitMQ locally
 2. On the pipelines page, click <b>`+ New`</b>, then select `Streaming`.
 3. Add a data loader block, select `RabbitMQ`, and paste the following:
 
-```yaml
+    ```yaml
     connector_type: 'rabbitmq'
     connection_host: localhost
     connection_port: 5672
@@ -81,7 +81,7 @@ use RabbitMQ locally
 
 4. Add a transformer block and paste the following:
 
-```python
+    ```python
     from typing import Dict, List
 
     if 'transformer' not in globals():
@@ -99,7 +99,7 @@ use RabbitMQ locally
 
 5. Add a data exporter block, select `OpenSearch` and paste the following:
 
-```yaml
+    ```yaml
     connector_type: opensearch
     host: https://search-something-abcdefg123456.us-west-1.es.amazonaws.com/
     index_name: python-test-index
@@ -137,7 +137,7 @@ You should see an output like this:
 
 1. Execute this snippet:
 
-```python
+    ```python
     import json
 
     import pika

@@ -29,7 +29,7 @@ Follow the [MageML project setup instructions](repository-setup.md).
 
 1. If you haven’t already, create a new AWS ECR repository.
 1. You’ll need AWS credentials with the following policy permissions:
-```json
+    ```json
     {
       "Version": "2012-10-17",
       "Statement": [
@@ -71,7 +71,7 @@ Follow the [MageML project setup instructions](repository-setup.md).
 1. Create a new file in your repository and name it `.gitlab-ci.yml`.
    If you followed the [MageML project setup instructions](repository-setup.md),
    then your current folder structure could look like this:
-```
+    ```
     my_team/
     |   demo_project/
     |   .gitlab-ci.yml
@@ -80,7 +80,7 @@ Follow the [MageML project setup instructions](repository-setup.md).
 1. Copy the contents of this [GitLab CI/CD template file](https://github.com/jospablo777/mage-ml/blob/main/templates/gitlab_cicd/aws.gitlab-ci.yml)
    and paste it into the file named `.gitlab-ci.yml`.
 1. Change the following values in the file named `.gitlab-ci.yml` under the key labeled `variables`:
-```yaml
+    ```yaml
     variables:
       REPOSITORY_URL: ...
       CLUSTER_NAME: ...
@@ -98,7 +98,7 @@ Follow the [MageML project setup instructions](repository-setup.md).
 1. If you use a different branch than `main`, for example `master`,
     you must edit the value `only` under the `build` and `deploy` key in the file `.gitlab-ci.yml`.
     For example:
-```yaml
+    ```yaml
     build:
       # other settings
       only:

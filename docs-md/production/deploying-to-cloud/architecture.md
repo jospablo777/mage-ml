@@ -80,11 +80,11 @@ and running multiple replicas of each.
 
 To separate the web server and scheduler, you can override the container command with the commands below:
 * Run scheduler only (The scheduler doesn't need dedicated IP and port)
-```bash
+    ```bash
     /app/run_app.sh mage start project_name --instance-type scheduler
     ```
 * Run web server only
-```bash
+    ```bash
     /app/run_app.sh mage start project_name --instance-type web_server
     ```
 

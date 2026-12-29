@@ -206,7 +206,7 @@ serde_config:
 * Specify the `serialization_method` to `PROTOBUF`.
 * Set the `schema_classpath` to the path to the Python schema class. Test whether you have access the the schema with the code
   in a scratchpad.
-```python
+  ```python
   from path.to.schema import SchemaClass
   ```
 
@@ -305,7 +305,7 @@ The 1.5x multiplier accounts for overhead. Ensure your consumer process has at l
 **Solution:**
 1. Calculate: `max_partition_fetch_bytes ÷ average_message_size = max_messages_per_partition`
 2. Increase `max_partition_fetch_bytes`:
-```yaml
+   ```yaml
    max_partition_fetch_bytes: 5242880  # 5MB (or higher)
    ```
 3. Verify broker settings allow this value:

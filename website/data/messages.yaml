@@ -1,0 +1,97 @@
+# "Messages you may have had this week": what somebody writes, and what MageML does about it.
+- id: data
+  name: Data engineering
+  messages:
+  - time: Mon 07:12
+    said: The load failed at block 7 of 9.
+    answer: >-
+      Fix the block and press <b>Retry incomplete blocks</b>. The six before it already have
+      their outputs, so they don't run again.
+    page: orchestration/pipeline-runs/retrying-block-runs
+    link: Retry a run
+  - time: Mon 08:30
+    said: Someone renamed a column and the dashboard is empty.
+    answer: >-
+      <b>Compile</b> looks up every column your Python blocks read in what the block before
+      them gives. With a contract on that block a missing column is an error, with the file and
+      the line, and nothing has run yet.
+    page: guides/pipelines/compilation
+    link: Columns between blocks
+  - time: Tue 10:05
+    said: 293 orders came without an amount. Do we stop everything?
+    answer: >-
+      Write <code>on_violation: drop</code> in the contract. Those rows go to a quarantine file
+      with the rule each one broke, and the rest go on. The pipeline above did it this morning,
+      with those same 293.
+    page: guides/blocks/contracts-quarantine
+    link: Send bad rows to quarantine
+  - time: Wed 11:40
+    said: Copying that PostgreSQL table takes forever.
+    answer: >-
+      A million rows took 30.1 s and 229 MB with the old Python connector. The one in Rust
+      takes 1.2 s and 20 MB, with the same settings.
+    page: data-integrations/sources/postgresql
+    link: The PostgreSQL source
+  - time: Thu 15:20
+    said: Last Tuesday is wrong. Can you run just that day again?
+    answer: >-
+      Yes. In a partitioned pipeline each run owns one day and replaces only that day, and a
+      backfill makes the runs for as many days as you ask.
+    page: orchestration/partitions
+    link: Partitions
+  - time: Sat 02:47
+    said: The topic has a message nobody can parse, and everything behind it is waiting.
+    answer: >-
+      That message goes to dead letters with its error and the stream continues. Its position
+      in the topic moves only when every destination has the batch, so a restart loses nothing.
+    page: production/stream-services
+    link: Stream services
+- id: ml
+  name: ML engineering
+  messages:
+  - time: Mon 09:02
+    said: Which data trained version 7?
+    answer: >-
+      Every run keeps its code, its packages, its variables and a fingerprint of each output.
+      <code>mage reproduce</code> runs it again with its own code and tells you, block by block,
+      whether the result is the same.
+    page: guides/pipelines/run-records
+    link: Run records
+  - time: Tue 09:47
+    said: Feast wants pandas 2. We moved to pandas 3 in March.
+    answer: >-
+      Give that block a <b>Python worker</b>: an environment with its own packages, and its own
+      Python if it needs one. The blocks around it stay on pandas 3 and the tables cross as
+      Arrow.
+    page: guides/pipelines/python-workers
+    link: Python workers
+  - time: Wed 11:15
+    said: The app needs predictions over HTTP. For Friday.
+    answer: >-
+      <code>mage export service</code> writes the Docker image with the API in front. The block
+      that scores every night scores the request too, so there is no second version of the model
+      code to keep equal.
+    page: getting-started/inference-service
+    link: Serve predictions
+  - time: Wed 14:30
+    said: Version 8 looks better offline.
+    answer: >-
+      Let it answer 5% of the calls. Its share grows while errors, latency and agreement with
+      version 7 stay inside the limits you wrote, and drops to zero by itself when one doesn't.
+    page: guides/pipelines/model-rollout
+    link: Roll out a model
+  - time: Thu 16:55
+    said: The scores look strange since Saturday.
+    answer: >-
+      A <b>monitor</b> compares each run with the ones before it: drift, missing values, number
+      of rows, age of the data. When it fails it writes to you, and it can start the pipeline
+      that trains the model.
+    page: guides/pipelines/monitoring
+    link: Monitoring
+  - time: Fri 18:20
+    said: This one needs a GPU and 32 GB, just for ten minutes.
+    answer: >-
+      Send that block to Kubernetes or to a Ray cluster and leave the others where they are.
+      What it prints comes back to its log while it runs.
+    page: guides/pipelines/heavy-block-on-kubernetes
+    link: Heavy blocks

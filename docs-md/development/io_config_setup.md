@@ -318,7 +318,7 @@ The following database and storage integrations use `io_config.yaml` for credent
 
 - Make sure you are importing from `mage_ai.io.config` (not `mage_ai.io.io_config`).
 - Example:
-```python
+  ```python
   from mage_ai.io.config import ConfigFileLoader
   ```
 

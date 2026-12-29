@@ -41,7 +41,7 @@ Kafka stream, or Kafka to PostgreSQL, can be
 | [`ibm_mq`](#ibm-mq) | Syncpoint committed after the sinks | Competing consumers | Syncpoint commit | No | |
 | [`activemq`](#activemq) | Cumulative ACK after the sinks | Competing consumers | Receipt of the batch's last frame | No | |
 | [`amazon_sqs`](#amazon-sqs) | Deleted after the sinks; visibility kept while a batch runs | Competing consumers | | | MageML deletes on receipt; `MANUAL` refused |
-| [`google_cloud_pubsub`](#google-cloud-pub/sub) | Acked after the sinks; deadlines extended | Competing subscribers | Publish answered | No | |
+| [`google_cloud_pubsub`](#google-cloud-pubsub) | Acked after the sinks; deadlines extended | Competing subscribers | Publish answered | No | |
 | [`mongodb`](#mongodb) | Resume token saved in the database | One | Bulk write | Upserts with `unique_constraints` | |
 | [`postgres`](#postgresql-changes) (source) | End LSN confirmed to the slot | One | | | Position kept in the slot |
 | [`influxdb`](/guides/streaming/sources/influxdb#on-the-engine) (source) | End of the last window saved in the stream's state after the sinks | One | | | Windows moved back by `time_delay` |

@@ -28,7 +28,7 @@ the Google Cloud PubSub service locally through an emulator (see more details at
 2. On the pipelines page, click <b>`+ New`</b>, then select `Streaming`.
 3. Add a data loader block, select `Google Cloud PubSub`, and change the settings to those of your PubSub project:
 
-```yaml
+    ```yaml
     connector_type: google_cloud_pubsub
     project_id: test-project-id
     topic_id: test-topic-id
@@ -41,7 +41,7 @@ the Google Cloud PubSub service locally through an emulator (see more details at
 
 4. Add a transformer block and paste the following:
 
-```python
+    ```python
     from typing import Dict, List
 
     if 'transformer' not in globals():
@@ -65,12 +65,13 @@ the Google Cloud PubSub service locally through an emulator (see more details at
 
 5. Add a data exporter block, select `Dummy` and keep the default settings:
 
-```yaml
+    ```yaml
     connector_type: dummy
     print_msg: true
     ```
 
 ![Image of the testing pipeline for "Google Cloud PubSub Source"](../../../../docs/guides/streaming/sources/google_cloud_pubsub_source.png)
+
 ---
 
 ## Test pipeline
@@ -141,6 +142,6 @@ are available to subscriber applications.
 
 ## In an exported service
 
-[Exported services](../../../production/stream-services.md#google-cloud-pub/sub) run this source and
+[Exported services](../../../production/stream-services.md#google-cloud-pubsub) run this source and
 the Pub/Sub sink in the Rust engine, with the same settings and messages. A message is
 acknowledged once every sink took its batch, so a failure loses nothing.

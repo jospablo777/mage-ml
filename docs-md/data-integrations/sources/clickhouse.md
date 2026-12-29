@@ -46,7 +46,7 @@ properties.
 1. Create a pipeline of type **Data integration** and choose **ClickHouse** as the source.
    Fill its settings, with the password as a secret:
 
-```yaml
+   ```yaml
    host: clickhouse.internal
    port: 8123
    username: pipelines

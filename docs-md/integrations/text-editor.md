@@ -159,7 +159,7 @@ would normally pass to `SparkConf` (e.g., `spark_master`, `executor_env`,
 **`retry_config`** (object)
 
 Retry configuration at the pipeline level.
-See [documentation](../orchestration/pipeline-runs/retrying-block-runs.md#3-pipeline-level-retry-config) for details.
+See [documentation](../orchestration/pipeline-runs/retrying-block-runs.md#3-pipeline-level-retry_config) for details.
 
 **`notification_config`** (object)
 

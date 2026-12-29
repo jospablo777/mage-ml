@@ -10,20 +10,20 @@ environment, so their packages cannot clash.
 
 1. Install the provider in Airflow (Airflow 3, or 2.10):
 
-```bash
+   ```bash
    uv pip install mageml-airflow
    ```
 
 2. Add a connection of type **MageML service**: the service URL as its host and the
    service token (`MAGE_SERVICE_TOKEN`) as its password. As an environment variable:
 
-```bash
+   ```bash
    export AIRFLOW_CONN_MAGEML_DEFAULT='{"conn_type": "mageml_service", "host": "http://shop-live.internal:8080", "password": "..."}'
    ```
 
 3. Use the operator:
 
-```python
+   ```python
    from airflow.sdk import DAG
    from mageml_airflow.operators import MageMLServiceRunOperator
 
@@ -84,13 +84,13 @@ API trigger named **Airflow**, which the operator makes when the pipeline has no
 1. Add a connection of type **MageML server**: the server URL as its host, and the email
    and password of a user with the editor role as its login and password:
 
-```bash
+   ```bash
    export AIRFLOW_CONN_MAGEML_SERVER_DEFAULT='{"conn_type": "mageml_server", "host": "http://mageml.internal:6789", "login": "airflow@example.com", "password": "..."}'
    ```
 
 2. Use the operator:
 
-```python
+   ```python
    from airflow.sdk import DAG
    from mageml_airflow.operators import MageMLPipelineOperator
 

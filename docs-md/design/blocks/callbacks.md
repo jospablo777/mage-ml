@@ -23,7 +23,7 @@ any associated callback blocks will also be executed depending on the status of 
 
 1. Then, you add the following callback block to your pipeline:
 
-```python
+    ```python
     @callback('success')
     def hello_world(parent_block_data, **kwargs):
         # some code...

@@ -4,7 +4,7 @@
 
 MageML is a platform for building, running and shipping data and machine learning
 pipelines. It is based on [Mage](https://github.com/mage-ai/mage-ai) 0.9.79 and runs on
-Python 3.12 with pandas 3, Polars 2 and pyarrow 26.
+Python 3.12 to 3.14 with pandas 3, Polars 2 and pyarrow 26 or newer.
 
 Each step of a pipeline is a block: a file of Python, SQL, R or Rust that you run and
 inspect in the editor, then schedule. In production, chains of blocks run together and

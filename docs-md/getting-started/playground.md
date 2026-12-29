@@ -93,7 +93,7 @@ which blocks run together and which side by side.
 - **Pipeline services.** Export a pipeline and run it without MageML against the playground
   database:
 
-```bash
+  ```bash
   mage export service playground/shop_lab rust_session_scores --out /tmp/rust-scores
   docker build -t rust-scores /tmp/rust-scores
   docker run --rm --network mage-playground_default \

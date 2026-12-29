@@ -38,7 +38,7 @@ Start MageML (`MYSQL_PASSWORD=mage mage start changes_demo`), then follow
 1. **New pipeline** → **Data integration**.
 2. Source **MySQL**, reading the database `shop`:
 
-```yaml
+   ```yaml
    database: shop
    host: 127.0.0.1
    port: 3306
@@ -49,7 +49,7 @@ Start MageML (`MYSQL_PASSWORD=mage mage start changes_demo`), then follow
    Select the stream `orders` and choose **LOG_BASED** as its replication method.
 3. Destination **MySQL**, writing into the database `copy`:
 
-```yaml
+   ```yaml
    database: copy
    host: 127.0.0.1
    port: 3306

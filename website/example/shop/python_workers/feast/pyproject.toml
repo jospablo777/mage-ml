@@ -1,0 +1,9 @@
+[project]
+name = "mageml-worker-feast"
+version = "0"
+requires-python = ">=3.12"
+dependencies = ["feast>=0.50", "pandas>=2.2,<3", "pyarrow"]
+
+[tool.mageml.worker]
+label = "Feast worker"
+description = "Feature retrieval with Feast, which needs pandas 2"

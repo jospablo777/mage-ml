@@ -1,0 +1,8 @@
+triggers:
+- name: every_morning
+  schedule_type: time
+  schedule_interval: 0 6 * * *
+  start_time: 2026-01-01
+  status: active
+  settings:
+    skip_if_previous_running: true

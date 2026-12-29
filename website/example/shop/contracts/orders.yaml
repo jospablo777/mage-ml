@@ -1,0 +1,7 @@
+version: 1.0.0
+description: The shop's nightly order export.
+on_violation: warn
+columns:
+  order_id: {type: integer, nullable: false, on_violation: fail}
+  amount: {type: float, nullable: false, on_violation: drop}
+  currency: {type: string, values: [USD, EUR, CRC]}

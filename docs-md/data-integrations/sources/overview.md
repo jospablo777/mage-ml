@@ -2,8 +2,6 @@
 
 *A source is a system that you want to load data from and synchronize it into another system. A source can be a 3rd party API, SaaS, database, data warehouse, or a data lake.*
 
-<img src="https://mage-ai.github.io/assets/mage-sources.png" alt="mage sources" width="500" />
-
 ## Singer spec
 
 MageML uses the data engineering community standard for data integrations called the

@@ -46,7 +46,7 @@ Start MageML (`mage start search_demo`), then follow
 2. Source **MongoDB**, with this configuration, then select the stream `orders` with the
    replication method `FULL_TABLE`:
 
-```yaml
+   ```yaml
    host: 127.0.0.1
    port: 27017
    database: shop
@@ -55,7 +55,7 @@ Start MageML (`mage start search_demo`), then follow
 
 3. Destination **Elasticsearch**:
 
-```yaml
+   ```yaml
    scheme: http
    host: 127.0.0.1
    port: 9200

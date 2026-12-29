@@ -35,7 +35,7 @@ By default, MageML uses the pipeline’s `table` name to set the OpenSearch **in
 - Each record is a JSON document of the index `index_format` names for it.
 - `index_schema_fields` and `metadata_fields` are set per stream:
 
-```yaml
+  ```yaml
   index_format: "{% raw %}{{ stream_name }}-{{ region }}{% endraw %}"
   index_schema_fields:
     orders:

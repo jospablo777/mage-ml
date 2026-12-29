@@ -15,7 +15,7 @@ use Kafka locally:
    `git clone https://github.com/wurstmeister/kafka-docker.git`.
 2. Change directory into that repository: `cd kafka-docker`.
 3. Edit the `docker-compose.yml` file to match this:
-```yaml
+   ```yaml
    version: "2"
    services:
      zookeeper:
@@ -39,33 +39,33 @@ use Kafka locally:
          - /var/run/docker.sock:/var/run/docker.sock
    ```
 4. Start Docker:
-```bash
+   ```bash
    docker-compose up
    ```
    If you encounter the error `command not found: docker-compose`,
    try running the following command instead:
-```bash
+   ```bash
    docker compose up
    ```
 5. Start a terminal session in the running container:
-```bash
+   ```bash
    docker exec -i -t -u root $(docker ps | grep docker_kafka | cut -d' ' -f1) /bin/bash
    ```
 6. Create a topic:
-```bash
+   ```bash
    $KAFKA_HOME/bin/kafka-topics.sh --create --partitions 4 --bootstrap-server kafka:9092 --topic test
    ```
 7. List all available topics in Kafka instance:
-```bash
+   ```bash
    $KAFKA_HOME/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
    ```
 8. Start a producer on topic named `test`:
-```bash
+   ```bash
    $KAFKA_HOME/bin/kafka-console-producer.sh --broker-list kafka:9092 --topic=test
    ```
 9. Send messages to the topic named `test` by typing the following JSON strings in the
    terminal (Kafka messages are assumed to be in JSON format unless the source sets a `serde_config`):
-```bash
+   ```bash
    >{ "hello": 1 }
    >{ "this is a test": 1 }
    >{ "test": 1 }
@@ -138,7 +138,7 @@ Docker container, do the following:
 1. Clone MageML: `git clone https://github.com/jospablo777/mage-ml.git`.
 2. Change directory into it: `cd mage-ml`.
 3. Edit the `docker-compose.yml` file to match this:
-```yaml
+   ```yaml
    version: '3'
    services:
      server:
@@ -167,7 +167,7 @@ Start MageML. If you haven’t done this before, refer to the
 1. Open MageML in your browser.
 2. On the pipelines page, click <b>`+ New`</b>, then select `Streaming`.
 3. Add a data loader block, select `Kafka`, and paste the following:
-```yaml
+   ```yaml
    connector_type: kafka
    bootstrap_server: "localhost:9092"
    topic: test
@@ -182,7 +182,7 @@ Start MageML. If you haven’t done this before, refer to the
       The default batch size is 100. You can adjust the batch size in the source config.
 4. Add a transformer block and paste the following:
 
-```python
+   ```python
    from typing import Dict, List
 
    if 'transformer' not in globals():
@@ -197,7 +197,7 @@ Start MageML. If you haven’t done this before, refer to the
    ```
 
 5. Add a data exporter block, select `OpenSearch` and paste the following:
-```yaml
+   ```yaml
    connector_type: opensearch
    host: https://search-something-abcdefg123456.us-west-1.es.amazonaws.com/
    index_name: python-test-index
@@ -225,12 +225,12 @@ You should see an output like this:
 
 1. Open a terminal on your local workstation.
 2. Install `kafka-python`:
-```bash
+   ```bash
    pip install kafka-python
    ```
 3. Open a Python shell and write the following code to publish messages:
 
-```python
+   ```python
    from kafka import KafkaProducer
    from random import random
    import json

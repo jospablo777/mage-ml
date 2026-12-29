@@ -20,7 +20,7 @@ In a source checkout, add `--extra s3` to the `uv sync` command you installed wi
 3. Scroll down and click on a file named `io_config.yaml`.
 4. Enter the following keys and values under the key named `default` (you can
    have multiple profiles, add it under whichever is relevant to you)
-```yaml
+   ```yaml
    version: 0.1.1
    default:
      B2_APPLICATION_KEY_ID: ...
@@ -46,7 +46,7 @@ In a source checkout, add `--extra s3` to the `uv sync` command you installed wi
 4. Enter this code snippet (note: change the `config_profile` from `default` if
    you have a different profile):
 
-```python
+   ```python
    from mage_ai.settings.repo import get_repo_path
    from mage_ai.io.config import ConfigFileLoader
    from mage_ai.io.backblaze_b2 import BackblazeB2

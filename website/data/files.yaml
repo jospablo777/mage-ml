@@ -1,0 +1,48 @@
+# The files of website/example/shop that the landing page explains, in this order.
+- path: transformers/clean_orders.rs
+  title: A block
+  text: >-
+    One function. The other pipeline of the project, the one that trains the model, uses this
+    same file: a block can belong to several pipelines.
+  page: guides/blocks/rust-blocks
+- path: pipelines/customer_churn/metadata.yaml
+  title: The pipeline
+  text: >-
+    Which blocks, and what each one waits for. The editor writes this file when you draw an
+    arrow, and you can write it by hand.
+  page: design/abstractions/project-structure
+- path: pipelines/customer_churn/triggers.yaml
+  title: When it runs
+  text: >-
+    Every day at six. A pipeline can also start from an API call, or when another one ends.
+  page: orchestration/triggers/configure-triggers-in-code
+- path: contracts/orders.yaml
+  title: What the data must look like
+  text: >-
+    An order without an identifier stops the run. An order without an amount goes to
+    quarantine, with the rule it broke, and the others go on.
+  page: guides/blocks/data-contracts
+- path: monitors/churn_scores.yaml
+  title: What to watch, and what to do
+  text: >-
+    Each night's scores are compared with the night before. When they drift too far, the
+    pipeline that trains the model starts by itself, at most once a day.
+  page: guides/pipelines/retrain-on-drift
+- path: data_exporters/train_model.py
+  title: How the model is made
+  text: >-
+    Trains, checks the model on customers it has not seen, and refuses to replace the one in
+    use when the new one is worse than the limit.
+  page: guides/pipelines/model-releases
+- path: python_workers/feast/pyproject.toml
+  title: A Python of its own
+  text: >-
+    Feast needs pandas 2 and the rest of the project is on pandas 3. The blocks that use Feast
+    run with this environment, and the others don't notice.
+  page: guides/pipelines/python-workers
+- path: services/churn/service.yaml
+  title: What ships
+  text: >-
+    These two pipelines, together, in one Docker image. Secrets stay in the environment and
+    only their names are written in the project.
+  page: production/services-page

@@ -42,7 +42,7 @@ then follow [How to build a data integration pipeline](data-integration-pipeline
 2. Source **MySQL**, with this configuration, then select the stream `orders` with `id`
    as its key property:
 
-```yaml
+   ```yaml
    database: shop
    host: 127.0.0.1
    port: 3306
@@ -52,7 +52,7 @@ then follow [How to build a data integration pipeline](data-integration-pipeline
 
 3. Destination **ClickHouse**, writing the table `orders`, with the record metadata:
 
-```yaml
+   ```yaml
    sqlalchemy_url: "clickhouse+http://mage:{{ env_var('CLICKHOUSE_PASSWORD') }}@localhost:8123/analytics"
    table_name: orders
    add_record_metadata: true

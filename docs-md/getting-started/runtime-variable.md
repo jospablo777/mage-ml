@@ -151,7 +151,7 @@ Runtime variables make this a simple task:
    will specify the log folder and the date to load logs from using **runtime
    variables** which are passed to this block via the `**kwargs` parameter.
 
-```python
+   ```python
    from datetime import datetime, timedelta, date
    from pandas import DataFrame, concat, read_csv
    from pathlib import Path
@@ -182,7 +182,7 @@ Runtime variables make this a simple task:
 
 2. Calculate the distribution of log types over this date
 
-```python
+   ```python
    from pandas import DataFrame
    from os import path
    import pandas as pd

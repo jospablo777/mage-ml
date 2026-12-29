@@ -2,8 +2,6 @@
 
 *How to organize, filter, group, and tag pipelines in MageML.*
 
-![Mario pipe](https://github.com/mage-ai/mage-ai/assets/59450879/750168bc-9a42-4083-badd-adc120b5f97b)
-
 A [pipeline](../design/core-abstractions.md#pipeline) contains references to all the blocks of code you want to run, charts for visualizing data, and organizes the dependency between each block of code.
 
 In the MageML UI, pipelines can be filtered and grouped to make it easier to find the pipeline you want to run. You can also tag pipelines to make it easier to find pipelines that are related to each other.

@@ -2,8 +2,6 @@
 
 *These are the fundamental concepts that MageML uses to operate.*
 
-<img src="https://user-images.githubusercontent.com/78053898/198752755-ed44ffd6-7e6c-45d3-a4ca-91f2810ce46c.svg" alt="Core abstractions" />
-
 ## Project
 
 A project forms the basis for all the work you do in MageML. It contains the code for your data pipelines, blocks, and other project-specific data. You can think of it like a GitHub repo: it can even track your [file history, too](../guides/developer-ux/file-browser.md#file-versions).

@@ -39,11 +39,11 @@ outputs:
     type: bigquery
 ```
 
-        > Note
-        >
-        > This code example assumes your credentials JSON file downloaded from GCP is named
-        > `gcp_credentials.json` and that the mount path (e.g. `-v`) you used when running Docker
-        > is `/home/secrets`.
+> Note
+>
+> This code example assumes your credentials JSON file downloaded from GCP is named
+> `gcp_credentials.json` and that the mount path (e.g. `-v`) you used when running Docker
+> is `/home/secrets`.
 
 ---
 
@@ -51,13 +51,13 @@ outputs:
 
 1. Authenticate locally by running this command in your local terminal:
 
-```
+    ```
     gcloud auth application-default login
     ```
 
 1. Create a new `.env` file in your MageML project folder with the following values:
 
-```
+    ```
     GOOGLE_APPLICATION_CREDENTIALS="[PATH TO YOUR USER CREDENTIALS, MOST LIKELY: ~/.config/gcloud/application_default_credentials.json]"
     GCS_BUCKET=[YOUR DEV BUCKET]
     GCLOUD_PROJECT=[YOUR PROJECT]
@@ -67,20 +67,20 @@ outputs:
 See [environment variables](../../../development/variables/environment-variables.md) to learn how to do this.
     For example, set the environment variable to:
 
-```
+    ```
     -e GOOGLE_APPLICATION_CREDENTIALS=/tmp/keys/FILE_NAME.json
     ```
 
 1. Run MageML and mount the credentials file as a volume in Docker.
     For example:
 
-```
+    ```
     -v ~/.config/gcloud/application_default_credentials.json:/tmp/keys/FILE_NAME.json
     ```
 
 1. Here is an example code snippet:
 
-```python
+    ```python
     from google.cloud import storage
     from pandas import DataFrame
     from datetime import datetime

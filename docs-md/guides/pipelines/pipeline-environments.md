@@ -16,7 +16,7 @@ the first time a block needs it and reuses it afterwards.
 
 1. Put a requirements file in the pipeline's folder, `pipelines/<pipeline uuid>/`:
 
-```text
+   ```text
    scikit-learn==1.5.2
    six==1.16.0
    ```

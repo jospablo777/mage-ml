@@ -1,0 +1,26 @@
+# Numbers on the landing page that come from the documentation. `page` is where each one is
+# explained: how it was measured, on what machine, and when it does not help.
+ways:
+  page: production/pipeline-performance
+  axis: [0, 4, 8, 12, 16]
+  rows:
+  - name: Block by block
+    note: each block in its own process
+    seconds: {pandas: 11.55, Polars: 9.13, R: 15.69, Rust: 7.68}
+  - name: Fused and compiled
+    note: what a schedule does by default
+    seconds: {pandas: 2.44, Polars: 2.13, R: 3.72, Rust: 2.04}
+  - name: Exported service
+    note: without the MageML server
+    seconds: {pandas: 0.68, Polars: 0.24, R: 2.47, Rust: 0.24}
+staggered:
+  page: production/pipeline-performance
+  seconds: [0.68, 0.78, 0.78, 0.68, 0.51, 0.24]
+claims:  # text of the landing page, and the page that says the same
+- {text: '30.1 s', page: data-integrations/sources/postgresql, there: '30.1 s, 229 MB'}
+- {text: '1.2 s', page: data-integrations/sources/postgresql, there: '1.2 s, 20 MB'}
+- {text: '229 MB', page: data-integrations/sources/postgresql, there: '30.1 s, 229 MB'}
+- {text: '20 s', page: guides/pipelines/compilation, there: '| 20 s | 952 MB |'}
+- {text: '1.0 s', page: guides/pipelines/compilation, there: '| 1.0 s | 1 MB |'}
+- {text: '952 MB', page: guides/pipelines/compilation, there: '952 MB'}
+- {text: '30 million rows', page: guides/pipelines/compilation, there: '30 million rows'}

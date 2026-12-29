@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% block title %}{{ page.title }} · MageML{% endblock %}
+{% block description %}{{ page.description or ('MageML documentation: ' + page.title) }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ base }}assets/css/docs.css">{% endblock %}
+{% block nav %}
+{% for one in tabs %}
+<a href="{{ base }}docs{{ place(one.pages[0]) }}"{% if one is sameas tab %} aria-current="true"{% endif %}>{{ one.name }}</a>
+{% endfor %}
+{% endblock %}
+{% block menu %}
+<button class="icon-button menu" type="button" data-menu hidden aria-label="Pages of the documentation" aria-expanded="false" aria-controls="side">
+  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></svg>
+</button>
+{% endblock %}
+
+{% macro branch(items) %}
+<ul>
+  {% for item in items %}
+  {% if item is string %}
+  {% set slug = '/' + item.lstrip('/') %}
+  {% if slug in pages %}
+  <li><a href="{{ base }}docs{{ place(slug) }}"{% if slug == page.slug %} aria-current="page"{% endif %}>{{ pages[slug].sidebar }}</a></li>
+  {% endif %}
+  {% else %}
+  <li><details{% if item.group in trail %} open{% endif %}><summary>{{ item.group }}</summary>{{ branch(item.pages) }}</details></li>
+  {% endif %}
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{% block content %}
+<div class="docs">
+  <aside class="side" id="side">
+    <nav aria-label="Documentation">
+      <ul class="side-tabs">{% for one in tabs %}<li><a href="{{ base }}docs{{ place(one.pages[0]) }}"{% if one is sameas tab %} aria-current="true"{% endif %}>{{ one.name }}</a></li>{% endfor %}</ul>
+      {% if tab %}{% for group in tab.groups %}
+      <h2>{{ group.group }}</h2>
+      {{ branch(group.pages) }}
+      {% endfor %}{% endif %}
+    </nav>
+  </aside>
+  <main id="content" class="doc">
+    <p class="trail"><a href="{{ base }}docs/">Docs</a>{% if tab or shelf %} <i>›</i> <span data-pagefind-meta="section">{{ tab.name if tab else shelf }}</span>{% endif %}{% for name in trail %} <i>›</i> {{ name }}{% endfor %}</p>
+    <article data-pagefind-body{% if not tab %} data-pagefind-weight="0.2"{% endif %}>
+      <h1 data-pagefind-meta="title">{{ page.title }}</h1>
+      {% if page.description %}<p class="doc-lead">{{ page.description }}</p>{% endif %}
+      {{ page.body | safe }}
+    </article>
+    <nav class="around" aria-label="Previous and next page">
+      {% if before %}<a href="{{ base }}docs{{ place(before.slug) }}" rel="prev"><small>Before</small>{{ before.title }}</a>{% endif %}
+      {% if after %}<a class="after" href="{{ base }}docs{{ place(after.slug) }}" rel="next"><small>Next</small>{{ after.title }}</a>{% endif %}
+    </nav>
+    <p class="edit"><a href="{{ repository }}/edit/main/{{ page.source }}">Edit this page</a> or <a href="{{ repository }}/issues/new">say what is wrong with it</a>.</p>
+  </main>
+  {% if page.toc | length > 1 %}
+  <nav class="toc" aria-label="On this page">
+    <p>On this page</p>
+    <ul>{% for level, anchor, name in page.toc %}<li class="level-{{ level }}"><a href="#{{ anchor }}">{{ name }}</a></li>{% endfor %}</ul>
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}{% if page.mermaid %}<script src="{{ base }}assets/js/mermaid.min.js" defer></script>
+{% endif %}<script src="{{ base }}assets/js/docs.js" defer></script>{% endblock %}

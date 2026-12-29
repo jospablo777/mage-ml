@@ -36,7 +36,9 @@ COMPONENTS = set(CALLOUTS) | WRAPPERS | {
     'ProOnly',
 }
 ATTRIBUTE = re.compile(r'''([\w:-]+)(?:=(?:"([^"]*)"|'([^']*)'|\{([^}]*)\}))?''')
-FENCE = re.compile(r'^(\s*)(```|~~~)')
+# A fence, and not inline code that starts a line: its first line has no other backticks.
+FENCE = re.compile(r'^(\s*)(`{3,}(?=[^`]*$)|~{3,})')
+LIST_ITEM = re.compile(r'\s*([-*+]|\d+[.)])\s')
 
 
 def attributes(text: str) -> Dict[str, str]:
@@ -136,7 +138,9 @@ def rewrite_url(url: str, site: Site, out_file: Path, source: Optional[Path] = N
     return rewritten + ('#' + anchor if anchor else '')
 
 
-def rewrite_links(line: str, site: Site, out_file: Path, source: Optional[Path] = None) -> str:
+def rewrite_links(
+    line: str, site: Site, out_file: Path, source: Optional[Path] = None, rewrite=rewrite_url,
+) -> str:
     # Inline code shows paths as examples; leave it as it is.
     parts = re.split(r'(`[^`]*`)', line)
     for i, part in enumerate(parts):
@@ -144,12 +148,12 @@ def rewrite_links(line: str, site: Site, out_file: Path, source: Optional[Path] 
             continue
         part = re.sub(
             r'(\]\()([^)\s]+)(\))',
-            lambda m: m.group(1) + rewrite_url(m.group(2), site, out_file, source) + m.group(3),
+            lambda m: m.group(1) + rewrite(m.group(2), site, out_file, source) + m.group(3),
             part,
         )
         parts[i] = re.sub(
             r'''((?:src|href|srcset)=["'])([^"']*)(["'])''',
-            lambda m: m.group(1) + rewrite_url(m.group(2), site, out_file, source) + m.group(3),
+            lambda m: m.group(1) + rewrite(m.group(2), site, out_file, source) + m.group(3),
             part,
         )
     return ''.join(parts)
@@ -171,6 +175,24 @@ class Converter:
         self.step = 0
         self.frame_images: List[Dict[str, str]] = []
         self.frame_caption: Optional[str] = None
+        # The indentation of the line being read, as it is in the page.
+        self.indent = 0
+        # How much of it the list being read has before its first item.
+        self.shift = 0
+
+    # The website's converter (website/docs.py) replaces these: where a link points, and
+    # what a code fence keeps of its first line.
+    rewrite = staticmethod(rewrite_url)
+
+    def url(self, url: str, source: Optional[Path] = None) -> str:
+        return self.rewrite(url, self.site, self.out_file, source)
+
+    def links(self, line: str, source: Optional[Path] = None) -> str:
+        return rewrite_links(line, self.site, self.out_file, source, self.rewrite)
+
+    def fence_info(self, info: str) -> str:
+        """The fence's language only: Mintlify titles follow it."""
+        return info.split(' ')[0]
 
     @property
     def quote(self) -> str:
@@ -192,15 +214,51 @@ class Converter:
             content[1] = leading
         return line[min(leading, content[1] or 0):]
 
+    def in_list(self) -> bool:
+        """Whether the next line can belong to an item of a list."""
+        fence, paragraph = None, False
+        for line in reversed(self.output):
+            line = re.sub(r'^(> ?)+', '', line)
+            mark = FENCE.match(line)
+            if fence or mark:
+                # The lines of a code block say nothing: go up to where it opens.
+                if mark and fence in (None, mark.group(2)[:3]):
+                    fence = None if fence else mark.group(2)[:3]
+                if fence or line.startswith(' '):
+                    continue
+                return False
+            if LIST_ITEM.match(line):
+                return True
+            if not line.strip():
+                if paragraph:
+                    return False
+            elif not line.startswith(' '):
+                # Text at the margin belongs to the item only when it continues its paragraph.
+                if re.match(r'#{1,6} |<|\|', line):
+                    return False
+                paragraph = True
+        return False
+
+    def place(self, line: str) -> str:
+        """
+        The line without the indentation that means nothing to Mintlify and makes code of the
+        text for Markdown: only what belongs to a list needs its own.
+        """
+        line = self.dedent(line)
+        leading = len(line) - len(line.lstrip(' '))
+        if not self.in_list():
+            self.shift = leading if leading > 3 else 0
+        elif line.strip() and leading < self.shift:
+            self.shift = 0
+        return line[min(leading, self.shift):]
+
     def convert(self, text: str) -> str:
         meta, body = front_matter(text)
         if meta.get('title'):
             self.output.append(f"# {meta['title']}")
             self.output.append('')
         if meta.get('description'):
-            self.output.append(
-                '*' + rewrite_links(meta['description'], self.site, self.out_file) + '*'
-            )
+            self.output.append('*' + self.links(meta['description']) + '*')
             self.output.append('')
         lines = body.splitlines()
         index = 0
@@ -217,11 +275,11 @@ class Converter:
             match = FENCE.match(line)
             if match:
                 fence = match.group(2)
-                stripped = self.dedent(line)
-                fence_indent = len(line) - len(stripped)
-                # The fence's language only: Mintlify titles follow it.
-                info = stripped.strip()[3:].strip().split(' ')[0]
-                self.emit(stripped.strip()[:3] + info)
+                opening = self.place(line)
+                fence_indent = len(line) - len(opening)
+                # Inside a list both ends of the block keep the item's indentation.
+                margin = opening[:len(opening) - len(opening.lstrip(' '))]
+                self.emit(margin + fence + self.fence_info(opening.strip()[len(fence):].strip()))
                 continue
             stripped = line.strip()
             if stripped.startswith(('import ', 'export ')) and not self.stack:
@@ -234,10 +292,10 @@ class Converter:
                     line = line + ' ' + lines[index].strip()
                     index += 1
                 stripped = line.strip()
+            self.indent = len(line) - len(line.lstrip(' '))
             if self.tag(stripped):
                 continue
-            text = self.dedent(line).rstrip()
-            self.emit(rewrite_links(text, self.site, self.out_file, self.source))
+            self.emit(self.links(self.place(line).rstrip(), self.source))
         text = '\n'.join(self.output)
         text = re.sub(r'\n{3,}', '\n\n', text).strip() + '\n'
         return text
@@ -248,13 +306,13 @@ class Converter:
         if single and single.group(1) in CALLOUTS:
             self.emit()
             self.emit(f'> [!{CALLOUTS[single.group(1)]}]')
-            self.emit('> ' + rewrite_links(single.group(3).strip(), self.site, self.out_file))
+            self.emit('> ' + self.links(single.group(3).strip()))
             self.emit()
             return True
         if re.match(r'^<img\b', line):
             attrs = attributes(line[4:].rstrip('/>'))
             if 'src' in attrs:
-                attrs['src'] = rewrite_url(attrs['src'], self.site, self.out_file, self.source)
+                attrs['src'] = self.url(attrs['src'], self.source)
             if any(name == 'Frame' for name, _ in self.stack):
                 self.frame_images.append(attrs)
             else:
@@ -282,7 +340,7 @@ class Converter:
         attrs = attributes(raw)
         self.open(name, attrs, bool(self_closing))
         if rest.strip() and not self_closing:
-            self.emit(rewrite_links(rest.strip(), self.site, self.out_file))
+            self.emit(self.links(rest.strip()))
         return True
 
     def open(self, name: str, attrs: Dict[str, str], self_closing: bool) -> None:
@@ -290,7 +348,7 @@ class Converter:
             snippet = self.site.docs / 'snippets' / attrs.get('file', '')
             if snippet.is_file():
                 _, body = front_matter(snippet.read_text())
-                inner = Converter(self.site, snippet, self.out_file).convert(body)
+                inner = type(self)(self.site, snippet, self.out_file).convert(body)
                 for line in inner.splitlines():
                     self.emit(line)
             return
@@ -322,7 +380,7 @@ class Converter:
         elif name == 'Steps':
             self.step = 0
         elif name == 'Card':
-            href = rewrite_url(attrs.get('href', ''), self.site, self.out_file)
+            href = self.url(attrs.get('href', ''))
             title = attrs.get('title', '')
             self.emit()
             self.emit(f'**[{title}]({href})**' if href else f'**{title}**')
@@ -395,8 +453,12 @@ def title_of(path: Path) -> str:
     meta, body = front_matter(path.read_text())
     if meta.get('title'):
         return meta['title']
-    heading = re.search(r'^#\s+(.+)$', body, re.M)
-    return heading.group(1).strip() if heading else path.stem.replace('-', ' ')
+    # The heading it starts with: a "# " further down may be a comment in its code.
+    heading = re.match(r'\s*#\s+(.+)', body)
+    if heading:
+        return heading.group(1).strip()
+    release = re.fullmatch(r'v(\d[\w.]*)', path.stem)
+    return f'MageML {release.group(1)}' if release else path.stem.replace('-', ' ')
 
 
 def index(site: Site) -> str:
@@ -405,8 +467,8 @@ def index(site: Site) -> str:
         '',
         'The MageML documentation as Markdown, for reading on GitHub. It is generated from '
         'the pages in [`docs/`](../docs) by `scripts/docs/export_markdown.py`; edit those '
-        'pages, not these files. The same pages, with search, run as a site with '
-        '`docs/docs.sh` (http://localhost:3333).',
+        'pages, not these files. The same pages, with search, are at '
+        'https://jospablo777.github.io/mage-ml/docs/.',
         '',
     ]
     listed = set()

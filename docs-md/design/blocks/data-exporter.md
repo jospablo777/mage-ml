@@ -1,6 +1,5 @@
 # Data exporter
 
-<img src="https://mage-ai.github.io/assets/blocks/exporter/data-exporter.gif" alt="exporter" />
 MageML integrates with a variety of data storage systems. These integrations
 require configuration in both the exporter block and the ```io_config.yml``` file.
 The ```io_config.yml``` file typically includes connection details such as host, port, database name, username, and password.

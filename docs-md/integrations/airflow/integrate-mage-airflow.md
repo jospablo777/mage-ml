@@ -159,7 +159,7 @@ Each Airflow task runs one block, in Airflow's process, with what `mage run` giv
   its worker from a DAG whose Airflow has pandas 3. Prepare the workers where Airflow runs,
   once after each change of their `uv.lock`:
 
-```bash
+  ```bash
   mage workers prepare --project dags/demo_project
   ```
 

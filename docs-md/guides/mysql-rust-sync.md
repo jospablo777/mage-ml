@@ -39,7 +39,7 @@ Start MageML (`MYSQL_PASSWORD=mage mage start sync_demo`), then follow
 1. **New pipeline** → **Data integration**.
 2. Source **MySQL**, with this configuration, then select the stream `orders`:
 
-```yaml
+   ```yaml
    database: shop
    host: 127.0.0.1
    port: 3306
@@ -49,7 +49,7 @@ Start MageML (`MYSQL_PASSWORD=mage mage start sync_demo`), then follow
 
 3. Destination **MySQL**, writing into the database `copy`:
 
-```yaml
+   ```yaml
    database: copy
    host: 127.0.0.1
    port: 3306

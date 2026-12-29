@@ -29,7 +29,7 @@ Before you configure your action, follow the [MageML project setup instructions]
 
 1. If you haven’t already, create a new AWS ECR repository.
 2. You’ll need AWS credentials with the following policy permissions:
-```json
+    ```json
     {
       "Version": "2012-10-17",
       "Statement": [
@@ -118,7 +118,7 @@ env:
    and paste it into the textarea.
 9. Change the following values under the key labeled `env`:
 
-```yaml
+   ```yaml
    env:
      GAR_LOCATION: ...
      GOOGLE_CLOUD_RUN_SERVICE_NAME: ...

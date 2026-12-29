@@ -56,7 +56,7 @@ Start MageML (`mage start sqlserver_changes`), then follow
 1. **New pipeline** → **Data integration**.
 2. Source **MSSQL**:
 
-```yaml
+   ```yaml
    host: 127.0.0.1
    port: 1433
    database: shop
@@ -69,7 +69,7 @@ Start MageML (`mage start sqlserver_changes`), then follow
    Select the stream `orders` and choose **LOG_BASED** as its replication method.
 3. Destination **PostgreSQL**, writing the table `orders` of the schema `public`:
 
-```yaml
+   ```yaml
    database: postgres
    host: 127.0.0.1
    port: 5432

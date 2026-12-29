@@ -1,0 +1,8 @@
+# A MageML service. Edit here or on the Services page;
+# secrets never go in this folder.
+# mage service check|build|export <name>
+name: churn
+pipelines:
+- customer_churn
+- score_customer
+description: Churn scores every morning, and over HTTP

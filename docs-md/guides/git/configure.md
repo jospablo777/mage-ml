@@ -67,9 +67,9 @@ Filling out these fields will allow MageML to recreate your git and SSH settings
 > [!NOTE]
 > If you are using a AWS CodeCommit repository, you will need to set the username to the SSH Key ID of the SSH public key added to your AWS IAM user.
 
-    - `Username`: Your git username. If you push to your remote repo, this username will show up next to your commits.
-    - `Email`: Your git email. Used for the same purpose as your username.
-    - `SSH public key in base64`, `SSH private key in base64`: Enter your SSH public and private key encoded in base64. You can follow the instructions in the field description if you want MageML to save your SSH keys.
+- `Username`: Your git username. If you push to your remote repo, this username will show up next to your commits.
+- `Email`: Your git email. Used for the same purpose as your username.
+- `SSH public key in base64`, `SSH private key in base64`: Enter your SSH public and private key encoded in base64. You can follow the instructions in the field description if you want MageML to save your SSH keys.
 
 **8. Save your Git settings**
 

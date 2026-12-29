@@ -71,7 +71,7 @@ name `dbt/demo/profiles.yml`.
 then click the `Save and add block` button.
 - Paste the following code in that block:
 
-```python
+    ```python
     import io
     import pandas as pd
     import requests
@@ -141,7 +141,7 @@ will execute the `dbt run` command and create the table in your data source.
    check `Manually enter target`, and enter `dev` in the input field.
 - Paste the following SQL into the dbt model named `my_second_dbt_model`:
 
-```sql
+   ```sql
    SELECT
        a.*
        , b.*
@@ -171,14 +171,14 @@ will execute the `dbt run` command and create the table in your data source.
 
 - On the right side of the screen, click the tab labeled **`Terminal`**.
 - Create a new dbt test file by running the following command:
-```bash
+   ```bash
    touch demo_project/dbt/demo/tests/test_my_second_dbt_model.sql
    ```
 - On the left side of the page in the file browser, expand the folder
    `demo_project/dbt/demo/tests/` and click the file named
    `test_my_second_dbt_model.sql`. If you don’t see it, refresh the page.
 - Paste the following SQL in the file:
-```sql
+   ```sql
    SELECT id
    FROM {{ ref('my_second_dbt_model') }}
    GROUP BY id
@@ -200,7 +200,7 @@ will execute the `dbt run` command and create the table in your data source.
 -  Open the file `demo_project/dbt/demo/models/example/schema.yml` and remove
     the tests named `unique` under both models. Your file should look like this:
 
-```yaml
+    ```yaml
 
     version: 2
 

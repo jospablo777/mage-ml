@@ -33,8 +33,8 @@ how to reproduce each check locally.
    test runs the same check on every push; to check before tagging:
 
    ```bash
-   curl -fsSL https://jospablo777.github.io/mage-ml/release-manifest.json -o previous.json
-   python3 scripts/release/unchanged_sources.py previous.json
+   python3 scripts/release/published_site.py previous --repository jospablo777/mage-ml
+   python3 scripts/release/unchanged_sources.py previous/release-manifest.json
    ```
 2. Write `docs/development/releases/vX.Y.Z.md`, the text of the GitHub release.
    Measure what the release claims: the stream benchmark with 500,000 messages
@@ -71,13 +71,31 @@ how to reproduce each check locally.
 7. Run it again with `publish` on. After approval in the `release` environment it attests
    the build provenance of each new wheel, the index archive and the SBOMs, attests each
    new wheel's SBOM (GitHub artifact attestations, signed with Sigstore), then drafts the
-   release, uploads and verifies the assets, publishes it and deploys the index. A failed
+   release, uploads and verifies the assets, publishes it and deploys the index with
+   [the website](#the-index-and-the-website). A failed
    attestation stops it before the draft. The SBOMs come from the Software bill of
    materials job: `uv export --format cyclonedx1.5` of `uv.lock` for mage-ml, base and with
    every extra, and `cargo cyclonedx` for the engine and ColumnAtlas with the features
    their wheels build with, one per platform target, since the crates differ by target.
 8. Install from the public index in a fresh environment to confirm, then mark the release
    as latest.
+
+## The index and the website
+
+GitHub Pages serves one site, and a deployment replaces all of it. The package index
+(`simple/`, `install/`, `release-manifest.json`, `SHA256SUMS`) and the website (`website/`)
+go up together, by one workflow: `.github/workflows/website.yml`. It takes the website from
+`main` and the index from the newest release, whose `release-site.tar.gz` it downloads and
+checks (`scripts/release/published_site.py`: the attestation, then the archive). The Release
+workflow calls it at its end, and a change to `website/` or `docs/` on `main` starts it.
+
+The index of a new release is built on the previous one, read in the same way and never from
+the live site. An error of the site used to pass for "no release yet", and the next index
+would have lost the older versions.
+
+A release of an older line runs that line's workflows. Those of 0.9.12 and earlier deploy the
+index alone, and the website disappears. Start **Website** after such a release
+(`gh workflow run website.yml --ref main`): it puts both back, with the new index.
 
 ## Supported platforms
 

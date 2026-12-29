@@ -44,7 +44,7 @@ Start MageML (`mage start sftp_demo`), then follow
 1. **New pipeline** → **Data integration**.
 2. Source **SFTP**, with this configuration, then select the stream `orders`:
 
-```yaml
+   ```yaml
    host: 127.0.0.1
    port: 2222
    username: mage
@@ -64,7 +64,7 @@ Start MageML (`mage start sftp_demo`), then follow
 
 3. Destination **PostgreSQL**, writing the table `orders` of the schema `public`:
 
-```yaml
+   ```yaml
    database: postgres
    host: 127.0.0.1
    port: 5432

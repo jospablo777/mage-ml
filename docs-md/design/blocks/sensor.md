@@ -2,8 +2,6 @@
 
 *A sensor is a block that continuously evaluates a condition until it’s met or until a period of time has elapsed.*
 
-<img src="https://mage-ai.github.io/assets/blocks/grandwizard_a_big_mythical_spirit_like_eye_scanning_a_bunch_of__b030824d-801c-4f8d-a9bd-51f0681eaa78.png" alt="Python mecha" width="300" />
-
 In your pipeline, you can add sensors that run continuously and only complete
 when an external pipeline or external block is successfully ran for a particular
 partition.

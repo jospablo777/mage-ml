@@ -1,0 +1,54 @@
+# "The rest, for the day you need it": what else MageML does, by what a person wants to do.
+# [text](page of docs/) is a link to that page.
+- verb: Shape
+  text: >-
+    Skip a step with a [condition](design/blocks/conditionals), wait for a file or for another
+    pipeline with a [sensor](design/blocks/sensor), run a step once for each item of a list with
+    [dynamic blocks](guides/blocks/dynamic-blocks). [dbt](guides/dbt/overview) models go between
+    your own blocks. A wrong [variable](guides/pipelines/typed-run-variables) is refused before
+    anything starts.
+- verb: Move
+  text: >-
+    [Syncs](data-integrations/overview) copy tables between databases, files and APIs. The
+    [Ingestion page](guides/streaming/guided-ingestion) copies a database and then follows its
+    changes. [Streams](production/stream-services) take messages as they arrive, with steps in
+    Python, Rust or R, on MageML's engine or on [Spark](production/spark-streams).
+- verb: Run
+  text: >-
+    On a [schedule](orchestration/triggers/schedule-pipelines), from an
+    [API call](orchestration/triggers/trigger-pipeline-api) or when another pipeline ends. With
+    [partitions](orchestration/partitions) MageML knows which days are missing, failed or out of
+    date. A step can [wait for a person's yes](guides/pipelines/approval-steps), and a heavy one
+    can go to a [Ray cluster](guides/pipelines/train-on-ray).
+- verb: Change
+  text: >-
+    A [preview](guides/pipelines/change-previews) runs your change on the inputs of the last run,
+    shows the rows that differ and touches no destination. A
+    [promotion](guides/pipelines/promotions) takes a pipeline from dev to prod when somebody
+    approves it, and can go back.
+- verb: Release
+  text: >-
+    Each [MLflow run](guides/pipelines/experiments) knows the pipeline run that made it. A
+    [release policy](guides/pipelines/model-releases) says what a new version must achieve, and
+    the one in use stays until one passes. Your blocks read and write
+    [Feast features](guides/blocks/feast-features).
+- verb: Share
+  text: >-
+    Give an output a name, an owner and a freshness limit, and it is a
+    [dataset](guides/pipelines/datasets). [Reports](guides/pipelines/reports) from notebooks or
+    Quarto send their link by email, [apps](guides/pipelines/data-apps) in Streamlit, Dash or
+    Shiny read those datasets, and a partner reads one through
+    [Delta Sharing](guides/pipelines/delta-sharing) without an account.
+- verb: Protect
+  text: >-
+    [Sign-in](production/authentication/overview) with Google, Okta, Entra ID, LDAP or OIDC, and
+    [roles](production/authentication/access) for who may do what. Personal columns are
+    [masked](guides/pipelines/column-governance) for those who shouldn't read them, and an
+    [audit log](production/authentication/audit-log) keeps every change.
+- verb: Watch
+  text: >-
+    [Alerts](observability/alerting/alerting-slack) in Slack, email or Teams when a run fails, a
+    [timeline](guides/pipelines/run-timeline) of where its time went, metrics for
+    [Prometheus](observability/external/prometheus) and traces for
+    [OpenTelemetry](observability/external/opentelemetry). From the terminal,
+    [mage health](guides/pipelines/watch-from-the-terminal) says what is wrong now.

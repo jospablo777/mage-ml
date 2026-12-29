@@ -11,7 +11,7 @@ the project.
    (`/home/src/[project_path]/requirements.txt` in the container image).
 2. Add your packages and save the file:
 
-```txt
+   ```txt
    scikit-learn>=1.6
    xgboost>=3.0
    ```

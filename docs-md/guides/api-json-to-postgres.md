@@ -42,7 +42,7 @@ Start MageML (`mage start api_demo`), then follow
 1. **New pipeline** → **Data integration**.
 2. Source **API**, with this configuration, then select the stream `api`:
 
-```yaml
+   ```yaml
    url: http://127.0.0.1:8000/orders.json
    response_parser: data.orders
    ```
@@ -52,7 +52,7 @@ Start MageML (`mage start api_demo`), then follow
 
 3. Destination **PostgreSQL**, writing the table `orders` of the schema `public`:
 
-```yaml
+   ```yaml
    database: postgres
    host: 127.0.0.1
    port: 5432

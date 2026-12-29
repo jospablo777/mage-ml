@@ -34,7 +34,7 @@ If the `GOOGLE_APPLICATION_CREDENTIALS` environment variable is set (e.g. to the
 4. Enter this code snippet (note: change the `config_profile` from `default` if
    you have a different profile):
 
-```python
+   ```python
    from mage_ai.settings.repo import get_repo_path
    from mage_ai.io.config import ConfigFileLoader
    from mage_ai.io.google_cloud_storage import GoogleCloudStorage
@@ -61,7 +61,7 @@ If the `GOOGLE_APPLICATION_CREDENTIALS` environment variable is set (e.g. to the
 
 ### Export data to Google Cloud Storage
 
-```python
+   ```python
    from mage_ai.settings.repo import get_repo_path
    from mage_ai.io.config import ConfigFileLoader
    from mage_ai.io.google_cloud_storage import GoogleCloudStorage

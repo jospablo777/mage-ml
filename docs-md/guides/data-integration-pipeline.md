@@ -45,7 +45,7 @@ uv sync --locked --no-default-groups --extra postgres --extra integrations
    into the section labeled **Configuration**. For example, if you chose
    Amplitude, you’ll need to enter credentials like this:
 
-```yaml
+   ```yaml
    account: ...
    database: ...
    password: "{{ env_var('PASSWORD') }}"
@@ -66,7 +66,7 @@ uv sync --locked --no-default-groups --extra postgres --extra integrations
 
    You can also add a prefix to output tables by configuring the following variables in the `source` configuration yaml:
 
-```yaml
+   ```yaml
    _patterns:
      destination_table: MY_PREFIX_{{ variables('stream') }}
    ```
@@ -167,7 +167,7 @@ sync process if you have a large number of streams.
    into the section labeled **Configuration**. For example, if you chose
    Snowflake, you’ll need to enter credentials like this:
 
-```yaml
+   ```yaml
    account: ...
    database: ...
    password: "{{ env_var('PASSWORD') }}"

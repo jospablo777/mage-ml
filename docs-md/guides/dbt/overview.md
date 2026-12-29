@@ -13,8 +13,6 @@
 MageML lets you **build, schedule, and monitor dbt models** alongside the rest of your
 pipelines, without Airflow or dbt Cloud.
 
-<img src="https://user-images.githubusercontent.com/59450879/252510713-4fd2ed03-7867-4038-8b0e-24eb1c40c518.png" />
-
 ## Who it is for
 
 The dbt integration is for analytics engineers and data engineers.

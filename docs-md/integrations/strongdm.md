@@ -6,18 +6,18 @@
 
 To connect to a StrongDM Resource from inside the MageML container, you may need to add:
 <br/>
-    If using docker run command:
-    <br/>
-```--add-host=host.docker.internal:host-gateway
-        <br/>
-    If using docker-compose setup:
-    <br/>
-        ```yaml
-        services:
-            server:
-                .....
-                extra_hosts:
-                    - "host.docker.internal:host-gateway"
+If using docker run command:
+<br/>
+``` --add-host=host.docker.internal:host-gateway ```
+<br/>
+If using docker-compose setup:
+<br/>
+```yaml
+services:
+    server:
+        .....
+        extra_hosts:
+            - "host.docker.internal:host-gateway"
 ```
 
 ## Install StrongDM CLI tool

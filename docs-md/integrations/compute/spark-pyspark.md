@@ -1,7 +1,5 @@
 # Spark and PySpark
 
-![](https://user-images.githubusercontent.com/78053898/199308674-afd8860e-09de-4003-a7ed-9ab2db221b0c.png)
-
 > [!WARNING]
 > The MageML image does not install PySpark in its main Python environment (`/opt/mage`),
 > because Spark SQL requires pandas below 3. The `pyspark` kernel (Sparkmagic, through Livy)
@@ -245,13 +243,13 @@ It is also possible to create a custom Spark session using Python code. Here are
 
 1. Set the `run_pipeline_in_one_process: true` in your pipeline's metadata.yaml
 2. In the `spark_config` of your project's metadata.yaml or pipeline's metadata.yaml, set `use_custom_session` to `true`. Example config:
-```yaml
+    ```yaml
     spark_config:
       use_custom_session: true
       custom_session_var_name: 'spark'
     ```
 3. In the first block in your pipeline, write Python code to create the Spark session and set it in the `kwargs['context']['spark']`. Example code:
-```python
+    ```python
     from pyspark.conf import SparkConf
     from pyspark.sql import SparkSession
 

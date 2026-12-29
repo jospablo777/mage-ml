@@ -42,7 +42,7 @@ Start MageML (`PGPASSWORD=mage mage start changes_demo`), then follow
 2. Source **PostgreSQL**, reading the schema `shop` through the slot and publication made
    above (`mage_slot` and `mage_pub` are the defaults):
 
-```yaml
+   ```yaml
    database: postgres
    host: localhost
    port: 5432
@@ -56,7 +56,7 @@ Start MageML (`PGPASSWORD=mage mage start changes_demo`), then follow
    Select the stream `orders` and choose **LOG_BASED** as its replication method.
 3. Destination **PostgreSQL**, writing the schema `copy`:
 
-```yaml
+   ```yaml
    database: postgres
    host: localhost
    port: 5432

@@ -1,7 +1,5 @@
 # Core Design Principles
 
-<img src="https://user-images.githubusercontent.com/78053898/198752891-1e823231-f5eb-48ea-8a6d-91e60ec368c9.svg" alt="Core design principles" />
-
 ## Easy developer experience
 
 Open-source engine that comes with a custom notebook UI for building data

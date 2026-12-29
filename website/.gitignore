@@ -1,0 +1,5 @@
+/dist/
+/node_modules/
+# The .gitignore of the repository leaves these two out everywhere.
+!/package.json
+!/package-lock.json

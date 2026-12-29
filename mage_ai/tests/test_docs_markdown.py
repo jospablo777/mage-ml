@@ -105,6 +105,63 @@ class ExportTest(unittest.TestCase):
         self.assertIn('**2. Second**', text)
         self.assertNotIn('<Tab', text)
 
+    def test_code_in_a_list_closes_where_it_should(self):
+        """
+        The opening fence went to the margin and the closing one kept the item's four spaces,
+        which Markdown reads as code: the rest of the page was shown as code on GitHub.
+        """
+        text = self.page("""
+            1. Paste the code:
+                ```python
+                def load():
+                    return 1
+                ```
+            1. Run it:
+
+               ```bash
+               mage run shop orders
+               ```
+
+            ## After the list
+        """)
+        self.assertIn(
+            '1. Paste the code:\n    ```python\n    def load():\n        return 1\n    ```\n1. Run',
+            text,
+        )
+        self.assertIn('   ```bash\n   mage run shop orders\n   ```\n\n## After the list', text)
+
+    def test_an_indentation_outside_a_list_is_not_code(self):
+        """Mintlify ignores it, and Markdown makes a block of code of four spaces."""
+        text = self.page("""
+            Two ways:
+
+                With Docker:
+
+                    ```yaml
+                    services:
+                      server: {}
+                    ```
+
+                - one
+                - two
+
+            1. An item that goes on
+            in the next line.
+                - its own list
+        """)
+        self.assertIn('Two ways:\n\nWith Docker:\n\n```yaml\nservices:\n  server: {}\n```', text)
+        self.assertIn('\n- one\n- two\n', text)
+        self.assertIn('1. An item that goes on\nin the next line.\n    - its own list', text)
+
+    def test_a_comment_in_code_is_not_the_title_of_a_page(self):
+        """The notes of 0.9.9 were listed as "Kafka sink", a comment of their first YAML block."""
+        releases = self.docs / 'development' / 'releases'
+        releases.mkdir(parents=True)
+        (releases / 'v1.2.0.md').write_text('Fixes.\n\n```yaml\n# Kafka sink\nkey: 1\n```\n')
+        (releases / 'notes-of-the-past.md').write_text('# Before 1.0\n\nText.\n')
+        self.assertEqual(export_markdown.title_of(releases / 'v1.2.0.md'), 'MageML 1.2.0')
+        self.assertEqual(export_markdown.title_of(releases / 'notes-of-the-past.md'), 'Before 1.0')
+
     def test_the_index_follows_the_navigation(self):
         self.page('Text.\n')
         index = (self.out / 'README.md').read_text()
@@ -144,6 +201,37 @@ class CommittedExportTest(unittest.TestCase):
             cwd=ROOT, input='\n'.join(pages), capture_output=True, text=True,
         )
         self.assertEqual(ignored.stdout.split(), [])
+
+
+class PicturesTest(unittest.TestCase):
+    """A picture of the docs shows MageML or a diagram. The pages that came from upstream also
+    had pictures from an image generator, frames of films, games and memes, and upstream's
+    mascots. They are gone, and a page copied from there must not bring them back."""
+
+    REMOVED = (
+        # From an image generator.
+        'assets/blocks/grandwizard', 'assets/development/mage-block.png',
+        'assets/development/python-2.png', 'assets/development/python-package.png',
+        'assets/development/sql-block-monsters.png', 'assets/mage-sources.png',
+        # Films, games and memes.
+        'assets/blocks/exporter/data-exporter.gif', 'assets/getting-started/adventure-time.gif',
+        'assets/img/taxi-gif.gif', '199308674-afd8860e', '252510713-4fd2ed03',
+        '750168bc-9a42-4083', '7ef1cc84-0b15-4e6c',
+        # Upstream's mascots.
+        'assets/notion-faq.png', '198362650-6a61dfb2', '198751496-22d51f03',
+        '198752755-ed44ffd6', '198752891-1e823231', '/og.png', '/og-alt.png',
+    )
+
+    def test_the_decoration_of_upstream_stays_out(self):
+        pages = [ROOT / 'README.md', *(ROOT / 'docs').rglob('*.mdx'),
+                 *(ROOT / 'docs').rglob('*.json'), *(ROOT / 'docs-md').rglob('*.md')]
+        self.assertGreater(len(pages), 500)
+        back = []
+        for page in pages:
+            text = page.read_text(encoding='utf-8')
+            back += [f'{page.relative_to(ROOT)}: {name}'
+                     for name in self.REMOVED if name in text]
+        self.assertEqual(back, [])
 
 
 class TutorialInstallTest(unittest.TestCase):

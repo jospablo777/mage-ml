@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}Page not found · MageML{% endblock %}
+{% block description %}This page does not exist.{% endblock %}
+{% block styles %}<meta name="robots" content="noindex"><link rel="stylesheet" href="{{ base }}assets/css/docs.css">{% endblock %}
+{% block nav %}<a href="{{ base }}">Home</a><a href="{{ base }}docs/">Docs</a>{% endblock %}
+{% block content %}
+<main id="content" class="lost">
+  <svg class="crab" viewBox="-1 -2 18 18" shape-rendering="crispEdges" aria-hidden="true">{{ crab | safe }}</svg>
+  <div>
+    <h1>This block has no file</h1>
+    <pre>Traceback (most recent call last):
+  File "browser", line 1, in open
+PageNotFoundError: <span data-path>404</span></pre>
+    <p>The address may be old, or have a typo. Search the docs with <kbd>/</kbd>, or go back to the <a href="{{ base }}docs/">start of the documentation</a>.</p>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}<script>document.querySelector('[data-path]').textContent = location.pathname;</script>{% endblock %}

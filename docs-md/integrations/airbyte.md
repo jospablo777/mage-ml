@@ -51,7 +51,7 @@ Sample result:
 
 You can either explicitly hard code the `connection_id` in the data loader block
 or you can add the value of the `connection_id`
-as a [runtime variable](../getting-started/runtime-variable.md#creating-runtime-variables-in-editor).
+as a [runtime variable](../getting-started/runtime-variable.md#in-the-mageml-editor).
 
 ```python
 from mage_ai.services.airbyte import Airbyte

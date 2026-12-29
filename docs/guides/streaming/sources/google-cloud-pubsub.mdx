@@ -79,6 +79,7 @@ the Google Cloud PubSub service locally through an emulator (see more details at
     ```
 
 ![Image of the testing pipeline for "Google Cloud PubSub Source"](./google_cloud_pubsub_source.png)
+
 ---
 
 ## Test pipeline
@@ -149,6 +150,6 @@ are available to subscriber applications.
 
 ## In an exported service
 
-[Exported services](/production/stream-services#google-cloud-pub/sub) run this source and
+[Exported services](/production/stream-services#google-cloud-pubsub) run this source and
 the Pub/Sub sink in the Rust engine, with the same settings and messages. A message is
 acknowledged once every sink took its batch, so a failure loses nothing.

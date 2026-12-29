@@ -35,7 +35,7 @@ Start MageML (`PGPASSWORD=mage mage start sync_demo`), then follow
 1. **New pipeline** → **Data integration**.
 2. Source **PostgreSQL**, with this configuration, then select the stream `orders`:
 
-```yaml
+   ```yaml
    database: postgres
    host: localhost
    port: 5432
@@ -46,7 +46,7 @@ Start MageML (`PGPASSWORD=mage mage start sync_demo`), then follow
 
 3. Destination **PostgreSQL**, writing into the schema `copy`:
 
-```yaml
+   ```yaml
    database: postgres
    host: localhost
    port: 5432

@@ -47,7 +47,7 @@ tunnel_demo`), then follow
 2. Source **MySQL**. `host` is MySQL's name on the private network, as the bastion sees
    it; the `ssh_` settings reach the bastion:
 
-```yaml
+   ```yaml
    database: shop
    host: mysql
    port: 3306
@@ -63,7 +63,7 @@ tunnel_demo`), then follow
    Select the stream `orders`. The source's discovery already went through the tunnel.
 3. Destination **PostgreSQL**:
 
-```yaml
+   ```yaml
    database: postgres
    host: localhost
    port: 5432

@@ -6,7 +6,7 @@
 
 1. Add a new data loader block.
 1. Paste in the following code:
-```python
+    ```python
     from typing import Dict, List
 
     @data_loader
@@ -25,7 +25,7 @@
         ]
     ```
 1. Run the data loader block and the output will be:
-```python
+    ```python
     [{'id': 1, 'name': 'user_1'},
      {'id': 2, 'name': 'user_2'},
      {'id': 3, 'name': 'user_3'}]
@@ -35,7 +35,7 @@ dropdown selection labeled `Set block as dynamic`.
     ![Dynamic data loader block](https://mage-ai.github.io/assets/blocks/dynamic-block-data-loader.png)
 1. Add a new transformer block.
 1. Paste in the following code:
-```python
+    ```python
     from typing import Dict, List
 
     @transformer
@@ -44,14 +44,14 @@ dropdown selection labeled `Set block as dynamic`.
         return [data]
     ```
 1. Run the transformer block and the output will be:
-```python
+    ```python
     {'id': 100, 'name': 'user_1'}
     ```
 
     ![Dynamic child transformer block 1](https://mage-ai.github.io/assets/blocks/dynamic-block-transformer1.png)
 1. Add another transformer block.
 1. Paste in the following code:
-```python
+    ```python
     from typing import Dict, List
     import uuid
 
@@ -67,14 +67,14 @@ the 1st transformer block.
 click on the triple dot button (`...`) and click the
 dropdown selection labeled `Reduce output`.
 1. Run the transformer block and the output should look something like this:
-```python
+    ```python
     {'id': 1, 'name': 'user_1', 'token': '0ea0f28c2de647d997e5c341a857c92f'}
     ```
 
     ![Dynamic child transformer block 2](https://mage-ai.github.io/assets/blocks/dynamic-block-transformer2.png)
 1. Add a new data exporter block.
 1. Paste in the following code:
-```python
+    ```python
     from typing import Dict, List
 
     @data_exporter
@@ -82,7 +82,7 @@ dropdown selection labeled `Reduce output`.
         print(users)
     ```
 1. Run the data exporter block and the output should look something like this:
-```python
+    ```python
     [{'id': 1, 'name': 'user_1', 'token': 'bc35e36ecfc24d77a2d910f4b1d6611d'}]
     ```
 

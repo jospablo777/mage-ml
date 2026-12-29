@@ -15,9 +15,9 @@ In a uv project, run the commands with `uv run mage ...` from the project folder
 
 | Command | Description |
 |---------|-------------|
-| [`init`](#init-initialize-a-project) | Initialize a new MageML project at the specified path |
-| [`start`](#start-start-the-server-and-ui) | Start the MageML server and web UI |
-| [`run`](#run-run-a-pipeline) | Execute a pipeline or a specific block within a pipeline |
+| [`init`](#init) | Initialize a new MageML project at the specified path |
+| [`start`](#start) | Start the MageML server and web UI |
+| [`run`](#run) | Execute a pipeline or a specific block within a pipeline |
 | [`clean-cached-variables`](#clean-cached-variables) | Delete stored block outputs older than the retention period or `--older-than` |
 | [`clean-old-logs`](#clean-old-logs) | Delete pipeline run logs older than the logging retention period |
 | [`create-spark-cluster`](#create-spark-cluster) | Create an EMR cluster from the project's EMR config |
@@ -56,7 +56,7 @@ mage <command> --help
 
 ## Project Management
 
-#### `init` - Initialize a project
+#### `init`
 
 Initialize a new MageML project at the specified path.
 
@@ -78,7 +78,7 @@ mage init my_project --project-type standalone
 
 ---
 
-#### `start` - Start the server and UI
+#### `start`
 
 Start the MageML server and web UI.
 
@@ -107,7 +107,7 @@ mage start . --host 0.0.0.0 --port 6789
 
 ## Pipeline Execution
 
-#### `run` - Run a pipeline
+#### `run`
 
 Execute a pipeline or a specific block within a pipeline.
 

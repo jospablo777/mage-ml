@@ -13,6 +13,7 @@ on:
       - "packages/**"
       - "scripts/run_app.sh"
       - "scripts/release/unchanged_sources.py"
+      - "scripts/release/published_site.py"
       - "scripts/release/reuse_wheels.py"
       # The scripts the jobs run: a change to one started no run (I-1038).
       - "scripts/ci/**"
@@ -33,6 +34,7 @@ on:
       - "packages/**"
       - "scripts/run_app.sh"
       - "scripts/release/unchanged_sources.py"
+      - "scripts/release/published_site.py"
       - "scripts/release/reuse_wheels.py"
       # The scripts the jobs run: a change to one started no run (I-1038).
       - "scripts/ci/**"
@@ -375,11 +377,12 @@ jobs:
       # The release refuses changed code under a published package version; this finds it
       # on the commit that changes the code, not when the release is tagged (I-216).
       - name: Packages under a published version are unchanged
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if curl -fsSL "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/release-manifest.json" -o "$RUNNER_TEMP/previous-manifest.json"; then
-            python3 scripts/release/unchanged_sources.py "$RUNNER_TEMP/previous-manifest.json"
-          else
-            echo "No published release yet."
+          python3 scripts/release/published_site.py "$RUNNER_TEMP/published"
+          if [ -d "$RUNNER_TEMP/published" ]; then
+            python3 scripts/release/unchanged_sources.py "$RUNNER_TEMP/published/release-manifest.json"
           fi
       # The engine (mageml-engine) builds librdkafka with CMake, which includes curl's
       # header for its OAuth support.

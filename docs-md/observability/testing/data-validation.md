@@ -71,7 +71,7 @@ They must be Python blocks.
 
     If you don’t have any blocks, add a data loader block and paste the following code:
 
-```python
+    ```python
     import io
     import pandas as pd
     import requests
@@ -100,7 +100,7 @@ the current pipeline by clicking the button labeled <b>[+ Extension block]</b>.
 1. A popup dialog may appear asking you to enter a name for the new extension block.
 If it appears, fill in `test number of rows` as the name and click the button labeled <b>[Save and add block]</b>.
 1. Paste the following code in the extension block named `test number of rows`:
-```python
+    ```python
     @extension('great_expectations')
     def validate(validator, *args, **kwargs):
         validator.expect_table_row_count_to_be_between(
@@ -124,7 +124,7 @@ then a button labeled <b>load_api_data_demo</b> will appear.
     ![Great Expectations extension block](https://github.com/mage-ai/assets/blob/main/notebook/extensions/great-expectation-extension-block.jpeg?raw=true)
 1. Click that button to run your extension block for the block `load_api_data_demo`.
 1. The output should look something like this:
-```
+    ```
     Expectations from extension test_number_of_rows for block load_api_data_demo succeeded.
     ```
 

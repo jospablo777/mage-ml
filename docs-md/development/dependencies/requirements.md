@@ -2,10 +2,6 @@
 
 *Add third-party Python packages to your project and pipelines with requirements.txt.*
 
-<p align='center'>
-<img src="https://mage-ai.github.io/assets/development/python-package.png" alt="Python mecha" width="250" />
-</p>
-
 > [!NOTE]
 > For installing packages from the UI and from a source checkout, see [Install dependencies](../../getting-started/install-dependencies.md).
 

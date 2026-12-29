@@ -1,7 +1,5 @@
 # Features
 
-![](https://user-images.githubusercontent.com/78053898/198751496-22d51f03-f09f-454c-8f98-409b5dbec8f9.svg)
-
 **[Data pipeline management](../design/data-pipeline-management.md)**
 
 </Card>

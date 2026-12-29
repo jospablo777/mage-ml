@@ -106,7 +106,7 @@ docker run --network mage-app --network-alias postgres_db \
    ```
    To use a specific schema in the PostgreSQL database, the connection string could contain the schema name as a parameter:
 
-```bash
+   ```bash
    docker run --network mage-app -it -p 6789:6789 -v $(pwd):/home/src \
       -e MAGE_DATABASE_CONNECTION_URL="postgresql+psycopg2://<username>:<password>@postgres_db:5432/<database>?options=-c%%20search_path%%3D<schema_name>" \
       mageml \

@@ -50,7 +50,7 @@ In order to test your class, you should perform all of the methods you defined i
    `mage_ai/frontend/tests` for the frontend.
 4. Run the checks the pre-commit hooks run, and the tests:
 
-```bash
+   ```bash
    uv run pre-commit run --all-files
    make test
    ```

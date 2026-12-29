@@ -9,12 +9,18 @@
   Data and ML pipelines in Python, R, Rust and SQL, built for ML engineers.
 </p>
 
+<p align="center">
+  <a href="https://jospablo777.github.io/mage-ml/">Website</a> ·
+  <a href="https://jospablo777.github.io/mage-ml/docs/">Documentation</a> ·
+  <a href="https://jospablo777.github.io/mage-ml/docs/getting-started/setup/">Install</a>
+</p>
+
 MageML is a platform for building, running and shipping data and machine learning
 pipelines. Each step is a block, a file of Python, SQL, R or Rust that you run and inspect
 in the editor, then schedule. It is based on [Mage](https://github.com/mage-ai/mage-ai)
 0.9.79 and builds on the work of the Mage team and its contributors, to whom we are
 grateful. It keeps Mage's `mage_ai` package and `mage` command, and runs on Python 3.12
-to 3.14 with pandas 3, Polars 2, pyarrow 26, NumPy 2 and SQLAlchemy 2.
+to 3.14 with pandas 3, Polars 2, pyarrow 26 or newer, NumPy 2 and SQLAlchemy 2.
 
 MageML was built with machine learning engineers in mind.
 
@@ -27,9 +33,9 @@ MageML is a product by the community, for the community 😸 Feel free to reach 
 
 ## Documentation
 
-The documentation reads on GitHub in **[docs-md/](docs-md/README.md)**, with every page,
-image and diagram. The same pages run as a site with search: `docs/docs.sh`, then
-http://localhost:3333.
+The documentation is at **[jospablo777.github.io/mage-ml/docs](https://jospablo777.github.io/mage-ml/docs/)**,
+with search. The same pages read on GitHub in [docs-md/](docs-md/README.md), with every
+image and diagram.
 
 | Start here | |
 | --- | --- |
@@ -39,6 +45,7 @@ http://localhost:3333.
 | [Tutorial: an ML inference service](docs-md/getting-started/inference-service.md) | Train a model, score in Python, Rust and R, and serve predictions over HTTP |
 | [Tutorial: ship a live service](docs-md/getting-started/service-tutorial.md) | Package pipelines as a service in the app, chain them, check their secrets, push to a registry |
 | [Machine learning tutorial](docs-md/guides/train/train-model.md) | Train a model in a pipeline |
+| [Three real projects](https://jospablo777.github.io/mage-ml/#real_projects) | 35.5 million sales in a data pipeline, an analysis in R and a feature store, each with its tutorial and code |
 | [Playground](docs-md/getting-started/playground.md) | Try MageML with a seeded shop database and eleven pipelines |
 | [Python workers](docs-md/guides/pipelines/python-workers.md) | Give a block its own Python environment: Feast, MLflow or any SDK with the versions it needs |
 | [ColumnAtlas](docs-md/guides/blocks/column-atlas.md) | Explore any block output: profiles, sort and filter over the whole table |

@@ -28,8 +28,8 @@ for that version.
 - The release refuses a package whose sources changed under a published version. Check:
 
   ```bash
-  curl -fsSL https://jospablo777.github.io/mage-ml/release-manifest.json -o previous.json
-  python3 scripts/release/unchanged_sources.py previous.json
+  python3 scripts/release/published_site.py previous --repository jospablo777/mage-ml
+  python3 scripts/release/unchanged_sources.py previous/release-manifest.json
   ```
 
 - The install pages' pins (`mage-ml==X.Y.Z`) name the new version after the notes' section
@@ -85,3 +85,6 @@ it latest.
 - **A package whose version didn't change keeps its published wheel**: a fix in its sources
   needs a bump, or it never reaches users.
 - **Releases are immutable**: a mistake is a new version, not an edited release.
+- **The index shares GitHub Pages with the website.** `website.yml` deploys both, and Release
+  calls it. A release of 0.9.12's line or older deploys the index alone: start
+  `gh workflow run website.yml --ref main` after it, or the website is gone.

@@ -81,4 +81,4 @@ are available to subscriber applications.
 
 ## In an exported service
 
-[Exported services](../../../production/stream-services.md#google-cloud-pub/sub) run this sink in the Rust engine, up to 1,000 messages a request.
+[Exported services](../../../production/stream-services.md#google-cloud-pubsub) run this sink in the Rust engine, up to 1,000 messages a request.

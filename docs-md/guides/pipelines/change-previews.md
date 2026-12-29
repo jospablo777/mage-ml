@@ -80,7 +80,7 @@ previews:
   chain ran as one) as it is now, all rows of both, in Rust as above. The preview's line
   says which table it wrote:
 
-```text
+  ```text
     clean_orders    previewed: its code changed (transformers/clean_orders.sql)
                       wrote mage_preview.orders_daily_clean_orders_v1_3f2a9c1e
                       table: 0 added, 1 removed, 3 changed (amount 3), 1 unchanged, by id

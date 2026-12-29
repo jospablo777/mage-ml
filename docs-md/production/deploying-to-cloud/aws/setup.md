@@ -178,22 +178,22 @@ the running container.
 **Using CLI**
 
 1. Change directory into scripts folder:
-```bash
+   ```bash
    cd aws
    ```
 2. Initialize Terraform:
-```bash
+   ```bash
    terraform init
    ```
    - If you run into errors like the following:
-```
+     ```
      │ Error: Failed to install provider
      │
      │ Error while installing hashicorp/template v2.2.0: the local package for registry.terraform.io/hashicorp/template 2.2.0 doesn't match any of the checksums previously recorded in the dependency lock file (this might be because the available checksums are for packages targeting different
      │ platforms); for more information: https://www.terraform.io/language/provider-checksum-verification
      ```
      then run the following commands to resolve this:
-```
+     ```
      brew install kreuzwerker/taps/m1-terraform-provider-helper
      m1-terraform-provider-helper activate
      m1-terraform-provider-helper install hashicorp/template -v v2.2.0
@@ -201,7 +201,7 @@ the running container.
      terraform init --upgrade
      ```
 3. Deploy:
-```bash
+   ```bash
    terraform apply
    ```
 

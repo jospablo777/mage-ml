@@ -23,7 +23,7 @@ Before using Athena in MageML, make sure you have the following:
 3. Select `Generic (no template)`.
 4. Enter the following code snippet using `pyathena`:
 
-```python
+   ```python
    from pyathena import connect
    import pandas as pd
 

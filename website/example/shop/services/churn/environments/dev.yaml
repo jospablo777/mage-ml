@@ -1,0 +1,6 @@
+# Where and how this service runs during development (mage service run).
+# Values here are not secret; secrets are references, never values.
+target: docker
+schedules: off        # on runs the time triggers; keep off where MageML runs them
+variables: {}
+secrets: {}

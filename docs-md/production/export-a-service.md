@@ -260,7 +260,7 @@ COMPLETED pg_copy  run 01a2488d-d321-732e-84d6-faca290195a2  100 ms
   without the setting. Only then does the image carry Python and the connector's
   libraries; the export lists which connector runs where:
 
-```text
+  ```text
   pg_copy: data integration, postgresql (engine) to postgresql (engine), 1 stream(s): orders
   ```
 

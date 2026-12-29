@@ -70,7 +70,7 @@ your security group to expose the port that MageML runs on.
    haven't already.
 3. Start MageML on your EC2 instance from the `mage-ml` folder:
 
-```bash
+   ```bash
    uv run mage start <your_repo_name>
    ```
 
@@ -89,7 +89,7 @@ instance over SSH. This process involves opening two separate SSH connections:
    connection with your EC2 Key Pair and your EC2 login information to connect
    the EC2 instance.
 
-```bash
+   ```bash
    ssh -i path/to/key/pair.pem ec2_username@ec2_public_dns_name
    ```
 
@@ -100,7 +100,7 @@ instance over SSH. This process involves opening two separate SSH connections:
    Next, from the `mage-ml` folder, initialize your MageML project using `mage init`.
    You can change the project name as you prefer.
 
-```bash
+   ```bash
    uv run mage init default_repo
    ```
 
@@ -108,7 +108,7 @@ instance over SSH. This process involves opening two separate SSH connections:
    [localhost:6789](http://localhost:6789), but you can't directly access it yet
    as it runs on the EC2 instance.
 
-```bash
+   ```bash
    uv run mage start default_repo
    ```
 
@@ -116,7 +116,7 @@ instance over SSH. This process involves opening two separate SSH connections:
    _your_ computer back to the EC2 instance. This means that as you interact the
    user interface on your computer, the data will be forwarded to the EC2
    instance for execution. Open another terminal window and run
-```bash
+   ```bash
    ssh -i path/to/key/pair.pem -N -L 6789:localhost:6789 ec2_username@ec2_public_dns_name
    ```
    which opens up a SSH connection to your EC2 instance which forwards requests
@@ -152,7 +152,7 @@ Follow the steps below to launch the MageML app on your ECS cluster:
    1. Creates a new MageML project named "default_repo".
    2. Starts the MageML app, serving requests sent to "localhost:6789"
 
-```json
+   ```json
    {
      "containerDefinitions": [
        {
@@ -236,7 +236,7 @@ files and configuration setting files needed for the pipeline to run.
 2. If not already created, create a new ECS cluster. This task can be run on both Fargate and EC2 based instances
 3. Create a new task definition based off the template below. This task calls `mage run` on your pipeline when started.
 
-```json
+   ```json
    {
      "containerDefinitions": [
        {

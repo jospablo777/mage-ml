@@ -40,7 +40,7 @@ Start MageML (`MYSQL_PASSWORD=mage mage start kafka_demo`), then follow
 2. Source **MySQL**, with this configuration, then select the stream `orders` with `id`
    as its key property:
 
-```yaml
+   ```yaml
    database: shop
    host: 127.0.0.1
    port: 3306
@@ -50,7 +50,7 @@ Start MageML (`MYSQL_PASSWORD=mage mage start kafka_demo`), then follow
 
 3. Destination **Kafka**, sending to `orders`:
 
-```yaml
+   ```yaml
    bootstrap_server: localhost:9092
    topic: orders
    ```

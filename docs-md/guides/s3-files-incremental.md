@@ -54,7 +54,7 @@ Start MageML (`mage start s3_demo`), then follow
 2. Source **Amazon S3**, with this configuration, then select the stream `orders` with the
    replication method `INCREMENTAL` and the replication key (bookmark) `_s3_last_modified`:
 
-```yaml
+   ```yaml
    bucket: shop
    prefix: orders/
    aws_endpoint: http://127.0.0.1:9000
@@ -68,7 +68,7 @@ Start MageML (`mage start s3_demo`), then follow
 
 3. Destination **PostgreSQL**, writing the table `orders` of the schema `public`:
 
-```yaml
+   ```yaml
    database: postgres
    host: 127.0.0.1
    port: 5432

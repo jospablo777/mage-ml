@@ -172,7 +172,7 @@ See our [docs](../secrets/GCP.md) for configuring secrets in Google Secret Manag
     associated to your Google Cloud Run. If you can’t find this, try deploying
     GCP with Terraform and you’ll receive an error that looks like this:
 
-```
+    ```
     ╷
     │ Error: resource is in failed state "Ready:False", message: Revision 'mage-2992l' is not ready and cannot serve traffic. spec.template.spec.volumes[1].secret.items[0].key: Permission denied on secret: projects/1054912425479/secrets/bigquery_credentials/versions/latest for Revision service account 1054912425479-compute@developer.gserviceaccount.com. The service account used must be granted the 'Secret Manager Secret Accessor' role (roles/secretmanager.secretAccessor) at the secret, project or higher level.
     │
@@ -212,7 +212,7 @@ See our [docs](../secrets/GCP.md) for configuring secrets in Google Secret Manag
 6.  Mount secrets to Google Cloud Run via Terraform in the file
     [./gcp/main.tf](https://github.com/mage-ai/mage-ai-terraform-templates/blob/master/gcp/main.tf):
 
-```
+    ```
     resource "google_cloud_run_service" "run_service" {
       ...
 
@@ -301,18 +301,18 @@ can also be customized to your needs.
 ## 4. Deploy
 
 1. Change directory into scripts folder:
-```bash
+   ```bash
    cd gcp
    ```
 1. Initialize Terraform:
 
-```bash
+   ```bash
    terraform init
    ```
 
    A sample output could look like this:
 
-```
+   ```
    Initializing the backend...
 
    Initializing provider plugins...
@@ -341,13 +341,13 @@ can also be customized to your needs.
 
 1. Deploy:
 
-```bash
+   ```bash
    terraform apply
    ```
 
    A sample output could look like this:
 
-```
+   ```
    Apply complete! Resources: 7 added, 1 changed, 0 destroyed.
 
    Outputs:

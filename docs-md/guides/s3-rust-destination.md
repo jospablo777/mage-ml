@@ -38,7 +38,7 @@ Start MageML (`mage start rust_demo`), then follow
 1. **New pipeline** → **Data integration**.
 2. Source **PostgreSQL**, with this configuration, then select the stream `orders`:
 
-```yaml
+   ```yaml
    database: postgres
    host: localhost
    port: 5432
@@ -50,7 +50,7 @@ Start MageML (`mage start rust_demo`), then follow
 3. Destination **Amazon S3**, writing Parquet under `exports` (put your bucket and region;
    with another S3-compatible store, add its address as `aws_endpoint`):
 
-```yaml
+   ```yaml
    bucket: my-lake
    object_key_path: exports
    file_type: parquet

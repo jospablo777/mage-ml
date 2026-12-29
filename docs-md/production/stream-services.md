@@ -38,7 +38,7 @@ Kafka stream, or Kafka to PostgreSQL, can be
 | [`ibm_mq`](#ibm-mq) | Syncpoint committed after the sinks | Competing consumers | Syncpoint commit | No | |
 | [`activemq`](#activemq) | Cumulative ACK after the sinks | Competing consumers | Receipt of the batch's last frame | No | |
 | [`amazon_sqs`](#amazon-sqs) | Deleted after the sinks; visibility kept while a batch runs | Competing consumers | | | MageML deletes on receipt; `MANUAL` refused |
-| [`google_cloud_pubsub`](#google-cloud-pub/sub) | Acked after the sinks; deadlines extended | Competing subscribers | Publish answered | No | |
+| [`google_cloud_pubsub`](#google-cloud-pubsub) | Acked after the sinks; deadlines extended | Competing subscribers | Publish answered | No | |
 | [`mongodb`](#mongodb) | Resume token saved in the database | One | Bulk write | Upserts with `unique_constraints` | |
 | [`postgres`](#postgresql-changes) (source) | End LSN confirmed to the slot | One | | | Position kept in the slot |
 | [`influxdb`](../guides/streaming/sources/influxdb.md#on-the-engine) (source) | End of the last window saved in the stream's state after the sinks | One | | | Windows moved back by `time_delay` |
@@ -74,7 +74,7 @@ Kafka stream, or Kafka to PostgreSQL, can be
   while its batch is split to find the failing ones. In the editor, `Execute pipeline` does
   not write to the dead-letter sink.
 
-```yaml
+  ```yaml
   connector_type: kafka
   bootstrap_server: "{{ env_var('KAFKA_BOOTSTRAP') }}"
   topic: orders_dead_letters
@@ -144,7 +144,7 @@ blocks), reaches each sink as MageML's sink takes it:
   message. Every message must be a JSON object; with a dead-letter sink, one that is not
   goes there.
 
-```python
+  ```python
   import polars as pl
 
   @transformer
@@ -235,7 +235,7 @@ sasl_config:
   without a key in their metadata go out without one, and the log says so once when the
   source's messages had keys. Name the key on the sink:
 
-```yaml
+  ```yaml
   key: card_id        # a field of the message, or a path such as card.id
   envelope: false     # write the whole message, also when it has a field named data
   ```
@@ -283,7 +283,7 @@ sasl_config:
   timestamps as ISO 8601 text, bytes as base64. A message that is not Avro fails on its own,
   with the reason in its dead letter's `mage-error` header.
 
-```yaml
+  ```yaml
   serde_config:
     serialization_method: AVRO
     schema_registry_url: https://registry.example.com
@@ -299,7 +299,7 @@ sasl_config:
   A message that does not parse fails on its own, with the reason in its dead letter's
   `mage-error` header. Without `schema_classpath`, messages are read as JSON, as in MageML.
 
-```yaml
+  ```yaml
   serde_config:
     serialization_method: PROTOBUF
     schema_classpath: my_project.schemas.orders_pb2.Order

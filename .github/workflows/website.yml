@@ -1,0 +1,115 @@
+name: Website
+
+# Builds the site (website/): the landing page, the documentation, and beside them the package
+# index of the newest release. GitHub Pages serves one site and a deployment replaces all of
+# it, so only this workflow deploys, and the Release workflow calls it. See website/README.md.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - "docs/**"
+      # What the page takes from the app: its icons and its crab.
+      - "mage_ai/frontend/oracle/icons/**"
+      - "scripts/docs/export_markdown.py"
+      - "scripts/release/published_site.py"
+      - "uv.lock"
+      - ".github/workflows/website.yml"
+  pull_request:
+    paths:
+      - "website/**"
+      - "docs/**"
+      - "mage_ai/frontend/oracle/icons/**"
+      - "scripts/docs/export_markdown.py"
+      - "scripts/release/published_site.py"
+      - "uv.lock"
+      - ".github/workflows/website.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        description: 'Tag of a release that was just published: its package index goes up'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One deployment at a time, so that an older build never lands on a newer one. A run that waits
+# is replaced by the next: each one takes main and the newest release as they are when it starts.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('website-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: '0.11.29'
+  NODE_VERSION: '26'
+
+jobs:
+  build:
+    name: Build and check the site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      artifact: ${{ steps.artifact.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The site is main's, also when a release of an older line calls this.
+          ref: ${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install the fonts, the search and the diagrams
+        run: npm ci --prefix website --ignore-scripts
+      - name: Test what the site says and how it is built
+        run: uv run --locked --only-group website python -m unittest discover -s website
+      - name: Read the package index of the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: python3 scripts/release/published_site.py "$RUNNER_TEMP/index" ${RELEASE:+--release "$RELEASE"}
+      # Fails on a link that leads nowhere and on what GitHub Pages does not serve.
+      - name: Build the site with the index beside it
+        run: |
+          index=()
+          if [ -d "$RUNNER_TEMP/index" ]; then index=(--index "$RUNNER_TEMP/index"); fi
+          uv run --locked --only-group website python website/build.py --out "$RUNNER_TEMP/site" "${index[@]}"
+      # Named after the attempt: a job that runs again uploads again, and Pages refuses to
+      # choose between two artifacts of one name.
+      - name: Name the artifact
+        id: artifact
+        run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request'
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}

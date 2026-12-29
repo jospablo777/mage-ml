@@ -125,12 +125,12 @@ destination: it inserts new records, updates existing ones, and marks deleted on
             `/Users/<user>/Library/Application Support/Postgres/var-14/postgresql.conf`.
         1. Under the settings section, change the value of `wal_level` to `logical`. The line in your
         `postgresql.conf` file should look like this:
-```text
+            ```text
             wal_level = logical
             ```
         1. Restart the PostgreSQL service or database. You can do this via the PostgreSQL app or if you’re
         on Linux, run the following commands:
-```bash
+            ```bash
             sudo service postgresql stop
             sudo service postgresql start
             ```
@@ -152,14 +152,14 @@ destination: it inserts new records, updates existing ones, and marks deleted on
             - `max_wal_senders` ≥ 1
         4. Grant replication privileges to your user:
 
-```sql
+            ```sql
             ALTER ROLE <username> WITH REPLICATION;
             ```
         5. Azure also requires that you configure firewall rules to allow your MageML server or IP range to access the PostgreSQL server.
         6. For more detailed instructions, see: [Set up logical replication on Azure PostgreSQL](https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-logical-replication).
 
 1. Run the following command in PostgreSQL to create a replication slot:
-```sql
+    ```sql
     SELECT pg_create_logical_replication_slot('mage_slot', 'pgoutput');
     ```
 
@@ -172,7 +172,7 @@ destination: it inserts new records, updates existing ones, and marks deleted on
     | `(mage_slot,0/51A80778)` |
 
 1. Create a publication for all tables or for 1 specific table using the following commands:
-```sql
+    ```sql
     CREATE PUBLICATION mage_pub FOR ALL TABLES;
     ```
 
@@ -180,7 +180,7 @@ destination: it inserts new records, updates existing ones, and marks deleted on
 
     or for 1 table:
 
-```sql
+    ```sql
     CREATE PUBLICATION mage_pub FOR TABLE some_schema.some_table_name;
     ```
 
@@ -188,12 +188,12 @@ destination: it inserts new records, updates existing ones, and marks deleted on
     of the table you want to replicate.</sub>
 
     Run the following command to add or remove a table from publication.
-```sql
+    ```sql
     ALTER PUBLICATION mage_pub ADD/DROP TABLE table_name;
     ```
 
 1. Verify that the publication was created successfully by running the following command in PostgreSQL:
-```sql
+    ```sql
     SELECT * FROM pg_publication_tables;
     ```
 
@@ -204,7 +204,7 @@ destination: it inserts new records, updates existing ones, and marks deleted on
     | `mage_pub` | `public` | `users` |
 
 1. Grant the database user permission to read the replication slot:
-```sql
+    ```sql
     ALTER ROLE <username> WITH REPLICATION;
     ```
 <br />
@@ -295,7 +295,7 @@ FROM pg_logical_slot_peek_binary_changes('mage_slot', null, null, 'proto_version
 
 ##### Run sync
 
-After you added a few new rows, [create a trigger](../../orchestration/triggers/triggering-pipelines.md#trigger)
+After you added a few new rows, [create a trigger](../../orchestration/triggers/triggering-pipelines.md#creating-a-new-trigger)
 to start running your pipeline and begin syncing data.
 
 <br />

@@ -223,7 +223,7 @@ trained on. Two checks show it:
 - `skew` lists such entities as added: the online store has them, and the offline join as
   of now does not.
 
-```text
+  ```text
   driver_model: online differs from offline (offline is before, online now):
     2 added, 0 removed, 0 changed, 0 unchanged, by driver_id
   ```

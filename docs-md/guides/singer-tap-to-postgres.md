@@ -18,7 +18,7 @@ Singer tap works the same way; what the destination takes from taps is listed in
 - The tap in an environment of its own, since taps pin old libraries. tap-mysql needs
   Python 3.10:
 
-```bash
+  ```bash
   uv venv -p 3.10 ~/taps/tap-mysql
   uv pip install -p ~/taps/tap-mysql/bin/python tap-mysql==1.17.7 "cryptography<45"
   ```

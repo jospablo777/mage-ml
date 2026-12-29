@@ -326,7 +326,7 @@ fn export_data(totals: DataFrame) -> Result<()> {
 - **Rerunning a day.** `write_after(statements, frame, table)` runs statements of your own
   first, in the same transaction, then appends the rows by column name:
 
-```rust
+  ```rust
   let statements = [
       "CREATE TABLE IF NOT EXISTS shop.daily (day date, id bigint, amount numeric(10, 2))"
           .to_string(),

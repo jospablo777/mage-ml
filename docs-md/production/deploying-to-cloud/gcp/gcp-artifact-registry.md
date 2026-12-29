@@ -20,20 +20,20 @@ registry. Here are the instructions for pushing a Docker image to GCP Artifact R
 
     - Run the following command in your terminal:
 
-```bash
+        ```bash
         gcloud auth configure-docker [region]-docker.pkg.dev
         ```
 
     - An example command could look like this:
 
-```bash
+        ```bash
         gcloud auth configure-docker us-west2-docker.pkg.dev
         ```
 
 4. Build the MageML Docker image from the root of the MageML repository. MageML has no
     published image (`mageai/mageai` on Docker Hub is upstream Mage).
 
-```bash
+    ```bash
     git clone https://github.com/jospablo777/mage-ml.git && cd mage-ml
     docker build -t mageml:latest .
     ```
@@ -41,7 +41,7 @@ registry. Here are the instructions for pushing a Docker image to GCP Artifact R
     - If your local workstation is using macOS and a silicon chip (e.g. M1, M2,
     etc), then run this command instead:
 
-```bash
+        ```bash
         docker build --platform linux/amd64 -t mageml:latest .
         ```
 
@@ -50,36 +50,36 @@ registry. Here are the instructions for pushing a Docker image to GCP Artifact R
 
     - Sample commands if using the MageML image built above:
 
-```bash
+        ```bash
         docker tag mageml:latest [region]-docker.pkg.dev/[project_id]/[repository]/mageml:latest
         ```
 
         - An example command could look like this:
 
-```bash
+            ```bash
             docker tag mageml:latest us-west2-docker.pkg.dev/materia-284023/mage-docker/mageml:latest
             ```
 
     - Sample commands if using previously tagged a custom Docker image using the tag `mageprod:latest`:
 
-```bash
+        ```bash
         docker tag mageprod:latest [region]-docker.pkg.dev/[project_id]/[repository]/mageml:latest
         ```
 
         - An example command could look like this if you previously tagged your custom Docker image with the tag `mageprod:latest`:
 
-```bash
+            ```bash
             docker tag mageprod:latest us-west2-docker.pkg.dev/materia-284023/mage-docker/mageml:latest
             ```
 
 6.  Push the local Docker image to GCP Artifact Registry:
 
-```bash
+    ```bash
     docker push [region]-docker.pkg.dev/[project_id]/[repository]/mageml:latest
     ```
 
     - An example command could look like this:
 
-```bash
+        ```bash
         docker push us-west2-docker.pkg.dev/materia-284023/mage-docker/mageml:latest
         ```

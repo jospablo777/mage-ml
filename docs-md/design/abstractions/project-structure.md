@@ -95,7 +95,7 @@ between copies of a project, set `MAGE_PROJECT_DATA_DIR` to it.
 - SQLite DB: `mage_data/[project_folder]/mage-ai.db`
   - The SQLite DB stores project-level metadata, such as pipeline and block run data. Here's a sample tree tables in the `tables` schema:
 
-```
+   ```
     └── tables
         ├── backfill
         ├── block_run

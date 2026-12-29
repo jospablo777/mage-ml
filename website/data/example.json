@@ -1,0 +1,1096 @@
+{
+ "pipeline": "customer_churn",
+ "mageml": "0.9.12",
+ "recorded": "2026-12-28",
+ "machine": "Apple M4 Pro laptop",
+ "blocks": [
+  {
+   "name": "load_orders",
+   "language": "sql",
+   "type": "data_loader",
+   "seconds": 0.16,
+   "tests": null,
+   "log": [
+    "DuckDB initialized",
+    "└─ Opening connection to DuckDB...",
+    "└─ Opening connection to DuckDB: done in 0.0 s",
+    "└─ Loading data...",
+    "└─ Loading data: done in 0.0 s",
+    "Contract orders 1.0.0 on output_0: passed (30,007 rows checked; 293 rows that broke drop rules went to quarantine)."
+   ],
+   "rows": 30007,
+   "columns": [
+    {
+     "name": "order_id",
+     "type": "Int64",
+     "missing": 0,
+     "distinct": 29712,
+     "bars": [
+      1878,
+      1873,
+      1867,
+      1874,
+      1879,
+      1885,
+      1869,
+      1880,
+      1882,
+      1885,
+      1870,
+      1873,
+      1870,
+      1874,
+      1876,
+      1872
+     ],
+     "min": 1,
+     "max": 30000,
+     "median": 14999,
+     "mean": 14998.09
+    },
+    {
+     "name": "customer_id",
+     "type": "Int64",
+     "missing": 0,
+     "distinct": 1704,
+     "bars": [
+      1851,
+      2361,
+      1928,
+      1918,
+      1534,
+      1890,
+      2306,
+      1666,
+      1689,
+      1645,
+      1589,
+      2400,
+      1922,
+      1612,
+      1893,
+      1803
+     ],
+     "min": 1,
+     "max": 2000,
+     "median": 961,
+     "mean": 984.36
+    },
+    {
+     "name": "ordered_at",
+     "type": "Datetime(µs, UTC)",
+     "missing": 0,
+     "distinct": 29701,
+     "bars": [
+      1940,
+      1825,
+      1882,
+      1880,
+      1932,
+      1911,
+      1804,
+      1872,
+      1927,
+      1856,
+      1899,
+      1870,
+      1873,
+      1826,
+      1857,
+      1853
+     ]
+    },
+    {
+     "name": "status",
+     "type": "String",
+     "missing": 0,
+     "distinct": 3,
+     "shares": [
+      [
+       "completed",
+       0.9207
+      ],
+      [
+       "cancelled",
+       0.049
+      ],
+      [
+       "returned",
+       0.0303
+      ]
+     ]
+    },
+    {
+     "name": "currency",
+     "type": "String",
+     "missing": 0,
+     "distinct": 3,
+     "shares": [
+      [
+       "USD",
+       0.7009
+      ],
+      [
+       "EUR",
+       0.2006
+      ],
+      [
+       "CRC",
+       0.0985
+      ]
+     ]
+    },
+    {
+     "name": "amount",
+     "type": "Float64",
+     "missing": 0,
+     "distinct": 15690,
+     "bars": [
+      27548,
+      774,
+      638,
+      440,
+      279,
+      163,
+      75,
+      35,
+      28,
+      18,
+      4,
+      1,
+      2,
+      0,
+      1,
+      1
+     ],
+     "min": 0.18,
+     "max": 222071.41,
+     "median": 64.02,
+     "mean": 3748.94
+    },
+    {
+     "name": "units",
+     "type": "Int64",
+     "missing": 0,
+     "distinct": 5,
+     "bars": [
+      5993,
+      0,
+      0,
+      0,
+      6174,
+      0,
+      0,
+      0,
+      5872,
+      0,
+      0,
+      0,
+      6025,
+      0,
+      0,
+      5943
+     ],
+     "min": 1,
+     "max": 5,
+     "median": 3,
+     "mean": 2.99
+    }
+   ],
+   "head": [
+    {
+     "order_id": 11250,
+     "customer_id": 1681,
+     "ordered_at": "2024-11-13T13:00:32.000Z",
+     "status": "completed",
+     "currency": "USD",
+     "amount": 176.21,
+     "units": 2
+    },
+    {
+     "order_id": 16523,
+     "customer_id": 1322,
+     "ordered_at": "2025-01-17T06:28:28.000Z",
+     "status": "completed",
+     "currency": "USD",
+     "amount": 49.09,
+     "units": 3
+    },
+    {
+     "order_id": 17274,
+     "customer_id": 816,
+     "ordered_at": "2025-01-26T00:42:07.000Z",
+     "status": "completed",
+     "currency": "CRC",
+     "amount": 37488.66,
+     "units": 1
+    },
+    {
+     "order_id": 2794,
+     "customer_id": 1368,
+     "ordered_at": "2024-08-03T15:59:28.000Z",
+     "status": "completed",
+     "currency": "USD",
+     "amount": 20.91,
+     "units": 2
+    },
+    {
+     "order_id": 1481,
+     "customer_id": 485,
+     "ordered_at": "2024-07-18T08:06:19.000Z",
+     "status": "completed",
+     "currency": "USD",
+     "amount": 80.2,
+     "units": 3
+    },
+    {
+     "order_id": 17344,
+     "customer_id": 1619,
+     "ordered_at": "2025-01-26T21:17:48.000Z",
+     "status": "completed",
+     "currency": "USD",
+     "amount": 70.8,
+     "units": 4
+    },
+    {
+     "order_id": 9538,
+     "customer_id": 896,
+     "ordered_at": "2024-10-23T22:23:54.000Z",
+     "status": "completed",
+     "currency": "USD",
+     "amount": 17.25,
+     "units": 5
+    },
+    {
+     "order_id": 2770,
+     "customer_id": 292,
+     "ordered_at": "2024-08-03T09:55:00.000Z",
+     "status": "completed",
+     "currency": "EUR",
+     "amount": 80.13,
+     "units": 4
+    },
+    {
+     "order_id": 24709,
+     "customer_id": 1132,
+     "ordered_at": "2025-04-26T14:32:38.000Z",
+     "status": "completed",
+     "currency": "EUR",
+     "amount": 39.56,
+     "units": 1
+    },
+    {
+     "order_id": 18395,
+     "customer_id": 170,
+     "ordered_at": "2025-02-08T18:04:31.000Z",
+     "status": "completed",
+     "currency": "USD",
+     "amount": 24.12,
+     "units": 1
+    },
+    {
+     "order_id": 13672,
+     "customer_id": 207,
+     "ordered_at": "2024-12-13T17:44:33.000Z",
+     "status": "cancelled",
+     "currency": "USD",
+     "amount": 178.62,
+     "units": 5
+    },
+    {
+     "order_id": 7528,
+     "customer_id": 93,
+     "ordered_at": "2024-09-30T05:13:25.000Z",
+     "status": "completed",
+     "currency": "USD",
+     "amount": 90.79,
+     "units": 4
+    },
+    {
+     "order_id": 29209,
+     "customer_id": 497,
+     "ordered_at": "2025-06-21T07:14:19.000Z",
+     "status": "completed",
+     "currency": "USD",
+     "amount": 26.85,
+     "units": 3
+    },
+    {
+     "order_id": 4448,
+     "customer_id": 849,
+     "ordered_at": "2024-08-23T18:17:48.000Z",
+     "status": "completed",
+     "currency": "USD",
+     "amount": 19.37,
+     "units": 4
+    }
+   ]
+  },
+  {
+   "name": "clean_orders",
+   "language": "rust",
+   "type": "transformer",
+   "seconds": 0.07,
+   "tests": "1/1 passed",
+   "log": [
+    "clean_orders: 1/1 tests passed."
+   ],
+   "rows": 27349,
+   "columns": [
+    {
+     "name": "order_id",
+     "type": "Int64",
+     "missing": 0,
+     "distinct": 27349,
+     "bars": [
+      1726,
+      1709,
+      1699,
+      1695,
+      1713,
+      1712,
+      1714,
+      1675,
+      1700,
+      1714,
+      1716,
+      1728,
+      1718,
+      1705,
+      1730,
+      1695
+     ],
+     "min": 1,
+     "max": 30000,
+     "median": 15036,
+     "mean": 15008.42
+    },
+    {
+     "name": "customer_id",
+     "type": "Int64",
+     "missing": 0,
+     "distinct": 1693,
+     "bars": [
+      1688,
+      2146,
+      1755,
+      1730,
+      1391,
+      1733,
+      2096,
+      1534,
+      1535,
+      1516,
+      1440,
+      2185,
+      1752,
+      1480,
+      1728,
+      1640
+     ],
+     "min": 1,
+     "max": 2000,
+     "median": 963,
+     "mean": 985.15
+    },
+    {
+     "name": "ordered_at",
+     "type": "Datetime(µs, UTC)",
+     "missing": 0,
+     "distinct": 27341,
+     "bars": [
+      1786,
+      1663,
+      1711,
+      1698,
+      1760,
+      1742,
+      1648,
+      1672,
+      1739,
+      1691,
+      1745,
+      1720,
+      1719,
+      1666,
+      1713,
+      1676
+     ]
+    },
+    {
+     "name": "amount_usd",
+     "type": "Float64",
+     "missing": 0,
+     "distinct": 17971,
+     "bars": [
+      5619,
+      8018,
+      5951,
+      3651,
+      2017,
+      1038,
+      529,
+      277,
+      122,
+      60,
+      27,
+      22,
+      9,
+      3,
+      3,
+      3
+     ],
+     "min": 0.18,
+     "max": 470.6424,
+     "median": 59.11,
+     "mean": 70.19
+    }
+   ],
+   "head": [
+    {
+     "order_id": 11250,
+     "customer_id": 1681,
+     "ordered_at": "2024-11-13T13:00:32.000Z",
+     "amount_usd": 176.21
+    },
+    {
+     "order_id": 16523,
+     "customer_id": 1322,
+     "ordered_at": "2025-01-17T06:28:28.000Z",
+     "amount_usd": 49.09
+    },
+    {
+     "order_id": 17274,
+     "customer_id": 816,
+     "ordered_at": "2025-01-26T00:42:07.000Z",
+     "amount_usd": 71.228454
+    },
+    {
+     "order_id": 2794,
+     "customer_id": 1368,
+     "ordered_at": "2024-08-03T15:59:28.000Z",
+     "amount_usd": 20.91
+    },
+    {
+     "order_id": 1481,
+     "customer_id": 485,
+     "ordered_at": "2024-07-18T08:06:19.000Z",
+     "amount_usd": 80.2
+    },
+    {
+     "order_id": 17344,
+     "customer_id": 1619,
+     "ordered_at": "2025-01-26T21:17:48.000Z",
+     "amount_usd": 70.8
+    },
+    {
+     "order_id": 9538,
+     "customer_id": 896,
+     "ordered_at": "2024-10-23T22:23:54.000Z",
+     "amount_usd": 17.25
+    },
+    {
+     "order_id": 2770,
+     "customer_id": 292,
+     "ordered_at": "2024-08-03T09:55:00.000Z",
+     "amount_usd": 86.5404
+    },
+    {
+     "order_id": 24709,
+     "customer_id": 1132,
+     "ordered_at": "2025-04-26T14:32:38.000Z",
+     "amount_usd": 42.7248
+    },
+    {
+     "order_id": 18395,
+     "customer_id": 170,
+     "ordered_at": "2025-02-08T18:04:31.000Z",
+     "amount_usd": 24.12
+    },
+    {
+     "order_id": 7528,
+     "customer_id": 93,
+     "ordered_at": "2024-09-30T05:13:25.000Z",
+     "amount_usd": 90.79
+    },
+    {
+     "order_id": 29209,
+     "customer_id": 497,
+     "ordered_at": "2025-06-21T07:14:19.000Z",
+     "amount_usd": 26.85
+    },
+    {
+     "order_id": 4448,
+     "customer_id": 849,
+     "ordered_at": "2024-08-23T18:17:48.000Z",
+     "amount_usd": 19.37
+    },
+    {
+     "order_id": 15504,
+     "customer_id": 1899,
+     "ordered_at": "2025-01-04T16:47:23.000Z",
+     "amount_usd": 44.7228
+    }
+   ]
+  },
+  {
+   "name": "customer_features",
+   "language": "rust",
+   "type": "transformer",
+   "seconds": 0.04,
+   "tests": null,
+   "log": [],
+   "rows": 1693,
+   "columns": [
+    {
+     "name": "customer_id",
+     "type": "Int64",
+     "missing": 0,
+     "distinct": 1693,
+     "bars": [
+      104,
+      112,
+      109,
+      111,
+      98,
+      101,
+      106,
+      104,
+      103,
+      100,
+      107,
+      113,
+      99,
+      108,
+      112,
+      106
+     ],
+     "min": 1,
+     "max": 2000,
+     "median": 1003,
+     "mean": 1001.6
+    },
+    {
+     "name": "recency_days",
+     "type": "Int32",
+     "missing": 0,
+     "distinct": 267,
+     "bars": [
+      805,
+      298,
+      132,
+      104,
+      66,
+      60,
+      53,
+      30,
+      33,
+      27,
+      19,
+      16,
+      15,
+      16,
+      12,
+      7
+     ],
+     "min": 1,
+     "max": 363,
+     "median": 26,
+     "mean": 57.23
+    },
+    {
+     "name": "frequency",
+     "type": "UInt32",
+     "missing": 0,
+     "distinct": 93,
+     "bars": [
+      948,
+      311,
+      168,
+      119,
+      53,
+      39,
+      13,
+      18,
+      10,
+      3,
+      4,
+      3,
+      2,
+      1,
+      0,
+      1
+     ],
+     "min": 1,
+     "max": 162,
+     "median": 9,
+     "mean": 16.15
+    },
+    {
+     "name": "monetary_usd",
+     "type": "Float64",
+     "missing": 0,
+     "distinct": 1692,
+     "bars": [
+      889,
+      350,
+      187,
+      115,
+      47,
+      42,
+      25,
+      15,
+      10,
+      3,
+      2,
+      5,
+      1,
+      0,
+      1,
+      1
+     ],
+     "min": 2.22,
+     "max": 11512.18807,
+     "median": 660.5603,
+     "mean": 1133.84
+    }
+   ],
+   "head": [
+    {
+     "customer_id": 1,
+     "recency_days": 2,
+     "frequency": 36,
+     "monetary_usd": 2488.939295
+    },
+    {
+     "customer_id": 3,
+     "recency_days": 36,
+     "frequency": 5,
+     "monetary_usd": 455.334
+    },
+    {
+     "customer_id": 4,
+     "recency_days": 82,
+     "frequency": 2,
+     "monetary_usd": 92.25
+    },
+    {
+     "customer_id": 5,
+     "recency_days": 5,
+     "frequency": 21,
+     "monetary_usd": 1762.935473
+    },
+    {
+     "customer_id": 6,
+     "recency_days": 14,
+     "frequency": 38,
+     "monetary_usd": 2833.79982
+    },
+    {
+     "customer_id": 7,
+     "recency_days": 72,
+     "frequency": 8,
+     "monetary_usd": 606.576853
+    },
+    {
+     "customer_id": 10,
+     "recency_days": 109,
+     "frequency": 11,
+     "monetary_usd": 694.0564
+    },
+    {
+     "customer_id": 14,
+     "recency_days": 53,
+     "frequency": 3,
+     "monetary_usd": 111.741389
+    },
+    {
+     "customer_id": 15,
+     "recency_days": 14,
+     "frequency": 11,
+     "monetary_usd": 430.308583
+    },
+    {
+     "customer_id": 16,
+     "recency_days": 27,
+     "frequency": 9,
+     "monetary_usd": 561.80479
+    },
+    {
+     "customer_id": 18,
+     "recency_days": 2,
+     "frequency": 8,
+     "monetary_usd": 653.8568
+    },
+    {
+     "customer_id": 19,
+     "recency_days": 76,
+     "frequency": 3,
+     "monetary_usd": 123.81
+    },
+    {
+     "customer_id": 20,
+     "recency_days": 26,
+     "frequency": 5,
+     "monetary_usd": 468.0084
+    },
+    {
+     "customer_id": 21,
+     "recency_days": 22,
+     "frequency": 46,
+     "monetary_usd": 3180.695681
+    }
+   ]
+  },
+  {
+   "name": "churn_score",
+   "language": "python",
+   "type": "transformer",
+   "seconds": 0.85,
+   "tests": "1/1 passed",
+   "log": [
+    "churn_score: 1/1 tests passed."
+   ],
+   "rows": 1693,
+   "columns": [
+    {
+     "name": "customer_id",
+     "type": "Int64",
+     "missing": 0,
+     "distinct": 1693,
+     "bars": [
+      104,
+      112,
+      109,
+      111,
+      98,
+      101,
+      106,
+      104,
+      103,
+      100,
+      107,
+      113,
+      99,
+      108,
+      112,
+      106
+     ],
+     "min": 1,
+     "max": 2000,
+     "median": 1003,
+     "mean": 1001.6
+    },
+    {
+     "name": "recency_days",
+     "type": "Int32",
+     "missing": 0,
+     "distinct": 267,
+     "bars": [
+      805,
+      298,
+      132,
+      104,
+      66,
+      60,
+      53,
+      30,
+      33,
+      27,
+      19,
+      16,
+      15,
+      16,
+      12,
+      7
+     ],
+     "min": 1,
+     "max": 363,
+     "median": 26,
+     "mean": 57.23
+    },
+    {
+     "name": "frequency",
+     "type": "UInt32",
+     "missing": 0,
+     "distinct": 93,
+     "bars": [
+      948,
+      311,
+      168,
+      119,
+      53,
+      39,
+      13,
+      18,
+      10,
+      3,
+      4,
+      3,
+      2,
+      1,
+      0,
+      1
+     ],
+     "min": 1,
+     "max": 162,
+     "median": 9,
+     "mean": 16.15
+    },
+    {
+     "name": "monetary_usd",
+     "type": "Float64",
+     "missing": 0,
+     "distinct": 1692,
+     "bars": [
+      889,
+      350,
+      187,
+      115,
+      47,
+      42,
+      25,
+      15,
+      10,
+      3,
+      2,
+      5,
+      1,
+      0,
+      1,
+      1
+     ],
+     "min": 2.22,
+     "max": 11512.18807,
+     "median": 660.5603,
+     "mean": 1133.84
+    },
+    {
+     "name": "churn_score",
+     "type": "Float64",
+     "missing": 0,
+     "distinct": 1655,
+     "bars": [
+      758,
+      118,
+      74,
+      63,
+      46,
+      51,
+      46,
+      54,
+      44,
+      58,
+      61,
+      57,
+      63,
+      79,
+      74,
+      47
+     ],
+     "min": 0.0,
+     "max": 0.6762458708,
+     "median": 0.0744,
+     "mean": 0.19
+    },
+    {
+     "name": "risk",
+     "type": "String",
+     "missing": 0,
+     "distinct": 2,
+     "shares": [
+      [
+       "low",
+       0.8393
+      ],
+      [
+       "high",
+       0.1607
+      ]
+     ]
+    }
+   ],
+   "head": [
+    {
+     "customer_id": 1,
+     "recency_days": 2,
+     "frequency": 36,
+     "monetary_usd": 2488.939295,
+     "churn_score": 1.19663e-05,
+     "risk": "low"
+    },
+    {
+     "customer_id": 3,
+     "recency_days": 36,
+     "frequency": 5,
+     "monetary_usd": 455.334,
+     "churn_score": 0.2292194712,
+     "risk": "low"
+    },
+    {
+     "customer_id": 4,
+     "recency_days": 82,
+     "frequency": 2,
+     "monetary_usd": 92.25,
+     "churn_score": 0.5253462674,
+     "risk": "high"
+    },
+    {
+     "customer_id": 5,
+     "recency_days": 5,
+     "frequency": 21,
+     "monetary_usd": 1762.935473,
+     "churn_score": 0.0010082518,
+     "risk": "low"
+    },
+    {
+     "customer_id": 6,
+     "recency_days": 14,
+     "frequency": 38,
+     "monetary_usd": 2833.79982,
+     "churn_score": 4.3658e-06,
+     "risk": "low"
+    },
+    {
+     "customer_id": 7,
+     "recency_days": 72,
+     "frequency": 8,
+     "monetary_usd": 606.576853,
+     "churn_score": 0.1119926419,
+     "risk": "low"
+    },
+    {
+     "customer_id": 10,
+     "recency_days": 109,
+     "frequency": 11,
+     "monetary_usd": 694.0564,
+     "churn_score": 0.0564310609,
+     "risk": "low"
+    },
+    {
+     "customer_id": 14,
+     "recency_days": 53,
+     "frequency": 3,
+     "monetary_usd": 111.741389,
+     "churn_score": 0.4563080329,
+     "risk": "low"
+    },
+    {
+     "customer_id": 15,
+     "recency_days": 14,
+     "frequency": 11,
+     "monetary_usd": 430.308583,
+     "churn_score": 0.0785730864,
+     "risk": "low"
+    },
+    {
+     "customer_id": 16,
+     "recency_days": 27,
+     "frequency": 9,
+     "monetary_usd": 561.80479,
+     "churn_score": 0.0950862134,
+     "risk": "low"
+    },
+    {
+     "customer_id": 18,
+     "recency_days": 2,
+     "frequency": 8,
+     "monetary_usd": 653.8568,
+     "churn_score": 0.0972298825,
+     "risk": "low"
+    },
+    {
+     "customer_id": 19,
+     "recency_days": 76,
+     "frequency": 3,
+     "monetary_usd": 123.81,
+     "churn_score": 0.4572924413,
+     "risk": "low"
+    },
+    {
+     "customer_id": 20,
+     "recency_days": 26,
+     "frequency": 5,
+     "monetary_usd": 468.0084,
+     "churn_score": 0.2234722918,
+     "risk": "low"
+    },
+    {
+     "customer_id": 21,
+     "recency_days": 22,
+     "frequency": 46,
+     "monetary_usd": 3180.695681,
+     "churn_score": 4.444e-07,
+     "risk": "low"
+    }
+   ]
+  },
+  {
+   "name": "churn_report",
+   "language": "r",
+   "type": "data_exporter",
+   "seconds": 0.89,
+   "tests": null,
+   "log": [
+    "Wrote output/churn_report.png"
+   ]
+  }
+ ],
+ "summary": [
+  "Block                 Seconds  Tests",
+  "load_orders              0.16  -",
+  "clean_orders             0.07  1/1 passed",
+  "customer_features        0.04  -",
+  "churn_score              0.85  1/1 passed",
+  "churn_report             0.89  -",
+  "2 tests in 5 blocks, all passed.",
+  "Pipeline run completed."
+ ],
+ "service": {
+  "path": "/v1/pipelines/score_customer/runs?wait=60&output=churn_score",
+  "request": {
+   "variables": {
+    "rows": [
+     {
+      "customer_id": 7,
+      "recency_days": 212,
+      "frequency": 2,
+      "monetary_usd": 96.4
+     },
+     {
+      "customer_id": 8,
+      "recency_days": 6,
+      "frequency": 31,
+      "monetary_usd": 2210.0
+     }
+    ]
+   }
+  },
+  "response": {
+   "status": "completed",
+   "output": [
+    {
+     "churn_score": 0.5584945535667089,
+     "customer_id": 7,
+     "frequency": 2,
+     "monetary_usd": 96.4,
+     "recency_days": 212,
+     "risk": "high"
+    },
+    {
+     "churn_score": 5.6130688843282795e-05,
+     "customer_id": 8,
+     "frequency": 31,
+     "monetary_usd": 2210.0,
+     "recency_days": 6,
+     "risk": "low"
+    }
+   ]
+  },
+  "calls": 100,
+  "first_ms": 1119,
+  "median_ms": 7.1,
+  "p95_ms": 8.0
+ },
+ "sources": "d4e931fb00f6d1af81aba78d1b2c63a69a23e1ede6e2ae31d4f3747a544e2583"
+}

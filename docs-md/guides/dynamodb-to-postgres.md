@@ -45,7 +45,7 @@ Start MageML (`mage start dynamodb_demo`), then follow
 1. **New pipeline** → **Data integration**.
 2. Source **Amazon DynamoDB**, with this configuration, then select the stream `orders`:
 
-```yaml
+   ```yaml
    aws_region: us-west-2
    aws_access_key_id: local
    aws_secret_access_key: local
@@ -60,7 +60,7 @@ Start MageML (`mage start dynamodb_demo`), then follow
    method to **UPDATE**.
 4. Destination **PostgreSQL**, writing the table `orders` of the schema `public`:
 
-```yaml
+   ```yaml
    database: postgres
    host: 127.0.0.1
    port: 5432

@@ -1,0 +1,41 @@
+blocks:
+- all_upstream_blocks_executed: true
+  configuration:
+    data_provider: duckdb
+    data_provider_profile: default
+    export_write_policy: replace
+    contract: orders
+  downstream_blocks: [clean_orders]
+  executor_type: local_python
+  language: sql
+  name: load_orders
+  type: data_loader
+  upstream_blocks: []
+  uuid: load_orders
+- downstream_blocks: [training_set]
+  executor_type: local_python
+  language: rust
+  name: clean_orders
+  type: transformer
+  upstream_blocks: [load_orders]
+  uuid: clean_orders
+- downstream_blocks: [train_model]
+  executor_type: local_python
+  language: python
+  name: training_set
+  type: transformer
+  upstream_blocks: [clean_orders]
+  uuid: training_set
+- downstream_blocks: []
+  executor_type: local_python
+  language: python
+  name: train_model
+  type: data_exporter
+  upstream_blocks: [training_set]
+  uuid: train_model
+data_integration: null
+description: Trains the churn model on the customers of three months ago.
+name: train_churn
+type: python
+uuid: train_churn
+widgets: []

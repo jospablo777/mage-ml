@@ -41,7 +41,7 @@ Start MageML (`mage start changes_demo`), then follow
 2. Source **MongoDB**, with this configuration, then select the stream `orders` with the
    replication method `LOG_BASED`:
 
-```yaml
+   ```yaml
    host: 127.0.0.1
    port: 27017
    database: shop
@@ -50,7 +50,7 @@ Start MageML (`mage start changes_demo`), then follow
 
 3. Destination **MongoDB**, writing the collection `orders` of the database `copy`:
 
-```yaml
+   ```yaml
    connection_string: mongodb://127.0.0.1:27017/?directConnection=true
    db_name: copy
    table_name: orders

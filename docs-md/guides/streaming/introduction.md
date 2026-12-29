@@ -6,14 +6,21 @@ Streaming pipelines in MageML process data as it arrives, rather than in batches
 
 Each streaming pipeline has three components:
 - Source: The data stream source to consume message from.
-- Transformer: Write python code to transform the message before writing to destination.
+- Transformer: Python, Rust or R code that changes each message before it is written to the destination.
 - Sink (destination): The data stream destination to write message to.
 
 Check out this [tutorial](tutorials/streaming-pipeline.md#create-a-new-pipeline) to set up an example streaming pipeline.
 
 You can build a streaming pipeline with one source, multiple transformers, and multiple sinks. Here is an example streaming
 pipeline:
-![Complex streaming pipeline](https://media.graphassets.com/4ZWHyLpgTESu0rB1sXnP)
+
+```mermaid
+flowchart LR
+  source["Source<br/>Kafka topic"] --> clean["Transformer<br/>drops test messages"]
+  clean --> enrich["Transformer<br/>adds the customer"]
+  enrich --> postgres["Sink<br/>PostgreSQL table"]
+  clean --> archive["Sink<br/>files on S3"]
+```
 
 ## Supported sources
 - [ActiveMQ](sources/activemq.md)

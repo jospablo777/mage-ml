@@ -78,15 +78,15 @@ can also be customized to your needs.
 **Using CLI**
 
 1. Change directory into scripts folder:
-```bash
+   ```bash
    cd digitalocean
    ```
 2. Initialize Terraform:
-```bash
+   ```bash
    terraform init
    ```
 3. Deploy:
-```bash
+   ```bash
    terraform apply
    ```
 

@@ -34,7 +34,7 @@ If `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and `AZURE_TENANT_ID` are omitted, 
 4. Enter this code snippet (note: change the `config_profile` from `default` if
    you have a different profile):
 
-```python
+   ```python
    from mage_ai.settings.repo import get_repo_path
    from mage_ai.io.config import ConfigFileLoader
    from mage_ai.io.azure_blob_storage import AzureBlobStorage
@@ -61,7 +61,7 @@ If `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and `AZURE_TENANT_ID` are omitted, 
 
 ### Export data to Azure Blob Storage
 
-```python
+   ```python
    from mage_ai.settings.repo import get_repo_path
    from mage_ai.io.config import ConfigFileLoader
    from mage_ai.io.azure_blob_storage import AzureBlobStorage

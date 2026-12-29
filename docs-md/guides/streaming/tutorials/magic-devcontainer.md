@@ -22,10 +22,6 @@ Read more or make updates to the repo [here](https://github.com/mage-ai/magic-de
 > same pipelines on MageML, use an image built from the MageML repository (`docker build -t mageml .`) in
 > the demo's `docker-compose.yaml`.
 
-<p align="center">
-<img src="https://github.com/mage-ai/magic-devcontainer/blob/main/assets/img/taxi-gif.gif?raw=True" />
-</p>
-
 ## Configuration
 
 **Prerequisites**

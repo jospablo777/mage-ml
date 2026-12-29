@@ -276,7 +276,7 @@ in the following ways.
   Dockerfile, this environment variable is set to `/home/src/mage_data`.
 * If the `MAGE_DATA_DIR` environment variable is not set, you can set the `variables_dir` path in project's metadata.yaml. Here is
   an example:
-```yaml
+  ```yaml
   variables_dir: /home/src/mage_data
   ```
 * `MAGE_PROJECT_DATA_DIR` is the exact folder for the project, without the project's name added to it. Use it to
@@ -284,12 +284,12 @@ in the following ways.
 * You can also use an external storage to store the block output variables by specifying the `remote_variables_dir` path in project's
   metadata.yaml.
   * AWS S3 storage:
-```yaml
+    ```yaml
     variables_dir: /home/src/mage_data
     remote_variables_dir: s3://bucket/path_prefix
     ```
   * Google Cloud Storage:
-```yaml
+    ```yaml
     variables_dir: /home/src/mage_data
     remote_variables_dir: gs://bucket/path_prefix
     ```

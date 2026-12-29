@@ -13,7 +13,7 @@ Before enabling dbt docs in production, we need to make sure the static files fo
         * The `/dbt` directory will serve as a "super-project" for all of your dbt projects in your project.
     * Make sure the `/.../<project>/dbt` directory has the files `dbt_project.yml`, `profiles.yml`, and `packages.yml`. These files are needed for dbt to create docs for all the projects within this directory.
         1. `dbt_project.yml`
-```yaml
+            ```yaml
             name: 'base'
             version: '1.0.0'
             config-version: 2
@@ -24,7 +24,7 @@ Before enabling dbt docs in production, we need to make sure the static files fo
               - "dbt_packages"
             ```
         1. `profiles.yml`: The config in this file is not used, but it needs to still be a valid output target in order for the project to compile.
-```yaml
+            ```yaml
             base:
               target: dev
               outputs:
@@ -32,13 +32,13 @@ Before enabling dbt docs in production, we need to make sure the static files fo
                   <output_config>
             ```
         1. `packages.yml`: Add all projects that you want to be included in the documentation.
-```yaml
+            ```yaml
             packages:
               - local: ./project1
               - local: ./project2
             ```
 2. Generate the dbt docs
-```bash
+    ```bash
       dbt deps
       dbt docs generate
     ```

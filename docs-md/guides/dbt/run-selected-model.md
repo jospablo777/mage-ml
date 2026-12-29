@@ -109,7 +109,7 @@ will be interpolated as is.
 
     Then the 1st argument in the lambda function will be the following list:
 
-```python
+    ```python
     [
         [1, 2, 3],
         { 'mage': 'powerful' },

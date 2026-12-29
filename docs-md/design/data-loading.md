@@ -1220,7 +1220,7 @@ Sample data from a table in the Snowflake warehouse. Sample is not guaranteed to
 Handles data transfer between a Redshift cluster and MageML. The client uses temporary credentials to authenticate access to a Redshift cluster. There are two ways to specify these credentials:
 
 1. Pre-generate temporary credentials and specify them in the configuration settings. Add the following keys to the configuration settings for `Redshift` to use the temporary credentials:
-```yaml
+    ```yaml
     REDSHIFT_DBNAME: Name of Redshift database to connect to
     REDSHIFT_HOST: Redshift Cluster hostname
     REDSHIFT_PORT: Redshift Cluster port. Optional, defaults to 5439
@@ -1229,7 +1229,7 @@ Handles data transfer between a Redshift cluster and MageML. The client uses tem
     ```
 2. Provide an IAM Profile to automatically generate temporary credentials for connection. The IAM profile is read from `~/.aws/` and is used with the `GetClusterCredentials` endpoint to generate temporary credentials. Add the following keys to the configuration settings for `Redshift` to generate temporary credentials
 
-```yaml
+    ```yaml
     REDSHIFT_DBNAME: Name of Redshift database to connect to
     REDSHIFT_DBUSER: Redshift database user to generate credentials for
     REDSHIFT_CLUSTER_ID: Redshift cluster ID
@@ -1238,7 +1238,7 @@ Handles data transfer between a Redshift cluster and MageML. The client uses tem
 
     If an IAM profile is not setup using `aws configure`, manually specify the AWS credentials in the configuration settings as well.
 
-```yaml
+    ```yaml
     AWS_ACCESS_KEY_ID: AWS Access Key ID credential
     AWS_SECRET_ACCESS_KEY: AWS Secret Access Key credential
     AWS_SESSION_TOKEN: AWS Session Token (used to generate temp DB credentials)
@@ -1920,7 +1920,7 @@ This section contains the exact APIs and more detailed information on the config
 
 -   `contains` - checks if the configuration source contains the requested key. Commonly, the `in` operation is used to check for setting existence (but is not always identical as `contains` can accept multiple parameters while the `in` keyword only accepts the key).
 
-```python
+    ```python
     if config.contains(ConfigKey.POSTGRES_PORT):
         ...
     # alternatively
@@ -1930,7 +1930,7 @@ This section contains the exact APIs and more detailed information on the config
 
 -   `get` - gets the configuration setting associated with the given key. If the key doesn't exist, returns None. Commonly, the data model overload `__getitem__` is used to fetch a configuration setting (but is not always identical as `get` can accept multiple parameters while `__getitem__` does not).
 
-```python
+    ```python
     user = config.get(ConfigKey.REDSHIFT_DBUSER)
     # alternatively
     user = config[ConfigKey.REDSHIFT_DBUSER]
@@ -1958,7 +1958,7 @@ Initializes IO Configuration loader. Input configuration file can have two forma
 
 -   _Standard_: contains a subset of the configuration keys specified in `ConfigKey`. This
     is the default and recommended format. Below is an example configuration file using this format.
-```yaml
+    ```yaml
     version: 0.1.0
     default:
         AWS_ACCESS_KEY_ID: AWS Access Key ID credential
@@ -1974,7 +1974,7 @@ Initializes IO Configuration loader. Input configuration file can have two forma
 -   _Verbose_: Instead of configuration keys, each profile stores an object of settings associated with
     each data migration client. This format was used in previous versions of this tool, and exists
     for backwards compatibility. Below is an example configuration file using this format.
-```yaml
+    ```yaml
     version: 0.0.0
     default:
         AWS:
@@ -2061,7 +2061,7 @@ Loads the config setting stored under the environment variable `env_var`.
 Loads secrets from AWS Secrets Manager. To authenticate access to AWS Secrets Manager, either
 
 -   Configure your AWS profile using the AWS CLI
-```bash
+    ```bash
     aws configure
     ```
 -   Manually specify your AWS Credentials when constructing the configuration loader

@@ -48,7 +48,7 @@ Otherwise, follow the steps below to push your code changes to the MageML repo.
    `mage_ai/frontend/tests` for the frontend.
 4. Run the checks the pre-commit hooks run, and the tests:
 
-```bash
+   ```bash
    uv run pre-commit run --all-files
    make test
    ```

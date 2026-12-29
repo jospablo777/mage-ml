@@ -36,7 +36,7 @@ Start MageML (`mage start sqlserver_demo`), then follow
 1. **New pipeline** → **Data integration**.
 2. Source **PostgreSQL**, then select the stream `customers`:
 
-```yaml
+   ```yaml
    database: postgres
    host: 127.0.0.1
    port: 5432
@@ -48,7 +48,7 @@ Start MageML (`mage start sqlserver_demo`), then follow
 3. In the stream's settings: unique constraint `id`, conflict method **UPDATE**.
 4. Destination **MSSQL**, writing the table `customers` of the schema `dbo`:
 
-```yaml
+   ```yaml
    host: 127.0.0.1
    port: 1433
    database: master

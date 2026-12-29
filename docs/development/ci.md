@@ -118,10 +118,12 @@ Tests that run blocks restart the kernel in `beforeEach`.
 | `lint_docker_image.yml` | Pull requests that change the Dockerfile; manual | Dockerfile lint |
 | `publish_docker_image.yml` | Manual only | Builds the Docker image; pushes nowhere |
 | `release.yml` | Manual only | Builds and qualifies the wheels, then publishes after approval in the `release` environment |
+| `website.yml` | Push to `main` and pull requests that change `website/`, `docs/`, the app's icons or `uv.lock`; the end of a release; manual | Tests and builds the site and, except on a pull request, deploys it to GitHub Pages with [the package index](/development/releasing#the-index-and-the-website) |
+| `docs.yml` | Push to `main` and pull requests that change `docs/`; manual | Every page parses and every link inside the docs resolves (Mintlify) |
 | `kernel_hunt.yml` | Manual only | Interrupts a plain ipykernel and runs again, hundreds of times on GitHub's runner, to tell an ipykernel fault from one in how MageML drives the kernel (`scripts/ci/kernel_hunt.py`) |
 | `stream_hunt.yml` | Manual only | Repeats a stream test that fails only on GitHub's runners, four at a time, with main's engine and wheels; keeps a failed run's logs |
 
-Changes to `docs/` alone start no workflow.
+A change to `docs/` alone starts only `website.yml` and `docs.yml`.
 
 ## Jobs of `build_and_test.yml`
 

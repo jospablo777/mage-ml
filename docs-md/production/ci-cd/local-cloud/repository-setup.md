@@ -5,7 +5,7 @@
 1.  Build the MageML image from a clone of the repository. There is no published MageML
     image; `mageai/mageai` is upstream Mage.
 
-```bash
+    ```bash
     git clone https://github.com/jospablo777/mage-ml.git
     cd mage-ml
     docker build --platform linux/amd64 --tag mageml:latest .
@@ -17,7 +17,7 @@
 3.  Change directory (e.g. `cd my_team`) into the parent folder and start MageML
     locally. For example:
 
-```bash
+    ```bash
     docker run -it -p 6789:6789 -v $(pwd):/home/src mageml:latest \
       /app/run_app.sh mage start demo_project
     ```
@@ -28,7 +28,7 @@
     project (e.g. `my_team/Dockerfile`). Replace all instances of the string
     `[project_name]` with your project name (e.g. `demo_project`):
 
-```dockerfile
+    ```dockerfile
     FROM mageml:latest
 
     ARG PROJECT_NAME=[project_name]
@@ -59,7 +59,7 @@
     ```
 
 5.  Your current folder structure should look like this:
-```
+    ```
     my_team/
     |   demo_project/
     |   Dockerfile
@@ -67,7 +67,7 @@
 6.  Build a custom Docker image using `mageml:latest` as the base and
     the newly created Dockerfile as the additional set of instructions:
 
-```
+    ```
     docker build --platform linux/amd64 --tag mageprod:latest .
     ```
 
@@ -76,7 +76,7 @@
 > deploying to production in the cloud.
 
 7.  To test the new image works, run the following command:
-```bash
+    ```bash
     docker run -it -p 6789:6789 mageprod:latest /app/run_app.sh mage start demo_project
     ```
 8.  Open your browser and go to http://localhost:6789/

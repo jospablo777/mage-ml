@@ -1,65 +1,105 @@
 # Documentation
 
-*MageML's documentation is open source. Learn how to edit pages or write new docs for MageML.*
+*How MageML's documentation is written, how to see a change before you send it, and where it is published.*
 
-<div align="center">
-<img src="https://github.com/mage-ai/mage-ai/assets/59450879/769a5faf-37ea-453c-8bd6-83270366fe00" width="65%" />
-</div>
+The documentation is text: MDX files (Markdown with a few components) in the
+[`docs` folder](https://github.com/jospablo777/mage-ml/tree/main/docs) of the repository. The
+same files are read in two places:
 
-## Overview
+| Where | Made by |
+| --- | --- |
+| [The site](https://jospablo777.github.io/mage-ml/docs/), with search | `website/build.py`, when a change reaches `main` |
+| [GitHub](https://github.com/jospablo777/mage-ml/blob/main/docs-md/README.md), as plain Markdown | `scripts/docs/export_markdown.py`, which writes `docs-md/`; you run it and commit the result |
 
-MageML uses [Mintlify](https://www.mintlify.com/) as its documentation framework. In this guide, we'll discuss different "levels" of contributing to the docs, starting from simplest to most advanced.
+Edit the files in `docs`, never those in `docs-md`.
 
-All of the docs are written in plain text as Markdown (MDX) files. If you're not familiar with Markdown, check out [this guide](https://www.markdownguide.org/basic-syntax/) to get started. The docs live in the [`docs` directory](https://github.com/jospablo777/mage-ml/tree/main/docs) of the repository on GitHub.
+## Fix a page in your browser
 
-## Level 1: Suggesting edits
+Every page of the site ends with **Edit this page**. It opens the file on GitHub, where you can
+change it and open a pull request. This is enough for a typo or a wrong sentence; whoever merges
+it writes `docs-md/` again.
 
-The simplest way to contribute to the docs is directly in the browser, using GitHub's file editing feature. This works for small edits to existing docs, but it's not the best way to add entirely new docs or complex formatting, images, etc.
+## Work on your machine
 
-Open the page's file in the [`docs` directory](https://github.com/jospablo777/mage-ml/tree/main/docs) on GitHub and click the edit (pencil) icon. Make your changes, then click "Commit changes" and open a pull request with your changes and a short description. Once the pull request is merged, your changes will be live on the site.
+Clone the repository and install [uv](https://docs.astral.sh/uv/) and Node. Then build the site
+and open the address it prints:
 
-<img src="https://mage-ai.github.io/assets/contributing-docs.png" />
+```bash
+npm ci --prefix website
+uv run --only-group website python website/build.py --serve
+```
 
-## Level 2: Add complex components
+After a change, run the second command again without `--serve` in another terminal and reload the
+page. The build takes a few seconds, and it stops on a link or an anchor that leads nowhere.
 
-### Images
+Before you open the pull request, write `docs-md/` and check the links as CI does:
 
-Images for the docs live in `docs/images` and `docs/media`. Add new images there and reference them with a path from the docs root, for example `/images/diagrams/compiled-chains.light.svg`.
+```bash
+uv run --no-sync python scripts/docs/export_markdown.py
+(cd docs && npx --yes mint@4.2.1065 broken-links)
+```
 
-Open an issue in [GitHub issues](https://github.com/jospablo777/mage-ml/issues) if you're editing documentation that needs additional assets.
+## Add a page
 
-When adding images, we use centered divs or the Mintlify frame component. You can see the code in this page for examples of both.
+1. Write the file in the folder of its subject, with its title and description at the top:
 
-### Mintlify elements
+   ```mdx
+   ---
+   title: "Rust blocks"
+   sidebarTitle: "Rust"
+   description: "Write blocks in Rust with Polars: loaders, transformers, exporters and tests."
+   ---
+   ```
 
-To learn more about Mintlify-specific elements, visit the Mintlify docs [here](https://mintlify.com/docs/content/page). You can add things like accordion groups, interactive lists, html elements, and more. Anything you can do in Mintlify, you can do in the docs.
+2. Add its path to `docs/docs.json`, in the group of `navigation.tabs` where it belongs. The path
+   starts in `docs` and has no extension: `guides/blocks/rust-blocks`.
+3. If it takes the place of a page that existed, add the old address to `redirects` in the same
+   file.
 
-## Level 3: Add entirely new docs
+Link to other pages from the root of `docs` and without the extension,
+`[Rust blocks](/guides/blocks/rust-blocks)`, and to a heading with its anchor,
+`/guides/blocks/rust-blocks#tests`.
 
-### Adding a new page
+## Components
 
-Each page is an MDX file that should begin with the following metadata syntax with `---` at the start and end. Here are basics to get you started:
+These work on the site and on GitHub:
 
-1. [Page basics](https://mintlify.com/docs/content/page)
-2. [Headers and text](https://mintlify.com/docs/content/text)
-3. [Images and embeds](https://mintlify.com/docs/content/image-embeds)
+| Component | For |
+| --- | --- |
+| `<Note>`, `<Tip>`, `<Info>`, `<Check>`, `<Warning>` | A paragraph that must be seen |
+| `<Steps>` and `<Step title="…">` | A procedure |
+| `<Tabs>` and `<Tab title="…">`, `<CodeGroup>` | The same thing in several languages or systems |
+| `<Accordion title="…">` | Details that most readers skip |
+| `<Card title="…" href="…">`, `<CardGroup>` | Links to where the reader goes next |
+| `<ParamField>`, `<ResponseField>` | The fields of an API or of a function |
+| `<Frame caption="…">` | An image with its caption |
+| ` ```mermaid ` | A diagram |
 
-Once you add a new page in the appropriate folder in the `docs` directory, you'll need to add it to the site navigation. That is done in the `docs.json` file in the root of the `docs` directory.
+## Images
 
-Add the page's path to the `pages` array of the right group under `navigation.tabs`. The path is relative to the `docs` directory and does _not_ include the file extension, for example `guides/blocks/rust-blocks`.
+An image shows something that the text can't: a capture of MageML or a diagram. Leave out
+decoration, pictures made with an AI generator, and frames of films, games or memes.
 
-The best way to understand the structure is to read about it in the [Mintlify docs](https://mintlify.com/docs/settings/global) and to look at the [`docs.json` file](https://github.com/jospablo777/mage-ml/blob/main/docs/docs.json).
+Put them in `docs/images`, and write their path from the root of `docs`:
+`/images/diagrams/compiled-chains.light.svg`. A diagram has a light and a dark version, and a
+`<Frame>` shows the one of the reader's theme:
 
-### Developing locally in Mintlify
+```mdx
+<Frame caption="A pandas block, a compiled chain of Rust blocks and an R chain">
+  <img className="block dark:hidden" src="/images/diagrams/compiled-chains.light.svg" alt="…" />
+  <img className="hidden dark:block" src="/images/diagrams/compiled-chains.dark.svg" alt="…" />
+</Frame>
+```
 
-You can run the docs locally to see changes _live_ as you make them on your machine.
+Say in `alt` what the image shows. The site leaves out images that other sites host, because
+loading them would tell those sites who reads the documentation.
 
-From the `docs` directory, run `./docs.sh`. It installs the Mintlify CLI with npm if it is missing and runs `mintlify dev --port 3333`, so the docs are served at `localhost:3333`.
+## Write it
 
-### Adding icons
+- Say first what the reader can do with it, then how. One idea per paragraph.
+- Show a complete example that runs, with what it prints.
+- A number has its method: what was measured, on what machine, and when it does not help.
+- Instructions use uv.
 
-Some elements in Mintlify have icons. Those are sourced from [fontawesome](https://fontawesome.com/). Any icon you find there can be added as an icon to the docs, where appropriate. We only add icons to top-level items in the sidebar.
-
-## Level 4: Adding entirely new sections
-
-If you'd like to contribute a larger, more structured section of the documentation, open an issue in [GitHub issues](https://github.com/jospablo777/mage-ml/issues) first to discuss the plan.
+For a new section, open an [issue](https://github.com/jospablo777/mage-ml/issues) first, so that
+we agree on where it goes.

@@ -179,19 +179,19 @@ resource "azurerm_container_group" "container_group" {
 
 1. Change directory into scripts folder:
 
-```bash
+    ```bash
     cd azure
     ```
 
 1. Initialize Terraform
 
-```bash
+    ```bash
     terraform init
     ```
 
     A sample output could look like this:
 
-```
+    ```
     Initializing the backend...
 
     Initializing provider plugins...
@@ -228,13 +228,13 @@ resource "azurerm_container_group" "container_group" {
 
 1. Deploy
 
-```bash
+    ```bash
     terraform apply
     ```
 
     A sample output could look like this:
 
-```
+    ```
     Apply complete! Resources: 4 added, 2 changed, 0 destroyed.
 
     Outputs:

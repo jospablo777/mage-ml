@@ -1,0 +1,72 @@
+# Names for the systems the documentation has pages for (build.py finds the pages).
+same:  # the title of a page: the name the site shows
+  Algolia Integration in MageML: Algolia
+  Amazon Redshift: Redshift
+  Apache Iceberg: Iceberg
+  Azure Event Hub: Azure Event Hubs
+  Delta Lake (Azure): Delta Lake
+  Delta Lake (S3): Delta Lake
+  Files (S3, GCS, Azure, folder): Files in a folder or bucket
+  Google Cloud PubSub: Google Pub/Sub
+  Microsoft SQL Server: SQL Server
+  MSSQL (Microsoft SQL Server): SQL Server
+  NATS.io - JetStream: NATS JetStream
+  Opensearch: OpenSearch
+  Oracle Database: Oracle
+  OracleDB: Oracle
+  Postgres: PostgreSQL
+  PostgreSQL (logical replication): PostgreSQL
+  S3: Amazon S3
+  Trino SQL blocks: Trino
+words:  # what else a person may type
+  Amazon S3: [aws, minio, r2, bucket]
+  Amazon SQS: [aws, queue]
+  Azure Blob Storage: [microsoft, adls]
+  Azure Event Hubs: [microsoft, kafka]
+  BigQuery: [google, gcp]
+  Google Cloud Storage: [gcs, gcp, bucket]
+  Google Pub/Sub: [gcp, queue]
+  Kafka: [confluent, redpanda]
+  Kinesis: [aws]
+  Db2: [ibm]
+  MySQL: [mariadb]
+  Oracle: [oracledb]
+  PostgreSQL: [postgres, timescale, supabase]
+  Redshift: [aws]
+  SQL Server: [mssql, microsoft]
+more:  # systems with a page elsewhere in the documentation
+  IBM Cloud Object Storage: {kinds: {blocks: /integrations/ibm-cloud#cloud-object-storage}}
+  Db2: {kinds: {blocks: /integrations/ibm-cloud#db2}}
+  IBM Event Streams:
+    kinds: {stream from: /integrations/ibm-cloud#event-streams, stream to: /integrations/ibm-cloud#event-streams}
+  IBM MQ:
+    kinds: {stream from: /production/stream-services#ibm-mq, stream to: /production/stream-services#ibm-mq}
+  Feast: {kinds: {blocks: /guides/blocks/feast-features}}
+  MLflow: {kinds: {blocks: /guides/pipelines/experiments}}
+first:  # what people ask for most: shown before "Show the others"
+- Amazon S3
+- Azure Blob Storage
+- BigQuery
+- ClickHouse
+- Db2
+- Delta Lake
+- DuckDB
+- Elasticsearch
+- Feast
+- Google Cloud Storage
+- Google Pub/Sub
+- Google Sheets
+- Iceberg
+- Kafka
+- Kinesis
+- MLflow
+- MongoDB
+- MySQL
+- Oracle
+- PostgreSQL
+- RabbitMQ
+- Redshift
+- Salesforce
+- Snowflake
+- SQL Server
+- Trino

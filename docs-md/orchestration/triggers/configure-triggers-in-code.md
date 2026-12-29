@@ -22,7 +22,7 @@ Here are the steps to create and configure triggers via code:
 1. Create a `triggers.yaml` file under your pipeline folder. The file path should be `pipelines/[pipeline_uuid]/triggers.yaml`.
 1. Enter your trigger configs into the `triggers.yaml` file.
     1. Content structure
-```yaml
+        ```yaml
         triggers:
         - name: test_trigger
           schedule_type: time

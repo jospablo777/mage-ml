@@ -45,5 +45,3 @@ Dynamic blocks adapt their behavior based on input data or runtime conditions, e
 
 Data loaders, transformers, data exporters and custom blocks can be written in Python, SQL,
 [R](../guides/blocks/r-blocks.md) or [Rust](../guides/blocks/rust-blocks.md).
-
-<img src="https://user-images.githubusercontent.com/97557538/198362650-6a61dfb2-8afb-40d4-b5ce-fb9f145f23a6.png" alt="Blocks" />

@@ -1,0 +1,85 @@
+# The projects of the section real_projects. Every number is the one its tutorial gives: `there`
+# has the tutorial's own words, and a test looks in them for each number that the section shows.
+- name: A pipeline that went from 36 GB of memory to one
+  text: >-
+    It downloads the sales, adds columns like the type of liquor, and leaves one Parquet file per
+    month for DuckDB. On MageML and a newer Polars, the old blocks went down to 21 GB. The rest came
+    from handing each block a plan, a LazyFrame, instead of a finished table. You get it twice, in
+    Python and in Rust, to compare them block by block.
+  title: Building a data pipeline with MageML, Polars, and DuckDB
+  tutorial: https://jospablo777.github.io/mage_duckdb_pipeline/data_pipeline_mage.html
+  code: mage_duckdb_pipeline
+  languages: [python, rust]
+  chart:
+    claim: Peak memory
+    about: with five years of sales, 10.7 million rows
+    unit: GB
+    limit: {value: 24, text: past the 24 GB of the laptop}
+    rows:
+    - {value: 36.1, name: the pipeline of 2024}
+    - {value: 21.0, name: the same blocks on MageML}
+    - {value: 1.1, name: new blocks in Python, point: true}
+    - {value: 0.8, name: new blocks in Rust, point: true}
+  there:
+  - 'Original: 36.1 GB. Original code on MageML: 21.0 GB. New in Rust, with a program per block:
+    22.7 GB. New in Python: 1.1 GB. New in Rust, compiled as a chain: 0.8 GB.'
+  - The same old blocks, on MageML and with the current Polars, went from 79 to 21 seconds and from
+    36 to 21 GB.
+  - All of them loaded the same five years of sales, 10.7 million rows, three times each.
+  - (an Apple M4 Pro with 14 cores and 24 GB of RAM)
+  - We published it in December 2024.
+  - our data set consists of 35,501,592 rows and 23 columns
+  - 'On the left, one big file with the sales from 2012 to 2026: 35.5 million rows in 7 GB.'
+  - The sales and the stores come from the Alcohol Operations Bureau of the Iowa Department of
+    Revenue, and they are published in the Iowa Data Hub with the license CC BY 4.0.
+
+- name: 'An analysis in R: more bottles, the same alcohol'
+  text: >-
+    The stores went from 19.9 million bottles a year to 31.3, and each person buys almost the same
+    alcohol. A pipeline joins the sales with the population and the taxes on beer and wine, and R
+    finds where the bottles come from. The article also measures what the pandemic changed, and
+    takes back an answer it gave in 2024.
+  title: 'Iowa Liquor Sales: 2.0+1.0 You are (Not) in a Pandemic'
+  tutorial: https://jospablo777.github.io/iowa_liquor_sales_analysis/iowa_liquor_analysis.html
+  code: iowa_liquor_sales_analysis
+  languages: [python, r]
+  chart:
+    claim: Where 100 new bottles come from
+    about: between 2012 and 2023
+    unit: bottles
+    rows:
+    - {value: 57, name: are liquor in the place of beer}
+    - {value: 31, name: are there because bottles are smaller}
+    - {value: 9, name: are for the new people of Iowa}
+    - {value: 3, name: are more alcohol for each person, point: true}
+  there:
+  - One hundred small bottles with the color of their origin. 57 are liquor in the place of beer, 31
+    come from smaller bottles, 9 from the new people of Iowa, and 3 from more alcohol per person.
+  - Between 2012 and 2023, the stores of Iowa went from 19.9 to 31.3 million bottles per year.
+  - The line goes up, and each person buys almost the same alcohol as in 2012.
+  - We don’t know, and in 2024 we thought that we did.
+
+- name: A forecast that doesn't peek at the future
+  text: >-
+    Four pipelines turn the sales into features, train a model and forecast the next eight weeks for
+    333 pairs of customer and liquor. Feast answers with what was known on each date, and that
+    matters: with [one wrong date](https://jospablo777.github.io/time_series_feature_store/tutorial.html#one-wrong-date)
+    the model looks almost perfect in the notebook, and on a real Monday a spreadsheet beats it.
+  title: Building a feature store for time series forecasting with MageML and Feast
+  tutorial: https://jospablo777.github.io/time_series_feature_store/tutorial.html
+  code: time_series_feature_store
+  languages: [sql, python]
+  chart:
+    claim: Bottles missed of every 100
+    about: one week ahead
+    unit: bottles
+    rows:
+    - {value: 1.4, name: 'with a wrong date, in the notebook'}
+    - {value: 18.6, name: the same model on a real Monday}
+    - {value: 16.3, name: a formula in a spreadsheet}
+    - {value: 13.6, name: the model with the right date, point: true}
+  there:
+  - Bottles missed for each 100 in the first week. With the wrong date, the notebook shows 1.4, and
+    on a real Monday the same model misses 18.6. With the right date it misses 13.6. A spreadsheet,
+    with our first guess, misses 16.3.
+  - In the last year, 333 combinations of customer and liquor bought something.

@@ -42,7 +42,7 @@ We support two ways to delete messages:
 1. Manually delete the message in transformer after processing the message.
     * Set `message_deletion_method: MANUAL` in the source config.
     * The input of the transformer is the list of dictionary with the structure
-```python
+      ```python
       {
         'parsed_msg_body': {'k1': 'v1', ...},
         'raw_message': sqs.Message(...)
@@ -50,7 +50,7 @@ We support two ways to delete messages:
       ```
 
       You can use the following example code to process the message and delete it after.
-```python
+      ```python
       @transformer
       def transform(messages: List[Dict], *args, **kwargs):
           processed_msgs = []

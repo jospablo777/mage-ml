@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+{% block title %}Documentation · MageML{% endblock %}
+{% block description %}Install MageML, build a first pipeline, and find the page for what you are doing: blocks, pipelines, streams, services, models and the command line.{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ base }}assets/css/docs.css">{% endblock %}
+{% block nav %}
+{% for one in tabs %}
+<a href="{{ base }}docs{{ place(one.pages[0]) }}">{{ one.name }}</a>
+{% endfor %}
+{% endblock %}
+{% macro link(slug, name, text) %}<li><a href="{{ base }}docs{{ place(slug) }}"><b>{{ name }}</b> {{ text }}</a></li>{% endmacro %}
+{% macro branch(items) %}
+<ul>
+  {% for item in items %}
+  {% if item is string %}
+  {% set slug = '/' + item.lstrip('/') %}
+  {% if slug in pages %}<li><a href="{{ base }}docs{{ place(slug) }}">{{ pages[slug].sidebar }}</a></li>{% endif %}
+  {% else %}
+  <li><details><summary>{{ item.group }}</summary>{{ branch(item.pages) }}</details></li>
+  {% endif %}
+  {% endfor %}
+</ul>
+{% endmacro %}
+{% block content %}
+<main id="content" class="home">
+  <div class="home-top">
+    <div>
+      <h1>Adventure starts here</h1>
+      <p class="doc-lead">{{ pages | length }} pages, and nobody has read them all. Say where you are and take the first one. For anything else there is the search: press <kbd>/</kbd>.</p>
+    </div>
+    <svg class="crab" viewBox="-1 -2 18 18" shape-rendering="crispEdges" aria-hidden="true">{{ crab | safe }}</svg>
+  </div>
+  <div class="ways">
+    <section><h2>I'm new here</h2><ul>
+      {{ link('/getting-started/setup', 'Install MageML', 'with uv, pip or Docker') }}
+      {{ link('/getting-started/polyglot-pipeline', 'Your first pipeline', 'in Python, Rust and R') }}
+      {{ link('/getting-started/playground', 'The playground', 'a shop with eleven pipelines') }}
+      {{ link('/design/core-abstractions', 'The words', 'project, pipeline, block, trigger, run') }}
+      <li><a href="{{ base }}#real_projects"><b>Three real projects</b> a pipeline, an analysis, a forecast</a></li>
+    </ul></section>
+    <section><h2>I move data</h2><ul>
+      {{ link('/guides/blocks/sql-blocks', 'SQL blocks', 'on your database or DuckDB') }}
+      {{ link('/data-integrations/overview', 'Syncs', 'copy tables on a schedule') }}
+      {{ link('/production/stream-services', 'Streams', 'messages as they arrive') }}
+      {{ link('/guides/blocks/data-contracts', 'Data contracts', 'rules and quarantine') }}
+    </ul></section>
+    <section><h2>I train and serve models</h2><ul>
+      {{ link('/getting-started/inference-service', 'An inference service', 'from training to HTTP') }}
+      {{ link('/guides/pipelines/python-workers', 'Python workers', 'packages that fight, apart') }}
+      {{ link('/guides/pipelines/monitoring', 'Monitoring', 'drift, missing values, freshness') }}
+      {{ link('/guides/pipelines/model-rollout', 'Rollouts', 'a new version, little by little') }}
+    </ul></section>
+    <section><h2>I keep it running</h2><ul>
+      {{ link('/production/export-a-service', 'Export a service', 'pipelines without the server') }}
+      {{ link('/orchestration/pipeline-runs/retrying-block-runs', 'Retries', 'from the block that failed') }}
+      {{ link('/production/pipeline-performance', 'Performance', 'what is fast, measured') }}
+      {{ link('/cli/index', 'The command line', 'every command, with examples') }}
+    </ul></section>
+  </div>
+  <h2 class="all">Every page</h2>
+  <div class="index">
+    {% for tab in tabs %}
+    <section><h3>{{ tab.name }}</h3>
+      {% for group in tab.groups %}<details><summary>{{ group.group }}</summary>{{ branch(group.pages) }}</details>{% endfor %}
+    </section>
+    {% endfor %}
+    <section><h3>Not in the menu</h3>
+      <details><summary>{{ others | length }} more pages</summary><ul>{% for slug in others %}<li><a href="{{ base }}docs{{ place(slug) }}">{{ pages[slug].title }}</a></li>{% endfor %}</ul></details>
+    </section>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{{ base }}assets/js/docs.js" defer></script>{% endblock %}

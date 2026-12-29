@@ -325,7 +325,7 @@ class UvVersionTest(unittest.TestCase):
         version = image_version.group('version')
 
         for name in ['build_and_test.yml', 'dependency_audit.yml', 'fault_soak.yml',
-                     'release.yml']:
+                     'release.yml', 'website.yml']:
             with self.subTest(workflow=name):
                 text = (REPO_ROOT / '.github/workflows' / name).read_text(encoding='utf-8')
                 pins = set(re.findall(r'uv==(?P<version>[\d.]+)', text))

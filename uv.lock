@@ -5133,6 +5133,13 @@ dev = [
     { name = "pytest-xdist" },
     { name = "ruff" },
 ]
+website = [
+    { name = "jinja2" },
+    { name = "markdown-it-py" },
+    { name = "pillow" },
+    { name = "pygments" },
+    { name = "pyyaml" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -5346,6 +5353,13 @@ dev = [
     { name = "pytest-timeout" },
     { name = "pytest-xdist" },
     { name = "ruff" },
+]
+website = [
+    { name = "jinja2", specifier = ">=3.1" },
+    { name = "markdown-it-py", specifier = ">=4" },
+    { name = "pillow", specifier = ">=12" },
+    { name = "pygments", specifier = ">=2.19" },
+    { name = "pyyaml", specifier = ">=6" },
 ]
 
 [[package]]

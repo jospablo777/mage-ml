@@ -1,0 +1,11 @@
+/* Pygments' classes, with the colors the app's editor gives them. */
+.c, .c1, .cm, .cs, .ch, .cpf, .sd { color: light-dark(#6a6f7b, #8b909c); font-style: italic; }
+.k, .kc, .kd, .kn, .kr, .ow, .kp { color: light-dark(#8a4b00, #e8b45a); }
+.kt, .nc, .nb, .bp { color: light-dark(#0b6e8a, #6cc7e6); }
+.nf, .fm, .nt { color: light-dark(#1f4fe0, #86a6ff); }
+.nd, .cp, .nn { color: light-dark(#5a3fc8, #b39bff); }
+.s, .s1, .s2, .sa, .sb, .se, .sh, .si, .sx, .sr, .ss, .dl, .sc, .l-Scalar-Plain { color: light-dark(#a8330a, #f0936a); }
+.m, .mi, .mf, .mh, .mo, .il, .mb, .no { color: light-dark(#0f7a2e, #6fd58a); }
+.gp, .o, .p, .w { color: inherit; }
+.gi { color: light-dark(#0f7a2e, #6fd58a); }
+.gd, .gr, .err { color: light-dark(#c3002f, #ff8ba5); }

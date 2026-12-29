@@ -2,9 +2,8 @@
 
 *Transformer Actions are a library of modular, reusable data transformations, reducing the boilerplate to perform common transformations on your data.*
 
-- [Overview](#overview)
-  - [Tutorial](#tutorial)
-  - [Core Concepts](#core-concepts)
+- [Tutorial](#tutorial)
+- [Core Concepts](#core-concepts)
 - [Building Transformer Actions](#building-transformer-actions)
 - [Transformer Action Reference](#transformer-action-reference)
 - [Appendix: Filter Syntax](#appendix-filter-syntax)
@@ -257,7 +256,7 @@ Note: Action variables are inferred from `arguments` and `df`.
     - `outputs (List[Dict], optional)`: Specifies metadata of newly created columns. Defaults to `[]`.
 - **Returns**: (`Dict`) Transformer action payload to use with `transformer_actions.base.BaseAction`
 - **Example**:
-```python
+  ```python
     action = build_transformer_action(
         df,
         action_type=ActionType.FIRST,

@@ -2,7 +2,8 @@ name: Release
 
 # Builds the MageML wheels from a version tag, qualifies them on every supported platform
 # and, only when run with publish, attaches them to a GitHub release and updates the package
-# index on GitHub Pages. Nothing runs automatically. See docs/development/releasing.md.
+# index on GitHub Pages, beside the website (website.yml). Nothing runs automatically. See
+# docs/development/releasing.md.
 on:
   workflow_dispatch:
     inputs:
@@ -46,6 +47,8 @@ jobs:
       # A native package under a published version, unchanged: its wheels are reused.
       reuse_native: ${{ steps.reuse.outputs.column_atlas_native }}
       reuse_engine: ${{ steps.reuse.outputs.mageml_engine }}
+      # Whether an earlier release left a manifest (the previous-manifest artifact).
+      previous: ${{ steps.published.outputs.previous }}
     steps:
       - name: Validate the tag
         env:
@@ -60,11 +63,15 @@ jobs:
       # A package published under its current version is not published again (the index
       # keeps the published wheel), so its source must not have changed since (I-24).
       - name: Packages under a published version are unchanged
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if curl -fsSL "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/release-manifest.json" -o previous-manifest.json; then
+          python3 scripts/release/published_site.py "$RUNNER_TEMP/published"
+          if [ -d "$RUNNER_TEMP/published" ]; then
+            cp "$RUNNER_TEMP/published/release-manifest.json" previous-manifest.json
             python3 scripts/release/unchanged_sources.py previous-manifest.json
-          else
-            echo "No published release yet."
+            echo "previous=true" >> "$GITHUB_OUTPUT"
           fi
       # The checked source is the published one, so its wheels ship again, unbuilt.
       - name: Native packages to reuse
@@ -483,8 +490,6 @@ jobs:
       # Sigstore signing of the build provenance and SBOM attestations.
       id-token: write
       attestations: write
-    outputs:
-      site: ${{ steps.site.outputs.path }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -506,15 +511,20 @@ jobs:
         with:
           name: sbom
           path: release-sbom
+      # The index of the releases before this one, as the contract read it.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.contract.outputs.previous == 'true'
+        with:
+          name: previous-manifest
       - name: Build the package index and installer files
-        id: site
         env:
           TAG: ${{ inputs.tag }}
+          PREVIOUS: ${{ needs.contract.outputs.previous }}
           VERSION: ${{ needs.contract.outputs.version }}
           REPOSITORY: ${{ github.repository }}
         run: |
           previous=()
-          if curl -fsSL "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/release-manifest.json" -o previous-manifest.json; then
+          if [ "$PREVIOUS" = true ]; then
             previous=(--previous-manifest previous-manifest.json)
           fi
           # A rebuilt wheel of an unchanged package keeps the published one (I-24); the
@@ -540,7 +550,6 @@ jobs:
           cp release-reports/* release-assets/
           cp release-sbom/*.cdx.json release-assets/
           (cd release-assets && sha256sum * > ../release-assets.sha256) && mv release-assets.sha256 release-assets/
-          echo "path=site" >> "$GITHUB_OUTPUT"
       # A wheel of an unchanged package keeps the published one (and its attestations), so
       # only the wheels built and published now are attested.
       - name: Name the attestation subjects
@@ -633,25 +642,20 @@ jobs:
           TAG: ${{ inputs.tag }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE" --latest=false
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: site
 
+  # The index of this release goes up with the site: a deployment replaces all that Pages serves.
   pages:
     name: Deploy the package index
     needs: publish
     if: ${{ !cancelled() && needs.publish.result == 'success' }}
-    runs-on: ubuntu-24.04
     permissions:
+      contents: read
+      attestations: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - id: deploy
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+    uses: ./.github/workflows/website.yml
+    with:
+      release: ${{ inputs.tag }}
 
   pypi:
     name: Publish ${{ matrix.package }} to PyPI

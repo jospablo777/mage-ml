@@ -1,0 +1,12 @@
+{
+  "name": "mageml-website",
+  "private": true,
+  "description": "What the site of MageML serves or builds with: fonts, search and diagrams.",
+  "dependencies": {
+    "@fontsource-variable/alkatra": "6.0.1",
+    "@fontsource-variable/atkinson-hyperlegible-next": "6.0.0",
+    "@fontsource-variable/fira-code": "6.0.0",
+    "mermaid": "13.0.0",
+    "pagefind": "1.6.0"
+  }
+}

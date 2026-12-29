@@ -10,14 +10,14 @@ blocks. See [Block fusion](../../design/data-pipeline-management.md#block-fusion
 
 There're 2 ways to customize the ECS executor config,
 1. Specify the `ecs_config` in project's metadata.yaml file. Example config:
-```yaml
+    ```yaml
     ecs_config:
       cpu: 1024
       memory: 2048
     ```
 
     2. Add the `executor_config` at block level in pipeline's metadata.yaml file. Example config:
-```yaml
+    ```yaml
     blocks:
     - uuid: example_data_loader
       type: data_loader
