@@ -36,7 +36,7 @@ class DeployError(RuntimeError):
     """The site was not deployed, or the live site is not the new one."""
 
 
-def build_version(environment: Dict[str, str]) -> str:
+def marker(environment: Dict[str, str]) -> str:
     """One for each attempt of each run, also for a commit that deployed before."""
     return '-'.join(
         environment[name] for name in ('GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT'))
@@ -115,7 +115,7 @@ def main() -> int:
     parser.add_argument('--url', help='the address of the site')
     args = parser.parse_args()
     if args.write_marker:
-        version = build_version(dict(os.environ))
+        version = marker(dict(os.environ))
         (args.write_marker / MARKER).write_text(version + '\n')
         print(version)
         return 0
@@ -123,8 +123,8 @@ def main() -> int:
         parser.error('--artifact-id, --url and --version are required')
     environment = dict(os.environ)
     try:
-        # The build's own: a deploy job that runs again deploys the same files.
-        status = create(environment, args.artifact_id, build_version(environment))
+        # GitHub answers 404 to a build version that is not a commit of the repository.
+        status = create(environment, args.artifact_id, environment['GITHUB_SHA'])
         wait_for_deployment(status, environment['GH_TOKEN'])
         wait_for_site(args.url, args.version)
     except DeployError as error:
