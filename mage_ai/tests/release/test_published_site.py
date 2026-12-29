@@ -36,6 +36,9 @@ answers = pathlib.Path(os.environ['GH_ANSWERS'])
 args = sys.argv[1:]
 with open(answers / 'asked', 'a') as asked:
     print(' '.join(args), file=asked)
+if (answers / ('once-' + args[0])).exists():
+    (answers / ('once-' + args[0])).unlink()
+    sys.exit('gh: the verifier is not available')
 if (answers / ('no-' + args[0])).exists():
     sys.exit('gh: HTTP 429: too many requests')
 if args[0] == 'api':
@@ -134,6 +137,15 @@ class PublishedSiteTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 1, done.stdout)
                 self.assertIn('429', done.stderr)
                 self.assertFalse(self.out.exists())
+
+    def test_a_call_that_fails_once_is_made_again(self):
+        self.releases(release('v1.0.0', '2026-01-01T00:00:00Z'))
+        archive(self.answers / 'v1.0.0.tar.gz', INDEX)
+        for step in ('api', 'release', 'attestation'):
+            (self.answers / f'once-{step}').touch()
+        done = self.read()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue((self.out / 'simple/index.html').exists())
 
     def test_an_archive_that_is_not_an_index_is_refused(self):
         self.releases(release('v1.0.0', '2026-01-01T00:00:00Z'))

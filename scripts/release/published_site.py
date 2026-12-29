@@ -35,6 +35,7 @@ ROOT = 'site'
 REQUIRED = ('release-manifest.json', 'simple/index.html', 'SHA256SUMS')
 MAX_BYTES = 64 * 1024 * 1024
 WAIT_SECONDS = 60
+RETRY_WAITS = (1, 4)
 # Published before the archives were signed (0.5.0): their installer files stay out.
 UNSIGNED = ('v0.1.0', 'v0.1.1', 'v0.2.0', 'v0.3.0', 'v0.4.0')
 
@@ -44,10 +45,15 @@ class SiteError(RuntimeError):
 
 
 def gh(*args: str) -> str:
-    done = subprocess.run(['gh', *args], capture_output=True, text=True)
-    if done.returncode:
-        raise SiteError(f'gh {" ".join(args)} failed: {(done.stderr or done.stdout).strip()}')
-    return done.stdout
+    # One call in the twenty or more of a run fails now and then: GitHub's answer, or the
+    # signing keys that `gh attestation` fetches first.
+    for wait in (*RETRY_WAITS, None):
+        done = subprocess.run(['gh', *args], capture_output=True, text=True)
+        if not done.returncode:
+            return done.stdout
+        if wait is not None:
+            time.sleep(wait)
+    raise SiteError(f'gh {" ".join(args)} failed: {(done.stderr or done.stdout).strip()}')
 
 
 def releases(repository: str, listed: Optional[str] = None) -> List[str]:
@@ -113,9 +119,10 @@ def published_files(repository: str, listed: Optional[str] = None) -> Optional[D
     if not tags:
         return None
     tags = tags[:1] + [tag for tag in tags[1:] if tag not in UNSIGNED]
+    # Alone first: it leaves the signing keys in gh's cache for the others.
+    files = index_of(repository, tags[0])
     with ThreadPoolExecutor(max_workers=6) as pool:
-        newest, *older = pool.map(lambda tag: index_of(repository, tag), tags)
-    files = dict(newest)
+        older = list(pool.map(lambda tag: index_of(repository, tag), tags[1:]))
     for tag, index in zip(tags[1:], older):
         own = f'install/{tag}/'
         files.update((name, content) for name, content in index.items() if name.startswith(own))
