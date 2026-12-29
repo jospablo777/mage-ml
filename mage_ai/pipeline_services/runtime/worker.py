@@ -20,6 +20,7 @@ load when a block's values need them.
 """
 import asyncio
 import copy
+import importlib
 import inspect
 import io
 import json
@@ -730,6 +731,23 @@ def _decorator(functions: List[Callable]) -> Callable:
     return decorator
 
 
+def _load(code: Any, namespace: Dict) -> None:
+    """
+    Runs a block's code. One that imports its decorators from MageML, without the check for
+    the ones it has, gets these all the same.
+    """
+    module = 'mage_ai.data_preparation.decorators'
+    if module in code.co_names:
+        try:
+            decorators = importlib.import_module(module)
+        except ImportError:
+            # The block's own import says it, unless the block has it in a try.
+            pass
+        else:
+            return decorators.run(code, namespace)
+    exec(code, namespace)
+
+
 def _accepts_kwargs(function: Callable) -> bool:
     try:
         return any(p.kind == Parameter.VAR_KEYWORD for p in signature(function).parameters.values())
@@ -1040,7 +1058,7 @@ def failed_condition(request: Dict, block: Dict, inputs: List) -> Optional[str]:
         }
         try:
             with open(conditional['file'], encoding='utf-8') as file:
-                exec(compile(file.read(), conditional['file'], 'exec'), namespace)
+                _load(compile(file.read(), conditional['file'], 'exec'), namespace)
             if not functions:
                 raise ValueError(f'{conditional["file"]} has no function decorated with '
                                  '@condition')
@@ -1203,7 +1221,7 @@ def _integration_transform(request: Dict) -> Dict:
     try:
         with open(block['file'], encoding='utf-8') as file:
             code = compile(file.read(), block['file'], 'exec')
-        exec(code, namespace)
+        _load(code, namespace)
     except Exception as error:
         raise BlockError('load', f'{type(error).__name__}: {error}', traceback.format_exc())
     kwargs = _kwargs(request, block)
@@ -1260,15 +1278,18 @@ def execute_block(request: Dict, block: Dict, inputs: List) -> Tuple[List, List,
     try:
         with open(block['file'], encoding='utf-8') as file:
             code = compile(file.read(), block['file'], 'exec')
-        exec(code, namespace)
+        _load(code, namespace)
     except Exception as error:
         raise BlockError('load', f'{type(error).__name__}: {error}', traceback.format_exc())
 
     if not functions:
-        raise BlockError(
+        error = BlockError(
             'load',
             f"Block {block['uuid']} has no function decorated with @{block_type}.",
         )
+        # Another attempt would run the same code.
+        error.retryable = False
+        raise error
     kwargs = _kwargs(request, block)
     # Progress kept across the attempts of this block run (checkpoints.py).
     kwargs['checkpoint'] = _checkpoint(request, block)
@@ -1355,7 +1376,7 @@ def _stream_function(block: Dict) -> Callable:
     }
     try:
         with open(block['file'], encoding='utf-8') as file:
-            exec(compile(file.read(), block['file'], 'exec'), namespace)
+            _load(compile(file.read(), block['file'], 'exec'), namespace)
     except Exception as error:
         raise BlockError('load', f'{type(error).__name__}: {error}', traceback.format_exc(),
                          block_uuid=block['uuid'])

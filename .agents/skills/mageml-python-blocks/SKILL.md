@@ -54,7 +54,8 @@ def test_every_order_has_a_region(output, *args) -> None:
 ```
 
 - The `if '<decorator>' not in globals()` lines import the decorators when the file runs
-  outside MageML (an editor, a linter); MageML provides them itself. Keep them.
+  outside MageML (an editor, a linter); MageML provides them itself. Keep them: before 0.9.13
+  an import without the `if` left the block without its function, or its tests unrun.
 - One decorated function per type decorator. Its name is free; name it after what it does.
 - Positional parameters are the upstream outputs, in the order of the block's
   `upstream_blocks`. A loader has none. Always end with `*args, **kwargs`.

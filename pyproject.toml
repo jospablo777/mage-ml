@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mage-ml"
-version = "0.9.12"
+version = "0.9.13"
 description = "Data and ML pipelines in Python, R, Rust and SQL, built for ML engineers. Based on Mage."
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
@@ -88,7 +88,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/jospablo777/mage-ml"
+Homepage = "https://jospablo777.github.io/mage-ml/"
 Repository = "https://github.com/jospablo777/mage-ml"
 Documentation = "https://github.com/jospablo777/mage-ml/blob/main/docs-md/README.md"
 Changelog = "https://github.com/jospablo777/mage-ml/blob/main/docs/development/release-notes.md"

@@ -106,6 +106,10 @@ export const NumberStyle = styled.div`
   font-family: ${FONT_FAMILY_MEDIUM};
   font-size: 20px;
   line-height: 28px;
+
+  ${props => `
+    color: ${(props.theme.content || dark.content).active};
+  `}
 `;
 
 export const PillStyle = styled.span`

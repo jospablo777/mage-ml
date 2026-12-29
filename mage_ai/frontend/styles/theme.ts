@@ -1,4 +1,3 @@
-import range from 'lodash/range';
 import { UNIT } from '@oracle/styles/units/spacing';
 
 export const SMALLEST_SCREEN_WIDTH = 400;
@@ -56,6 +55,13 @@ export const gridTheme = {
   },
 };
 
+// The margins and paddings of <Spacing>: steps of UNIT, and the quarters between them
+// (mt={1.5} is 12px). styled-system reads a fraction as a key of the scale, and takes a key it
+// doesn't have as that many pixels.
+export const SPACE: { [step: string]: number } = Object.fromEntries(
+  Array.from({ length: 200 * 4 }, (_, quarter) => [quarter / 4, (quarter / 4) * UNIT]),
+);
+
 export const theme = {
   breakpoints: {
     sm: `${BREAKPOINT_SMALL}px`,
@@ -63,5 +69,5 @@ export const theme = {
     lg: `${BREAKPOINT_LARGE}px`,
     xl: `${BREAKPOINT_X_LARGE}px`,
   },
-  space: range(200).map(i => i * 8),
+  space: SPACE,
 };

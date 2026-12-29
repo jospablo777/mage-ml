@@ -162,6 +162,10 @@ function RetryButton({
               {RunStatus.COMPLETED === status && <Check size={ICON_SIZE_SMALL} />}
               {[RunStatus.FAILED, RunStatus.CANCELLED].includes(status) && (
                 <PlayButtonFilled
+                  fill={RunStatus.FAILED === status && !isViewerRole
+                    ? dark.monotone.white
+                    : undefined
+                  }
                   inverted={RunStatus.CANCELLED === status && !isViewerRole}
                   size={ICON_SIZE_SMALL}
                 />

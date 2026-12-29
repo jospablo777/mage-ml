@@ -1,6 +1,6 @@
 from typing import Dict
 
-from mage_ai.data_preparation.decorators import collect_decorated_objs
+from mage_ai.data_preparation import decorators
 from mage_ai.streaming.constants import GENERIC_IO_SINK_TYPES, SinkType
 
 
@@ -117,7 +117,8 @@ class SinkFactory:
         """
         decorated_sinks = []
 
-        exec(content, {'streaming_sink': collect_decorated_objs(decorated_sinks)})
+        decorators.run(
+            content, {'streaming_sink': decorators.collect_decorated_objs(decorated_sinks)})
 
         if not decorated_sinks:
             raise Exception('Not find the class that has streaming_sink decorator.')

@@ -407,6 +407,25 @@ class FailuresTest(WorkerTestCase):
         self.assertIn('block.py', error.details)
         self.assertNotIn('worker.py', error.details)
 
+    def test_a_block_can_import_its_decorators(self):
+        code = '''
+            from mage_ai.data_preparation.decorators import test, transformer
+
+            @transformer
+            def f():
+                return 1
+
+            @test
+            def right(output):
+                assert output == {expected}, 'wrong output'
+        '''
+        self.run_block(code.format(expected=1))
+        self.assertFails('test', code.format(expected=2), 'wrong output')
+
+    def test_a_block_without_a_decorated_function_is_not_tried_again(self):
+        error = self.assertFails('load', 'def f():\n    return 1\n', 'no function decorated')
+        self.assertIs(error.retryable, False)
+
     def test_a_variable_with_the_name_of_an_input_says_so(self):
         code = '''
             @transformer

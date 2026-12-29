@@ -5,7 +5,7 @@ import FlexContainer from '@oracle/components/FlexContainer';
 import Spacing from '@oracle/elements/Spacing';
 import { DARK_CONTENT_DEFAULT } from '@oracle/styles/colors/content';
 import { PaginateArrowLeft, PaginateArrowRight } from '@oracle/icons';
-import { PURPLE } from '@oracle/styles/colors/main';
+import { PURPLE, WHITE } from '@oracle/styles/colors/main';
 import { UNIT } from '@oracle/styles/units/spacing';
 
 type PaginateProps = {
@@ -94,7 +94,8 @@ function Paginate({
                   }
                 }}
               >
-                {p + 1}
+                {/* On purple in both themes. */}
+                <span style={p === page ? { color: WHITE } : undefined}>{p + 1}</span>
               </Button>
             </Spacing>
           ))}

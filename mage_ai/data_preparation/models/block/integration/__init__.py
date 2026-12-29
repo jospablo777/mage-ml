@@ -19,6 +19,7 @@ from mage_ai.data_integrations.utils.config import (
     get_batch_fetch_limit,
     get_catalog_by_stream,
 )
+from mage_ai.data_preparation import decorators
 from mage_ai.data_preparation.models.block import Block
 from mage_ai.data_preparation.models.block.data_integration.constants import (
     CONFIG_KEY_CLEAN_UP_INPUT_FILE,
@@ -247,7 +248,7 @@ class IntegrationBlock(Block):
             }
             results.update(outputs_from_input_vars)
 
-            exec(self.content, results)
+            decorators.run(self.content, results)
 
             per_call = records_per_call(self.configuration)
             input_kwargs = merge_dict(

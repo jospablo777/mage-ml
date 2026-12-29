@@ -35,12 +35,11 @@ import yaml
 if TYPE_CHECKING:
     import pandas as pd
 
-import mage_ai.data_preparation.decorators
 from mage_ai.cache.block import BlockCache
 from mage_ai.data.constants import InputDataType
 from mage_ai.data.tabular.models import BatchSettings
 from mage_ai.data_integrations.sources.constants import SQL_SOURCES_MAPPING
-from mage_ai.data_preparation import environment_variables
+from mage_ai.data_preparation import decorators, environment_variables
 from mage_ai.data_preparation.logging.logger import BlockPrintLogger, DictLogger
 from mage_ai.data_preparation.logging.logger_manager_factory import LoggerManagerFactory
 from mage_ai.data_preparation.models.block.content import hydrate_block_outputs
@@ -1798,10 +1797,13 @@ class Block(
                     f"Block {self.uuid}'s file {shown} is missing. Restore it, or remove the "
                     'block from the pipeline.'
                 )
-            raise Exception(
+            error = Exception(
                 f'Block {self.uuid} does not have any decorated functions. '
                 f'Make sure that a function in the block is decorated with @{self.type}.'
             )
+            # Another attempt would run the same code.
+            error.retryable = False
+            raise error
         else:
             block_function = decorated_functions[0]
             sig = signature(block_function)
@@ -2120,12 +2122,12 @@ class Block(
 
         if custom_code is not None and custom_code.strip():
             if BlockType.CHART != self.type:
-                exec(self._compiled(custom_code), results)
+                decorators.run(self._compiled(custom_code), results)
         elif self.content is not None:
-            exec(self._compiled(self.content), results)
+            decorators.run(self._compiled(self.content), results)
         elif os.path.exists(self.file_path):
             with open(self.file_path, encoding='utf-8') as file:
-                exec(self._compiled(file.read()), results)
+                decorators.run(self._compiled(file.read()), results)
 
         outputs = None
 
@@ -2383,10 +2385,10 @@ class Block(
             setattr(
                 module,
                 module_name,
-                getattr(mage_ai.data_preparation.decorators, module_name),
+                getattr(decorators, module_name),
             )
 
-        module.test = mage_ai.data_preparation.decorators.test
+        module.test = decorators.test
 
         try:
             spec.loader.exec_module(module)
@@ -3572,10 +3574,10 @@ class Block(
                 'test': self._block_decorator(test_functions),
             }
             if custom_code is not None:
-                exec(self._compiled(custom_code), results)
+                decorators.run(self._compiled(custom_code), results)
             elif os.path.exists(self.file_path):
                 with open(self.file_path, encoding='utf-8') as file:
-                    exec(self._compiled(file.read()), results)
+                    decorators.run(self._compiled(file.read()), results)
         elif not contracts_only:
             test_functions = self.test_functions
 
@@ -4712,7 +4714,7 @@ class ConditionalBlock(AddonBlock):
             results = dict(
                 condition=self._block_decorator(condition_functions),
             )
-            exec(self._compiled(self.content), results)
+            decorators.run(self._compiled(self.content), results)
 
             global_vars_copy = global_vars.copy()
             input_vars = []
@@ -4789,7 +4791,7 @@ class CallbackBlock(AddonBlock):
                 on_failure=super()._block_decorator(failure_functions),
                 on_success=super()._block_decorator(success_functions),
             )
-            exec(self._compiled(self.content), results)
+            decorators.run(self._compiled(self.content), results)
 
             callback_functions_legacy = []
             callback_status = None

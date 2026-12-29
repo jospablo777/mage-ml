@@ -72,7 +72,7 @@ def export_data_to_snowflake(df: DataFrame, **kwargs) -> None:
     Template for exporting data to a Snowflake warehouse.
     Specify your configuration settings in 'io_config.yaml'.
 
-    Docs: https://docs.mage.ai/design/data-loading#snowflake
+    Docs: https://jospablo777.github.io/mage-ml/docs/design/data-loading/#snowflake
     """
     table_name = 'your_table_name'
     database = 'your_database_name'
@@ -128,7 +128,7 @@ def export_data_to_azure_blob_storage(df: DataFrame, **kwargs) -> None:
     Template for exporting data to a Azure Blob Storage.
     Specify your configuration settings in 'io_config.yaml'.
 
-    Docs: https://docs.mage.ai/design/data-loading
+    Docs: https://jospablo777.github.io/mage-ml/docs/design/data-loading/
     """
     config_path = path.join(get_repo_path(), 'io_config.yaml')
     config_profile = 'default'
@@ -188,7 +188,7 @@ def export_data_to_postgres(df: DataFrame, **kwargs) -> None:
     Template for exporting data to a PostgreSQL database.
     Specify your configuration settings in 'io_config.yaml'.
 
-    Docs: https://docs.mage.ai/design/data-loading#postgresql
+    Docs: https://jospablo777.github.io/mage-ml/docs/design/data-loading/#postgresql
     """
     schema_name = 'your_schema_name'  # Specify the name of the schema to export data to
     table_name = 'your_table_name'  # Specify the name of the table to export data to

@@ -233,6 +233,7 @@ const SHARED_STYLES = css<{
 
   ${props => props.danger && `
     background-color: ${(props.theme.accent || dark.accent).negative};
+    color: ${(props.theme.monotone || dark.monotone).white};
   `}
 
   ${props => props.success && `

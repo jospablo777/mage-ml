@@ -1,6 +1,6 @@
 from typing import Dict
 
-from mage_ai.data_preparation.decorators import collect_decorated_objs
+from mage_ai.data_preparation import decorators
 from mage_ai.streaming.constants import SourceType
 
 
@@ -88,7 +88,8 @@ class SourceFactory:
         """
         decorated_sources = []
 
-        exec(content, {'streaming_source': collect_decorated_objs(decorated_sources)})
+        decorators.run(
+            content, {'streaming_source': decorators.collect_decorated_objs(decorated_sources)})
 
         if not decorated_sources:
             raise Exception('Not find the class that has streaming_source decorator.')

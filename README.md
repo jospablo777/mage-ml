@@ -198,7 +198,7 @@ Or write MageML in your `pyproject.toml` and run `uv sync`:
 ```toml
 [project]
 requires-python = ">=3.12,<3.15"
-dependencies = ["mage-ml[postgres]==0.9.12"]
+dependencies = ["mage-ml[postgres]==0.9.13"]
 ```
 
 Other ways:

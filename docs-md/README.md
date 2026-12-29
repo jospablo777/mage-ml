@@ -669,6 +669,7 @@ The MageML documentation as Markdown, for reading on GitHub. It is generated fro
 - [MageML 0.9.10](development/releases/v0.9.10.md)
 - [MageML 0.9.11](development/releases/v0.9.11.md)
 - [MageML 0.9.12](development/releases/v0.9.12.md)
+- [MageML 0.9.13](development/releases/v0.9.13.md)
 - [MageML 0.9.2](development/releases/v0.9.2.md)
 - [MageML 0.9.3](development/releases/v0.9.3.md)
 - [MageML 0.9.4](development/releases/v0.9.4.md)

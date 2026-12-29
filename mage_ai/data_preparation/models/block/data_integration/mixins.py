@@ -10,6 +10,7 @@ import aiofiles
 import yaml
 from jinja2 import Template
 
+from mage_ai.data_preparation import decorators
 from mage_ai.data_preparation.models.block.data_integration.constants import (
     BLOCK_CATALOG_FILENAME,
     KEY_METADATA,
@@ -654,10 +655,10 @@ class DataIntegrationMixin:
             input_vars_use = input_vars
 
         if self.content is not None:
-            exec(self.content, results)
+            decorators.run(self.content, results)
         elif os.path.exists(self.file_path):
             with open(self.file_path, encoding='utf-8') as file:
-                exec(file.read(), results)
+                decorators.run(file.read(), results)
 
         if not self._data_integration:
             self._data_integration = {}

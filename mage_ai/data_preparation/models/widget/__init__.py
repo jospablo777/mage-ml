@@ -4,6 +4,7 @@ import os
 import traceback
 from typing import Dict, List
 
+from mage_ai.data_preparation import decorators
 from mage_ai.data_preparation.models.block import Block
 from mage_ai.data_preparation.models.constants import DATAFRAME_SAMPLE_COUNT_PREVIEW
 from mage_ai.shared.hash import merge_dict
@@ -317,12 +318,12 @@ class Widget(Block):
         metrics = chart_configuration_settings['metrics']
 
         if custom_code is not None and custom_code.strip():
-            exec(custom_code, results)
+            decorators.run(custom_code, results)
         elif self.content is not None:
-            exec(self.content, results)
+            decorators.run(self.content, results)
         elif os.path.exists(self.file_path):
             with open(self.file_path, encoding='utf-8') as file:
-                exec(file.read(), results)
+                decorators.run(file.read(), results)
 
         options = dict(
             code=custom_code,

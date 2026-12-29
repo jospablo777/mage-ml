@@ -1,6 +1,9 @@
 # Release notes
 
-## MageML 0.9.13 (unreleased)
+## MageML 0.9.13 (2026-12-29)
+
+Compile no longer reports columns that are not missing, and an imported `@test` runs. No schema
+migration.
 
 ### New
 
@@ -21,6 +24,17 @@
 - With `UV_PYTHON` set, as many images with uv have it, a Python worker that asks for another
   Python could not be locked or prepared, or was prepared on the wrong one. MageML runs uv
   without that variable.
+- A block with `from mage_ai.data_preparation.decorators import test` and no
+  `if 'test' not in globals()` before it never ran its tests, and nothing said so. The same
+  The import works with and without that line, in Python workers and exported services too.
+  Tests that did not run before can now fail their block.
+- A block without a decorated function is not tried again: every attempt would run the same code.
+- The numbers on the Workers page and of an exported service were black on the dark theme. In the
+  light one, a failed run's button and the selected page of a list were dark on red and on
+  purple. The spaces of one and a half steps in the Services and Workers pages were 1.5 pixels
+  instead of 12.
+- The security policy named the original Mage's address, so a report about MageML went to another
+  project. It says how to report to this one.
 
 ## MageML 0.9.12 (2026-12-28)
 

@@ -1,42 +1,32 @@
-# Security Policy
+# Security policy
 
-## Reporting a Vulnerability
+MageML is a fork of Mage, with its own maintainers and releases. This policy is for MageML: the
+repository `jospablo777/mage-ml` and the packages it publishes (`mage-ml`, `mageml-engine`,
+`mageml-cli`, `column-atlas-native`). Report a problem of the original Mage to its own project.
 
-If you believe you’ve discovered a security vulnerability in Mage, please report it:
+## Report a vulnerability
 
-- Email: security@mage.ai
-- Include:
-  - Description of the issue
-  - Steps to reproduce (if applicable)
-  - Any relevant logs, screenshots, or proof-of-concept
+Open an [issue](https://github.com/jospablo777/mage-ml/issues/new) that says you found a security
+problem and names the part it is in, such as the server, an exported service or a package. Leave
+out the details, the steps and any proof: issues are public. The maintainer answers with a
+private place to send them.
 
-We typically acknowledge reports within 3 business days.
+What helps there:
 
-## Responsible Disclosure
+- The MageML version (`mage --version`), and how it is installed and deployed.
+- The steps to reproduce it, and what someone could do with it.
+- Logs or a proof of concept, without other people's data.
 
-We ask that you:
-- Do not publicly disclose the issue until it has been investigated and resolved
-- Avoid accessing, modifying, or deleting data that does not belong to you
-- Act in good faith to avoid privacy violations or disruption
+Please keep the problem private until a release fixes it, and test only on your own
+installation.
 
-## What to Expect
+## Supported versions
 
-After receiving your report, we will:
-- Triage and validate the issue
-- Determine affected systems and scope
-- Work on a fix and coordinate release
+Fixes go into the next release. Upgrade to the latest one before you report: the
+[release notes](docs/development/release-notes.md) say what each fixed.
 
-We may reach out for additional details during this process.
+## Known vulnerabilities in dependencies
 
-## Scope
-
-This policy applies to:
-- mage.ai (including hosted environments)
-- Official Mage repositories and services
-
-Out of scope:
-- Issues requiring unrealistic user interaction
-- Reports without a clear security impact
-- Vulnerabilities in third-party services not controlled by Mage
-
-If you’re unsure whether something is in scope, feel free to reach out.
+A workflow audits the locked Python, Rust and JavaScript packages every day. An advisory it
+already found is in the runs of
+[Dependency audit](https://github.com/jospablo777/mage-ml/actions).
